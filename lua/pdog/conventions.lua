@@ -68,6 +68,7 @@ return {
 		["lua/unicode/from_ucd/property_tables.lua"] = true,
 		["lua/net/from_specifications/generate_module.lua"] = true,
 		["lua/web/codecs_from_annotations/write_codecs.lua"] = true,
+		["lua/stored_values/types_from_annotations/write_stored_types.lua"] = true,
 		["lua/sandboxed_process/child_start.lua"] = true,
 		["lua/object_store/store_worker_start.lua"] = true,
 		["lua/files/disk_worker_start.lua"] = true,
@@ -198,7 +199,7 @@ return {
 	},
 	-- Folders in those whose files have no types yet. Of two folders that a file is in, the longer one decides.
 	not_yet_typed = { "lua/annotated_lua/", "lua/pdog_tests/",
-		"lua/bind/from_headers/", "lua/gpu/from_khronos/", "lua/dbus/from_descriptions/", "lua/commands/from_manuals/", "lua/net/from_specifications/", "lua/web/codecs_from_annotations/", "lua/windows/packaged/", "lua/unicode/from_ucd/", "lua/built_from_source/" },
+		"lua/bind/from_headers/", "lua/gpu/from_khronos/", "lua/dbus/from_descriptions/", "lua/commands/from_manuals/", "lua/net/from_specifications/", "lua/web/codecs_from_annotations/", "lua/stored_values/types_from_annotations/", "lua/windows/packaged/", "lua/unicode/from_ucd/", "lua/built_from_source/" },
 	-- Of files without types, only the names are checked that they use of declared types (docs/types.md, "Files without types"). Not even those in these folders, each with the reason.
 	unchecked_names = {
 		["lua/annotated_lua/"] = "is part of the checker",

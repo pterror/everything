@@ -22,13 +22,13 @@ local M = {}
 -- is_complete(): Returns whether the list is complete and in the requested order. Readers are notified when it is, and when it grows.
 -- ids(): Returns the ids of all objects that count() counts, in order. Much faster than calling key_at for each.
 --: QueryResult = { count_items = Function({}, { Number }), find_key_at = Function({ Number }, { Optional(String) }), find_index_of = Function({ String }, { Optional(Number), Boolean }), get_name = Function({ String }, { String }), get_font_family = Optional(Function({ String }, { Optional(String) })), is_complete = Function({}, { Boolean }), ids = Function({}, { List(String) }), is_partially_loaded = Optional(Boolean), find_scroll_anchor = Optional(Function({ String }, { Optional(String), Boolean })) }
---: extends(QueryResult, controls.ItemSource)
+--: extends(QueryResult, controls.ItemSource); is_data_type(QueryResult)
 -- Called with the most parts to read. Returns whether the object matches, or nil if more parts have to be read to know.
 --: MatchStepFunction = Function({ Number }, { Optional(Boolean) })
 --: LinkCondition = { field = String, id = String }
 -- A case-folded condition that the property index has candidates for. position_in_query: Its position among all conditions of the query.
 --: IndexedCondition = { condition = property.Condition, position_in_query = Number }
--- object_type_name: nil for all types. sort_field: nil for the title. No object has to use these names yet.
+-- object_type_names: nil for all types. sort_field: nil for the title. No object has to use these names yet.
 -- links: The object has to have all of them.
 -- includes_parts: The parts of an object, and their parts, count as its own. Each link and condition can be met by another one.
 -- has_unindexed_conditions: Whether there are conditions that aren't in indexed_conditions.
@@ -40,7 +40,7 @@ local M = {}
 -- object_meets_requirement(object_number, requirement_number, at_change): Checks the object without its parts. The requirements are the
 --   links, followed by all conditions.
 -- is_object_accessible(object_number): Whether anything may be revealed about the object, whether it matches or not.
---: ObjectQuery = { object_type_name = Optional(String), sort_field = Optional(String), links = List(LinkCondition), includes_parts = Boolean, indexed_conditions = List(IndexedCondition), has_unindexed_conditions = Boolean, root_object_id = Optional(String),
+--: ObjectQuery = { object_type_names = Optional(List(String)), sort_field = Optional(String), links = List(LinkCondition), includes_parts = Boolean, indexed_conditions = List(IndexedCondition), has_unindexed_conditions = Boolean, root_object_id = Optional(String),
 --:     create_match_step_function = Function({ Number, Optional(Number), Optional(Map(Number, List(Number))), Optional(Number) }, { MatchStepFunction }), object_meets_requirement = Function({ Number, Number, Optional(Number) }, { Boolean }), is_object_accessible = Function({ Number }, { Boolean }) }
 --: is_data_type(ObjectQuery)
 --: local Sorted = store_database.SortedPosition
@@ -799,9 +799,11 @@ local function request_sorting(self)
 	local type_numbers = {}
 	--: is(type_numbers, List(Number))
 	if query.root_object_id then return type_numbers, sort_field_number end
-	if query.object_type_name then
-		local type_number = database:find_name_number(query.object_type_name)
-		if type_number and #database:list_sort_fields(type_number) > 0 then type_numbers[1] = type_number end
+	if query.object_type_names then
+		for _, type_name in ipairs(query.object_type_names) do
+			local type_number = database:find_name_number(type_name)
+			if type_number and #database:list_sort_fields(type_number) > 0 then type_numbers[#type_numbers + 1] = type_number end
+		end
 	else
 		type_numbers = database:list_object_types()
 	end
@@ -1059,18 +1061,20 @@ function get_base_list(lists, query)
 	--: is(lists, ObjectLists)
 	--: is(query, ObjectQuery)
 	--: returns(ObjectList)
-	local cache_key, database = (query.object_type_name or "") .. "\0" .. (query.sort_field or ""), lists.store_database
+	local type_names, database = query.object_type_names, lists.store_database
+	local cache_key = table.concat(type_names or {}, "\1") .. "\0" .. (query.sort_field or "")
 	for i, cached_list in ipairs(lists.cached_base_lists) do
 		if cached_list.cache_key == cache_key then
 			table.insert(lists.cached_base_lists, 1, (table.remove(lists.cached_base_lists, i)))
 			return cached_list.object_list
 		end
 	end
-	local type_name = query.object_type_name
-	local base_query = { object_type_name = type_name, sort_field = query.sort_field, links = {}, includes_parts = false, indexed_conditions = {}, has_unindexed_conditions = false, root_object_id = nil,
+	local base_query = { object_type_names = type_names, sort_field = query.sort_field, links = {}, includes_parts = false, indexed_conditions = {}, has_unindexed_conditions = false, root_object_id = nil,
 		create_match_step_function = function(object_number, change_number)
 			local type_number = database:get_object_type(object_number, change_number)
-			local is_match = not database:is_deleted(object_number, change_number) and (not type_name or type_number ~= 0 and type_number == database:find_name_number(type_name)) and database:had_statements(object_number, change_number)
+			local is_of_queried_type = not type_names
+			for _, type_name in ipairs(type_names or {}) do is_of_queried_type = is_of_queried_type or type_number ~= 0 and type_number == database:find_name_number(type_name) end
+			local is_match = not database:is_deleted(object_number, change_number) and is_of_queried_type and database:had_statements(object_number, change_number)
 			return function() return is_match end
 		end, object_meets_requirement = function() return true end, is_object_accessible = function() return true end }
 	--: is(base_query, ObjectQuery)

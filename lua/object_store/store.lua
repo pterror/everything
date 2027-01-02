@@ -120,12 +120,13 @@ local M = {}
 --:     change = Function({ List(DescriptionPart), Function({}, {}), Optional(CompletionCallback) }, { Boolean }), get_undo_history = Function({ String }, { UndoHistory }),
 --:     list_past_values = Function({ String, Optional(Number), Optional(Number) }, { List(PastValue) }), at = Function({ Number }, { ObjectSnapshot }),
 --:     log = Function({ Optional(Number), Optional(Number) }, { List(ChangeEntry) }), restore_state = Function({ Number, Optional(String) }, {}) }
+-- object_type: The `kind` that the objects have, or several, of which each object has one.
 -- links: Maps a field to the id of the object it has to link to, or to several ids, all required. with_parts: What the descendants of an
 -- object say counts as its own, and each link and condition can match a different one. All links and conditions have to hold. conditions:
 -- About fields (search.property). A number in a field can match as a number or a time. Links, "kind" and "where" aren't properties. The
 -- caller must not change the conditions afterward. order: The field to sort by, "title" by default. Numbers come first, then case-folded
 -- text, then objects without the field.
---: Query = { object_type = Optional(String), links = Optional(Map(String, OneOf(String, List(String)))), with_parts = Optional(Boolean), conditions = Optional(List(property.Condition)), order = Optional(String) }
+--: Query = { object_type = Optional(OneOf(String, List(String))), links = Optional(Map(String, OneOf(String, List(String)))), with_parts = Optional(Boolean), conditions = Optional(List(property.Condition)), order = Optional(String) }
 -- find_object: Returns nil if the object isn't in this store. get_named_object: Returns the same object for the same name on every device;
 -- a limited store has its own names.
 -- change(description, run_change, on_complete): Everything that run_change writes is one change, and after an error nothing is written.
@@ -1376,7 +1377,27 @@ local function create_object_query(scope, query)
 	--: is(scope, AccessScope)
 	--: is(query, Query)
 	--: returns(query_results.ObjectQuery)
-	local database, root_id, object_type, includes_parts, links = scope.database, scope.root_id, query.object_type, query.with_parts == true, {}
+	local database, root_id, includes_parts, links = scope.database, scope.root_id, query.with_parts == true, {}
+	local object_types, object_type_names = query.object_type, nil
+	--: is(object_type_names, Optional(List(String)))
+	-- Copied, as the caller can change its list later.
+	if type(object_types) == "string" then object_type_names = { object_types }
+	elseif object_types then
+		local copied_names = {}
+		--: is(copied_names, List(String))
+		for i, name in ipairs(object_types) do copied_names[i] = name end
+		object_type_names = copied_names
+	end
+	local function is_of_queried_type(object_number, as_of_change)
+		--: is(object_number, Number); is(as_of_change, Optional(Number))
+		--: returns(Boolean)
+		local queried_names = object_type_names
+		if not queried_names then return true end
+		local own_type = database:get_object_type(object_number, as_of_change)
+		if own_type == 0 then return false end
+		for _, name in ipairs(queried_names) do if own_type == database:find_name_number(name) then return true end end
+		return false
+	end
 	--: is(links, List(query_results.LinkCondition))
 	-- Copied, because the caller can change its table later.
 	for field, ids in pairs(query.links or {}) do
@@ -1425,10 +1446,7 @@ local function create_object_query(scope, query)
 		--: is(changed_children, Optional(Map(Number, List(Number))))
 		--: returns(query_results.MatchStepFunction)
 		if database:is_deleted(object_number, as_of_change) or root_id and not is_object_accessible(scope, database:get_object_id(object_number)) then return never_matches end
-		if object_type then
-			local own_type = database:get_object_type(object_number, as_of_change)
-			if own_type == 0 or own_type ~= database:find_name_number(object_type) then return never_matches end
-		end
+		if not is_of_queried_type(object_number, as_of_change) then return never_matches end
 		if requirement_count + #whole_tree_conditions == 0 then return database:had_statements(object_number, as_of_change) and always_matches or never_matches end
 		local missing_requirements, parent_field = {}, database:find_name_number("of")
 		--: is(missing_requirements, List(Number))
@@ -1466,7 +1484,7 @@ local function create_object_query(scope, query)
 			return nil
 		end
 	end
-	return { object_type_name = object_type, sort_field = query.order, links = links, includes_parts = includes_parts, indexed_conditions = indexed_conditions, has_unindexed_conditions = has_unindexed_conditions, root_object_id = root_id, create_match_step_function = create_match_step_function, object_meets_requirement = object_meets_requirement,
+	return { object_type_names = object_type_names, sort_field = query.order, links = links, includes_parts = includes_parts, indexed_conditions = indexed_conditions, has_unindexed_conditions = has_unindexed_conditions, root_object_id = root_id, create_match_step_function = create_match_step_function, object_meets_requirement = object_meets_requirement,
 		is_object_accessible = function(object_number) return is_object_accessible(scope, database:get_object_id(object_number)) end }
 end
 
