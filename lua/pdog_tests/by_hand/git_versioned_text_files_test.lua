@@ -1,7 +1,6 @@
 -- Versions of text files in a git repository (declared_state.git_versioned_text_files), with the real git. GIT says where it is.
 local coroutine_tasks = require("coroutine_tasks")
 local git = require("commands.made.git")
-local git_versioned_text_files = require("declared_state.git_versioned_text_files")
 local neighbors = require("pdog_tests.neighbors")
 local support = ...
 local eq = support.eq
@@ -26,12 +25,7 @@ local function run_git(world, directory_path, call)
 end
 
 -- git_program: nil for the real one.
-local function open_files(world, directory_path, git_program)
-	return git_versioned_text_files.create_git_versioned_text_files({
-		git_program = git_program or assert(world.commands.open(world.need("git", "GIT"))), git_directory = world.commands.create_path_capability(directory_path, "write"), text_file_branch_name = "main",
-		version_author_name = "Ann", version_author_email_address = "ann@example.org", git_process_environment = {},
-	})
-end
+local open_files = require("pdog_tests.git_text_file_repository_opener")
 
 local function create_repository(world)
 	local directory_path = world.directory().path
@@ -46,12 +40,7 @@ local function save(files, expected_version_id, replaced, removed, joined_versio
 end
 
 local function in_world(body)
-	return function()
-		local world = neighbors.new(support)
-		local is_ok, error_message = xpcall(function() run_task(world, function() body(world) end) end, support.traceback)
-		world.close()
-		if not is_ok then error(error_message, 0) end
-	end
+	return neighbors.create_test_in_new_neighbors_world(support, function(world) run_task(world, function() body(world) end) end)
 end
 
 T.saving_and_reading = in_world(function(world)

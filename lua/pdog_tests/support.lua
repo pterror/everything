@@ -185,16 +185,71 @@ function M.weighing(weight)
 	return weighing.create_font_list({ assert(weighing.load_face(M.WEIGHTS, 0, { wght = weight })) })
 end
 
+-- Calls the function, which has to raise an error whose message contains expected_text.
+function M.expect_call_to_fail_with_message_containing(expected_text, called_function, ...)
+	local succeeded, error_value = pcall(called_function, ...)
+	if succeeded then
+		error("was let through, instead of: " .. expected_text, 2)
+	elseif not tostring(error_value):find(expected_text, 1, true) then
+		error("expected: " .. expected_text .. ", got: " .. tostring(error_value), 2)
+	end
+end
+
+function M.encode_uint16_big_endian(number) return string.char(math.floor(number / 256) % 256, number % 256) end
+function M.encode_uint32_big_endian(number)
+	return M.encode_uint16_big_endian(math.floor(number / 65536)) .. M.encode_uint16_big_endian(number % 65536)
+end
+
+-- A controls.ItemSource of these texts, each its own key. get_name(text): by default the text.
+function M.create_text_list_item_source(texts, get_name)
+	return { count_items = function() return #texts end, find_key_at = function(index) return texts[index] end,
+		find_index_of = function(key)
+			for index, text in ipairs(texts) do
+				if text == key then return index, true end
+			end
+			return 1, false
+		end,
+		get_name = get_name or function(key) return key end }
+end
+
+-- The paths of the programs with which a test drives a page: Bun, and the browser of browser_kind, "firefox" or "chromium".
+function M.find_bun_and_browser_programs(browser_kind)
+	local bun = M.program("BUN", "bun")
+	return bun, browser_kind == "firefox" and M.program("FIREFOX", "firefox") or M.program("CHROMIUM", "chromium")
+end
+
+-- A computer as linux.system makes it for an application without a window. log(message): what goes wrong.
+function M.create_linux_computer_without_window(log)
+	return require("linux.system").create_computer({ create_dbus_bus = require("pdog.startup.dbus").create_dbus_bus, create_polled_dbus_connector = require("pdog.startup.dbus").create_polled_dbus_connector,
+		create_shared_gpu_image_pool = require("linux.shared_gpu_image_pool").create_shared_gpu_image_pool,
+		create_socket_event_loop = require("pdog.startup.socket_event_loop_implementation").create_socket_event_loop, create_image_encoder = require("pdog.startup.image_encoders").create_image_encoder,
+		c = M.libc, harfbuzz_library = M.harfbuzz, memory = M.memory, pixel_row_blender = M.pixel_row_blender, architecture = M.architecture, getenv = function() end,
+		root = M.root, app_id = "org.example.Test", log = log })
+end
+
+-- object_store.open_store's open(path), with its processes and clock in the world of neighbors.lua.
+function M.create_object_store_opener_for_world(world)
+	return require("object_store.open_store")({ start_worker_process = M.companions(world.sockets), memory = M.memory, library = M.sqlite, schedule = world.sockets.schedule, files = M.files,
+		random_bytes = world.tools.random_bytes, now_unix_seconds = world.tools.now_unix_seconds, now_ms = world.tools.now_ms, log = function() end })
+end
+
+-- Opens the store at path with create_object_store_opener_for_world's open, as a program does that shares its store: it looks for others' changes before whatever it does.
+-- -> the keeper, and the world's clock and scheduler for what uses the store.
+function M.open_store_shared_with_other_programs(world, open, path)
+	local keeper = assert(open(path))
+	world.finally(keeper.close)
+	return keeper, { now_ms = world.tools.now_ms, schedule = function(step, at) world.tools.schedule(function()
+		keeper.detect_external_changes()
+		step()
+	end, at) end }
+end
+
 -- What becomes of plain data that is written down and read again.
 function M.through_text(value)
 	local plain = require("object_store.lua_table_text")
 	return assert(plain.parse_value(plain.serialize_value(value)))
 end
 
-function M.eq(got, want, what)
-	if got ~= want then
-		error((what and what .. ": " or "") .. "expected " .. tostring(want) .. ", got " .. tostring(got), 2)
-	end
-end
+M.eq = require("pdog_tests.assert_values_are_identical")
 
 return M

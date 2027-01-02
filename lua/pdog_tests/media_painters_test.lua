@@ -27,11 +27,15 @@ local function given(image)
 	return { discriminator = "source", source = { width_px = image.bounds.width_px, height_px = image.bounds.height_px, duration_seconds = nil, read_image = function(_, told) return results.deliver_later(tools, told, results.success(image)) end } }
 end
 
+local function create_image_rendering_task(world, renderer, picture, options)
+	return function(told)
+		return painting.render_image({ event_loop = world.tools, memory = memory, renderer = renderer }, { image = picture, scale = options.scale or 1, position_seconds = options.at or 0, bounds = options.bounds }, told)
+	end
+end
+
 local function paint(world, painter, picture, options)
 	options, tools = options or {}, world.tools
-	return world.value(function(told)
-		return painting.render_image({ event_loop = world.tools, memory = memory, renderer = painter }, { image = picture, scale = options.scale or 1, position_seconds = options.at or 0, bounds = options.bounds }, told)
-	end)
+	return world.value(create_image_rendering_task(world, painter, picture, options))
 end
 
 -- Whether the painter does what `wanted` is. A step that it says it can't do ends the check, if all it has said is true: it refuses then, too.
@@ -42,9 +46,7 @@ local function compare(world, painter, name, picture, wanted, options)
 		refused = refused or painter.find_unsupported_reason(step)
 		return painter.find_unsupported_reason(step)
 	end, render_step = painter.render_step }
-	local result = world.ask(function(told)
-		return painting.render_image({ event_loop = world.tools, memory = memory, renderer = asked }, { image = picture, scale = options.scale or 1, position_seconds = options.at or 0, bounds = options.bounds }, told)
-	end)
+	local result = world.ask(create_image_rendering_task(world, asked, picture, options))
 	if refused then
 		support.eq(result.discriminator, "failed", name)
 		support.eq(result.error_message, refused, name)

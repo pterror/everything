@@ -138,6 +138,7 @@ A part of the app for any project and language ("pdog is meant to be everything"
 - **No two of our interfaces share a member name.** Cut them by what things are, not by what callers need. Idea: compare words ignoring case and underscores, also with outside names.
 - **Rules of form as data:** refused form and replacement, none built into the program: module table name and presence, `local function`, multiple assignment, name case and construction. No
   rule is in force. A rewrite that can't be shown to change nothing is reported.
+- **`change.lua --write` empties exception lists if its standard input doesn't list every Lua file:** the exceptions of the missing files count as no longer needed. It should refuse instead; `--in` is for changing only some files.
 - **Find rare forms** by comparing trees, and propose them to a person. Duplicated code is found by `look_up_code.lua find-duplicated-code`, which compares trees, so also copies
   with other local names or constants. It doesn't find copies in which a statement was added, removed or changed in another way, and it only lists: nothing proposes them in
   the app, or writes the merge as a change for `change.lua`.

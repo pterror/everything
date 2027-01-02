@@ -9,6 +9,7 @@ local create_duplicated_code_finder = require("annotated_lua.duplicated_code_fin
 local new_names = require("annotated_lua.names")
 local repository = require("pdog.conventions")
 local syntax = require("annotated_lua.syntax")
+local visit_child_syntax_nodes = require("annotated_lua.visit_child_syntax_nodes")
 local name_search_scoring = outside.library("code_lookup.name_search_scoring")
 outside.library("results")
 outside.library("writing.language_assistant")
@@ -84,7 +85,7 @@ local check_lua_names, resolve_module_name = new_names(repository, outside.names
 local commands = create_code_lookup_commands({
 	list_lua_file_paths = list_lua_file_paths, read_repository_file = read_repository_file,
 	list_top_folder_names = function() return {} end,
-	declaration_reader = create_source_declaration_reader(syntax_dependencies), declaration_reader_version = "test",
+	declaration_reader = create_source_declaration_reader({ parse_lua_source = syntax.parse, visit_child_syntax_nodes = visit_child_syntax_nodes }), declaration_reader_version = "test",
 	duplicated_code_finder = create_duplicated_code_finder({ parse_lua_source = syntax.parse, syntax_node_children = syntax.children,
 		resolve_lua_names = function(path, syntax_tree) return (check_lua_names(path, syntax_tree)) end }),
 	is_generated_source = function(source) return source:find("^%-%- Generated") ~= nil end, is_third_party_path = function() return false end,

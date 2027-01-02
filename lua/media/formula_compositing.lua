@@ -11,21 +11,6 @@ local M = {}
 --: local RgbaImage = pixel_buffer.RgbaImage
 --: FormulaCompositingOptions = { bounds = pixel_buffer.ImageBounds, mixing_space = images.MixingSpace }
 
-local function create_channel_value(input_number, channel)
-	--: is(input_number, Number); is(channel, formulas.ColorChannel)
-	--: returns(Formula)
-	return { discriminator = "channel", input_number = input_number, channel = channel }
-end
-local function create_sum(operands)
-	--: is(operands, List(Formula))
-	--: returns(Formula)
-	return { discriminator = "sum", operands = operands }
-end
-local function create_product(operands)
-	--: is(operands, List(Formula))
-	--: returns(Formula)
-	return { discriminator = "product", operands = operands }
-end
 local function create_complement(formula)
 	--: is(formula, Formula)
 	--: returns(Formula)
@@ -63,17 +48,17 @@ function M.calculation_from_mix(step)
 		local function get_srgb_value(channel)
 			--: is(channel, formulas.ColorChannel)
 			--: returns(Formula)
-			local value = create_channel_value(3, channel)
+			local value = formulas.create_channel_value_formula(3, channel)
 			if step.mixing_space == "sRGB" then return value end
 			-- The mask is defined in sRGB, whatever the mixing space of the images is.
-			return { discriminator = "if less", left = value, right = 0.0031308, value_if_less = create_product({ value, 12.92 }), value_otherwise = create_sum({ create_product({ 1.055, { discriminator = "power", base = value, exponent = 1 / 2.4 } }), -0.055 }) }
+			return { discriminator = "if less", left = value, right = 0.0031308, value_if_less = formulas.create_product_formula({ value, 12.92 }), value_otherwise = formulas.create_sum_formula({ formulas.create_product_formula({ 1.055, { discriminator = "power", base = value, exponent = 1 / 2.4 } }), -0.055 }) }
 		end
-		share = create_product({ share, create_channel_value(3, "opacity"), create_sum({ create_product({ 0.2126, get_srgb_value("red") }), create_product({ 0.7152, get_srgb_value("green") }), create_product({ 0.0722, get_srgb_value("blue") }) }) })
+		share = formulas.create_product_formula({ share, formulas.create_channel_value_formula(3, "opacity"), formulas.create_sum_formula({ formulas.create_product_formula({ 0.2126, get_srgb_value("red") }), formulas.create_product_formula({ 0.7152, get_srgb_value("green") }), formulas.create_product_formula({ 0.0722, get_srgb_value("blue") }) }) })
 	end
 	return create_calculation({ bounds = step.bounds, mixing_space = step.mixing_space }, input_images, function(channel)
-		local from, to = create_channel_value(1, "opacity"), create_channel_value(2, "opacity")
-		if channel then from, to = create_product({ from, create_channel_value(1, channel) }), create_product({ to, create_channel_value(2, channel) }) end
-		return create_sum({ create_product({ from, create_complement(share) }), create_product({ to, share }) })
+		local from, to = formulas.create_channel_value_formula(1, "opacity"), formulas.create_channel_value_formula(2, "opacity")
+		if channel then from, to = formulas.create_product_formula({ from, formulas.create_channel_value_formula(1, channel) }), formulas.create_product_formula({ to, formulas.create_channel_value_formula(2, channel) }) end
+		return formulas.create_sum_formula({ formulas.create_product_formula({ from, create_complement(share) }), formulas.create_product_formula({ to, share }) })
 	end)
 end
 
@@ -82,13 +67,13 @@ function M.calculation_from_overlay(step)
 	--: returns(rendering.CalculationStep)
 	local blend_mode = step.blend_mode
 	return create_calculation({ bounds = step.bounds, mixing_space = step.mixing_space }, { step.below, step.above }, function(channel)
-		local opacity_below, opacity_above = create_channel_value(1, "opacity"), create_channel_value(2, "opacity")
+		local opacity_below, opacity_above = formulas.create_channel_value_formula(1, "opacity"), formulas.create_channel_value_formula(2, "opacity")
 		local below, above = opacity_below, opacity_above
-		if channel then below, above = create_product({ below, create_channel_value(1, channel) }), create_product({ above, create_channel_value(2, channel) }) end
-		if blend_mode == "normal" then return create_sum({ above, create_product({ below, create_complement(opacity_above) }) })
-		elseif blend_mode == "add" then return create_sum({ above, below })
-		elseif blend_mode == "screen" or not channel then return { discriminator = "difference", minuend = create_sum({ above, below }), subtrahend = create_product({ above, below }) }
-		else return create_sum({ create_product({ above, below }), create_product({ above, create_complement(opacity_below) }), create_product({ below, create_complement(opacity_above) }) }) end
+		if channel then below, above = formulas.create_product_formula({ below, formulas.create_channel_value_formula(1, channel) }), formulas.create_product_formula({ above, formulas.create_channel_value_formula(2, channel) }) end
+		if blend_mode == "normal" then return formulas.create_sum_formula({ above, formulas.create_product_formula({ below, create_complement(opacity_above) }) })
+		elseif blend_mode == "add" then return formulas.create_sum_formula({ above, below })
+		elseif blend_mode == "screen" or not channel then return { discriminator = "difference", minuend = formulas.create_sum_formula({ above, below }), subtrahend = formulas.create_product_formula({ above, below }) }
+		else return formulas.create_sum_formula({ formulas.create_product_formula({ above, below }), formulas.create_product_formula({ above, create_complement(opacity_below) }), formulas.create_product_formula({ below, create_complement(opacity_above) }) }) end
 	end)
 end
 

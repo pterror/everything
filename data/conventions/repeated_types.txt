@@ -1,10 +1,10 @@
 # The types whose name was declared more than once when the convention "a type name is declared once" of lua/pdog/conventions.lua began. Only add a name that a file already used before it had types, when it gets them; otherwise only remove from this list.
 lua/annotated_lua/javascript/tests/page/basics.lua: Part
 lua/actions/action.lua: Action
-lua/agent_sessions/claude_code.lua: Options From Sent
+lua/agent_sessions/claude_code.lua: Options From
 lua/agent_sessions/claude_jsonl.lua: Told Ends Piece
 lua/agent_sessions/claude_saved_sessions.lua: Options State Use
-lua/agent_sessions/codex.lua: Options From Sent
+lua/agent_sessions/codex.lua: Options From
 lua/agent_sessions/codex_saved_sessions.lua: Options Outcome State
 lua/agent_sessions/known.lua: Id Known
 lua/agent_sessions/jsonl_files.lua: Source Line Lines
@@ -634,7 +634,7 @@ lua/terminals/starting.lua: Size Command ExitStatus
 lua/terminals/terminal.lua: Color Look Mark Part Character Named Key Button Point Size Picture Row Line Cursor ExitStatus Progress Screen Seen Happening Typed History Variable
 lua/terminals/tmux.lua: Options Listing Answered Asked Pane Listener
 lua/terminals/terminal_automation.lua: Found Cell
-lua/terminals/protocol.lua: Sent Got
+lua/terminals/protocol.lua: Got
 lua/text/difference.lua: Region Range
 lua/text/edit.lua: Selection Edit Options
 lua/text/folding.lua: Fold

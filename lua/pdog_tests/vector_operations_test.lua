@@ -302,6 +302,13 @@ function T.nothing_outside_of_the_pixels_is_read_or_written()
 	end
 end
 
+local function expect_same_error_messages_from_versions(versions, calls, argument_count)
+	for number, call in ipairs(calls) do
+		local message = message_of(versions[1], unpack(call, 1, argument_count))
+		if versions[2] then eq(message_of(versions[2], unpack(call, 1, argument_count)), message, "call " .. number) end
+	end
+end
+
 function T.wrong_calls_are_refused_the_same_way_by_both_versions()
 	local versions = source_over_versions()
 	local destination, source = memory.UInt32s(8), memory.UInt32s(4)
@@ -314,10 +321,7 @@ function T.wrong_calls_are_refused_the_same_way_by_both_versions()
 		{ memory.Int32s(4), 0, source, 0, 1 }, { destination, 0, destination, 0, 1 }, { destination, 0, destination, 3, 4 }, { destination, 3, destination, 0, 4 },
 		{ destination:subarray(0, 8), 2, destination, 0, 4 },
 	}
-	for number, call in ipairs(calls) do
-		local message = message_of(versions[1], unpack(call, 1, 5))
-		if versions[2] then eq(message_of(versions[2], unpack(call, 1, 5)), message, "call " .. number) end
-	end
+	expect_same_error_messages_from_versions(versions, calls, 5)
 	-- Parts of one memory that don't overlap are fine.
 	for _, blend in ipairs(versions) do
 		blend(destination, 0, destination, 4, 4)
@@ -334,10 +338,7 @@ function T.wrong_calls_with_a_mask_are_refused_the_same_way_by_both_versions()
 		{ destination, 0, mask, 0, 1, 0.5 }, { destination, 0, mask, 0, 1, 2 ^ 32 }, { destination, 0, mask, 0, 1, 0 / 0 }, { mask, 0, mask, 0, 1, 0 }, { destination, 0, destination, 0, 1, 0 },
 		{ destination, 0, {}, 0, 1, 0 }, { destination, 0, destination:bytes(), 16, 4, 0 }, { destination:subarray(0, 4), 0, destination:bytes(), 16, 4, 0 },
 	}
-	for number, call in ipairs(calls) do
-		local message = message_of(versions[1], unpack(call, 1, 6))
-		if versions[2] then eq(message_of(versions[2], unpack(call, 1, 6)), message, "call " .. number) end
-	end
+	expect_same_error_messages_from_versions(versions, calls, 6)
 	for _, blend in ipairs(versions) do blend(destination, 8, mask, 4, 0, 0) end
 end
 

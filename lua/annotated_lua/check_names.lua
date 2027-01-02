@@ -13,6 +13,7 @@ local show_all = require("annotated_lua.errors").show_all
 local signatures_below = require("annotated_lua.signatures_below")
 local source_file = require("annotated_lua.source_file")
 local syntax = require("annotated_lua.syntax")
+local third_party_and_generated_files = require("annotated_lua.third_party_and_generated_files")
 local vocabulary_check = require("annotated_lua.vocabulary_check")
 local vocabulary_entries = require("pdog.vocabulary")
 
@@ -28,10 +29,7 @@ local check = checker(repository, outside.names, files)
 
 local shortened = outside.arguments[1] == "--shorten" and outside.arguments[2]
 local function is_ours(path, source)
-	for _, pattern in ipairs(repository.generated_file_patterns) do
-		if source:find(pattern) then return false end
-	end
-	return not repository.named_by_others[path]
+	return not third_party_and_generated_files.is_generated_source(repository, source) and not repository.named_by_others[path]
 end
 
 local following_list_text = outside.read(FOLLOWING_LIST_FILE_PATH)

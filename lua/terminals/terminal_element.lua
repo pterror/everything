@@ -70,9 +70,6 @@ local WHOLE = arranges.create_padded_layout(0, 0)
 local SIZE_MS, DRAG_MS = 60, 50
 -- How many rows more than are seen are fetched.
 local AHEAD = 200
-local NAMED = { enter = "enter", tab = "tab", escape = "escape", backspace = "backspace", delete = "delete", insert = "insert", left = "left", right = "right", up = "up", down = "down", page_up = "page_up", page_down = "page_down",
-	home = "home", ["end"] = "end", menu = "menu", f1 = "f1", f2 = "f2", f3 = "f3", f4 = "f4", f5 = "f5", f6 = "f6", f7 = "f7", f8 = "f8", f9 = "f9", f10 = "f10", f11 = "f11", f12 = "f12" }
---: is(NAMED, Map(String, terminals.KeyName))
 local BUTTONS = { left = "left", middle = "middle", right = "right" }
 --: is(BUTTONS, Map(String, terminals.Button))
 local NONE = {}
@@ -742,7 +739,7 @@ end
 local function key_of(e)
 	--: is(e, controls.Key)
 	--: returns(Optional(terminals.Key))
-	local name, text = NAMED[e.key_name or ""], e.text
+	local name, text = terminals.TERMINAL_KEY_NAMES_BY_KEY_NAME[e.key_name or ""], e.text
 	if name then return { discriminator = "named", name = name } end
 	if e.key_name == "space" then return { discriminator = "character", text = " " } end
 	if text and text ~= "" and not e.is_ctrl_pressed and not text:find("%c") then return { discriminator = "character", text = text } end

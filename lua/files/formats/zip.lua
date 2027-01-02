@@ -12,6 +12,7 @@ local memories = require("bind.memory")
 local zip_parts = require("files.formats.zip_parts")
 local results = require("results")
 local decompressed_random_access = require("files.decompressed_random_access")
+local unix_permissions = require("files.unix_permissions")
 
 --: ZipFormatDependencies = { now_ms = Function({}, { Number }), schedule = Function({ Function({}, {}), Optional(Number) }, {}), now_unix_seconds = Function({}, { Number }), memory = memories.Memory }
 --: is_data_type(ZipFormatDependencies)
@@ -449,11 +450,7 @@ return function(event_loop)
 				if is_program ~= nil then
 					local unix_mode = get_unix_mode(entry)
 					if unix_mode == 0 then unix_mode = S_IFREG + 420 end
-					local new_mode = unix_mode - unix_mode % 512
-					for _, permission_shift in ipairs({ 64, 8, 1 }) do
-						local permissions = math.floor(unix_mode / permission_shift) % 8
-						new_mode = new_mode + permission_shift * (permissions - permissions % 2 + (is_program and permissions >= 4 and 1 or 0))
-					end
+					local new_mode = unix_permissions.get_unix_mode_with_execute_permissions(unix_mode, is_program)
 					local external_file_attributes = new_mode * 65536 + entry.external_file_attributes % 65536
 					entry = { path = entry.path, version_made_by = VERSION_MADE_BY_UNIX, version_needed_to_extract = entry.version_needed_to_extract, general_purpose_flags = entry.general_purpose_flags, compression_method = entry.compression_method, last_mod_time_and_date = entry.last_mod_time_and_date, crc = entry.crc, compressed_size = entry.compressed_size, uncompressed_size = entry.uncompressed_size, extra_field = entry.extra_field,
 						comment = entry.comment, internal_file_attributes = entry.internal_file_attributes, external_file_attributes = external_file_attributes, local_header_offset = entry.local_header_offset, next_entry_offset = entry.next_entry_offset }

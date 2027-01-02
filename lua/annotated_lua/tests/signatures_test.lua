@@ -41,18 +41,9 @@ local LEFT = {
 }
 
 -- What a LanguageAssistant keeps between starts: nothing here
+local create_memory_result_store_factory = require("annotated_lua.tests.memory_result_store_factory")
 local basis = outside.cache()
-local function new_store()
-	local entries, store = {}, {}
-	for name, field in pairs(basis or {}) do
-		store[name] = field
-	end
-	store.get = function(key) return entries[key] end
-	store.has = function(key) return entries[key] ~= nil end
-	store.put = function(key, value) entries[key] = value end
-	store.finish = function() end
-	return store
-end
+local new_store = create_memory_result_store_factory(basis)
 local own = {}
 for name, field in pairs(outside) do
 	own[name] = field

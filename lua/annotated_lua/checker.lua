@@ -41,6 +41,7 @@ local new_undeclared_functions = require("annotated_lua.undeclared_functions")
 local new_object_creations = require("annotated_lua.object_creations")
 local library_facts = require("annotated_lua.library")
 local typed = require("annotated_lua.typed")
+local third_party_and_generated_files = require("annotated_lua.third_party_and_generated_files")
 local read_declared = require("annotated_lua.declared_library")
 local in_order = require("annotated_lua.in_order")
 local readonly = require("annotated_lua.readonly")
@@ -564,8 +565,7 @@ return function(repository, inside, files, read, has_facts, cache, staying)
 				places = { { file = path, from = put.from, to = put.to, text = messages.label.put } } })
 		end)
 		types.check_counts()
-		local is_generated = false
-		for _, pattern in ipairs(repository.generated_file_patterns or {}) do is_generated = is_generated or own.file.source:find(pattern) ~= nil end
+		local is_generated = third_party_and_generated_files.is_generated_source(repository, own.file.source)
 		-- Annotations only name types, and load nothing when the program runs.
 		-- Of each `require` that loads something, which one of result.requires it is, and the bytes of the call
 		local loads = {}

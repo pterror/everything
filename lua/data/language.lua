@@ -154,19 +154,56 @@ function M.holds_others(entry)
 	return entry.node_type == "record" or entry.node_type == "list"
 end
 
+-- A name as a step of a key, which is a path of names with "/" between them, escaped as in JSON Pointer (RFC 6901).
+function M.escape_name_for_document_entry_key(name)
+	--: is(name, String)
+	--: returns(String)
+	return (name:gsub("~", "~0"):gsub("/", "~1"))
+end
+
+-- The entry with this key in a document whose containers are read as they are asked for, or nil.
+function M.find_document_entry_by_key(doc, key)
+	--: is(doc, Doc); is(key, String)
+	--: returns(Optional(Entry))
+	local inside = doc.get_container_content(M.WHOLE, "")
+	while true do
+		local one = inside.item(inside.item_of(key) or 0)
+		if not one or one.key == key then return one end
+		if not M.holds_others(one) then return nil end
+		inside = doc.get_container_content(one.value_from, one.key)
+	end
+end
+
+-- The same entry with all its byte positions that many bytes further on; byte_count can be negative.
+function M.copy_document_entry_with_shifted_byte_positions(entry, byte_count)
+	--: is(entry, Entry); is(byte_count, Number)
+	--: returns(Entry)
+	local comma = entry.comma
+	return { key = entry.key, node_type = entry.node_type, name = entry.name, name_from = entry.name_from + byte_count, name_to = entry.name_to + byte_count, value_from = entry.value_from + byte_count, value_to = entry.value_to + byte_count,
+		start_byte = entry.start_byte + byte_count, end_byte = entry.end_byte + byte_count, first = entry.first + byte_count, full_end_byte = entry.full_end_byte + byte_count, index = entry.index, count = entry.count, comma = comma and comma + byte_count,
+		has_above = entry.has_above, trailing_comment = entry.trailing_comment, error_message = entry.error_message, info_message = entry.info_message }
+end
+
+-- entries: ascending by start_byte. Returns the index of the last one that starts at this byte or before it, or 0 if none does.
+function M.find_index_of_last_document_entry_starting_at_or_before(entries, byte_position)
+	--: is(entries, List(Entry)); is(byte_position, Number)
+	--: returns(Number)
+	local low, high = 0, #entries
+	while low < high do
+		local middle = math.floor((low + high + 1) / 2)
+		local entry = entries[middle]
+		if entry and entry.start_byte <= byte_position then low = middle else high = middle - 1 end
+	end
+	return low
+end
+
 function M.create_container_content(listed)
 	--: is(listed, Listed)
 	--: returns(ContainerContent)
 	local items, entries = listed.items, listed.entries
 	return { at = listed.at, key = listed.key, node_type = listed.kind, count = #entries, size = #items, entry = function(i) return entries[i] end, item = function(i) return items[i] end, item_at = function(place)
 		--: is(place, Number)
-		local low, high = 0, #items
-		while low < high do
-			local middle = math.floor((low + high + 1) / 2)
-			local one = items[middle]
-			if one and one.start_byte <= place then low = middle else high = middle - 1 end
-		end
-		return low
+		return M.find_index_of_last_document_entry_starting_at_or_before(items, place)
 	end, item_of = function(key)
 		--: is(key, String)
 		for i, one in ipairs(items) do

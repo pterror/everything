@@ -7,6 +7,7 @@
 --     seconds(date) -> when that is, and whether there is such a time. When the clocks went back and it was twice, the first one. When they went forward and it never was,
 --       that moment. A date may be out of its month, such as a day 32
 --   Date: weekday: 0 is Sunday
+local days = require("times.days")
 local http = require("net.http")
 
 --: Date = { year = Number, month = Number, day = Number, hour = Number, minute = Number, second = Number, weekday = Number }
@@ -28,16 +29,16 @@ local function whole(bytes, at, size)
 	return value
 end
 
-local function civil(days)
-	--: is(days, Number)
+local function civil(day_number)
+	--: is(day_number, Number)
 	--: returns(Number, Number, Number)
 	-- The first guess is at most one off.
-	local year = math.floor(days / 365.2425) + 1970
-	while http.unix_day_from_date(year, 1, 1) > days do year = year - 1 end
-	while http.unix_day_from_date(year + 1, 1, 1) <= days do year = year + 1 end
+	local year = math.floor(day_number / 365.2425) + 1970
+	while days.day_number_from_date(year, 1, 1) > day_number do year = year - 1 end
+	while days.day_number_from_date(year + 1, 1, 1) <= day_number do year = year + 1 end
 	local month = 12
-	while http.unix_day_from_date(year, month, 1) > days do month = month - 1 end
-	return year, month, days - http.unix_day_from_date(year, month, 1) + 1
+	while days.day_number_from_date(year, month, 1) > day_number do month = month - 1 end
+	return year, month, day_number - days.day_number_from_date(year, month, 1) + 1
 end
 
 -- "[+-]hh[:mm[:ss]]", from there on
@@ -69,9 +70,9 @@ local function rule_of(text)
 	local m, w, d = tonumber(month or ""), tonumber(week or ""), tonumber(weekday or "")
 	if m and w and d then
 		return function(year)
-			local first = http.unix_day_from_date(year, m, 1)
+			local first = days.day_number_from_date(year, m, 1)
 			local day = first + (d - (first + 4) % 7) % 7 + (w - 1) * 7
-			local following = m == 12 and http.unix_day_from_date(year + 1, 1, 1) or http.unix_day_from_date(year, m + 1, 1)
+			local following = m == 12 and days.day_number_from_date(year + 1, 1, 1) or days.day_number_from_date(year, m + 1, 1)
 			while day >= following do day = day - 7 end
 			return day * DAY + after
 		end
@@ -81,9 +82,9 @@ local function rule_of(text)
 	if not number then return nil end
 	local count = number
 	return function(year)
-		local first = http.unix_day_from_date(year, 1, 1)
+		local first = days.day_number_from_date(year, 1, 1)
 		-- With J, the 29th of February isn't counted.
-		if julian == "J" then return (first + count - 1 + ((count >= 60 and http.unix_day_from_date(year, 3, 1) - first == 60) and 1 or 0)) * DAY + after end
+		if julian == "J" then return (first + count - 1 + ((count >= 60 and days.day_number_from_date(year, 3, 1) - first == 60) and 1 or 0)) * DAY + after end
 		return (first + count) * DAY + after
 	end
 end
@@ -159,12 +160,12 @@ return function(bytes)
 	end
 	local zone = { offset_seconds = offset_seconds, date = function(now)
 		local shown = math.floor(now) + offset_seconds(now)
-		local days = math.floor(shown / DAY)
-		local year, month, day = civil(days)
-		local rest = shown - days * DAY
-		return { year = year, month = month, day = day, hour = math.floor(rest / 3600), minute = math.floor(rest / 60) % 60, second = rest % 60, weekday = (days + 4) % 7 }
+		local day_number = math.floor(shown / DAY)
+		local year, month, day = civil(day_number)
+		local rest = shown - day_number * DAY
+		return { year = year, month = month, day = day, hour = math.floor(rest / 3600), minute = math.floor(rest / 60) % 60, second = rest % 60, weekday = (day_number + 4) % 7 }
 	end, seconds = function(date)
-		local shown = http.unix_day_from_date(date.year, date.month, 1) * DAY + (date.day - 1) * DAY + date.hour * 3600 + date.minute * 60 + date.second
+		local shown = days.day_number_from_date(date.year, date.month, 1) * DAY + (date.day - 1) * DAY + date.hour * 3600 + date.minute * 60 + date.second
 		-- No clock changes twice within two days.
 		local before, later = offset_seconds(shown - DAY), offset_seconds(shown + DAY)
 		if offset_seconds(shown - before) == before then return shown - before, true end

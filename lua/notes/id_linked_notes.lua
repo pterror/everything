@@ -62,9 +62,7 @@ end
 local function same(a, b)
 	--: is(a, property.Property); is(b, property.Property)
 	--: returns(Boolean)
-	if a.name ~= b.name then return false end
-	if a.discriminator == "text" and b.discriminator == "text" then return a.text == b.text elseif a.discriminator == "number" and b.discriminator == "number" then return a.number == b.number
-	elseif a.discriminator == "time" and b.discriminator == "time" then return a.unix_seconds == b.unix_seconds elseif a.discriminator == "yes or no" and b.discriminator == "yes or no" then return a.is_true == b.is_true else return false end
+	return a.name == b.name and property.have_same_property_value(a, b)
 end
 local function time_in(properties, name)
 	--: is(properties, List(property.Property)); is(name, String)
@@ -216,7 +214,7 @@ function M.notation(options)
 		--: is(new, keepings.NewText)
 		--: returns(Optional(Placed), Optional(String))
 		local title, day = new.title, new.day
-		if day then title = ("%04d-%02d-%02d"):format(day.year, day.month, day.day) end
+		if day then title = days.format_day_as_iso_8601_date(day) end
 		title = title or "Untitled"
 		local problem = problem_of_title(title)
 		if problem then return nil, problem end

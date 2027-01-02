@@ -1,8 +1,6 @@
 local fc = require("text.fontconfig")
 
-local function eq(a, b)
-	if a ~= b then error(("expected %s, got %s"):format(tostring(b), tostring(a)), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 
 local function list_eq(a, b)
 	local sa, sb = table.concat(a or {}, ", "), table.concat(b, ", ")

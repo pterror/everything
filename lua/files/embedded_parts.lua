@@ -1,4 +1,5 @@
 -- Creates a ContainerFormat whose content is a read-only collection of ranges of the file, described by properties instead of paths.
+local embedded_part_list = require("files.embedded_part_list")
 local collections = require("files.collection")
 local files = require("files.file")
 local container_formats = require("files.container_formats")
@@ -6,11 +7,8 @@ local property = require("search.property")
 local results = require("results")
 
 --: local Operation = results.Operation
--- Has to be within the file.
---: EmbeddedPart = { from_byte = Number, byte_count = Number, properties = List(property.Property) }
---: EmbeddedPartList = { parts = List(EmbeddedPart), problems = List(String), data_losses_on_part_change = List(results.DataLoss) }
 -- list_embedded_parts(operation_sequence, file, size_bytes, on_failed, continuation)
---: EmbeddedPartsFormatOptions = { event_loop = results.EventLoop, name = String, is_recognized = Function({ files.File, results.ResultCallback(Boolean) }, { Operation }), list_embedded_parts = Function({ results.OperationSequence, files.File, Number, Function({ results.ErrorResult }, {}), Function({ EmbeddedPartList }, {}) }, {}) }
+--: EmbeddedPartsFormatOptions = { event_loop = results.EventLoop, name = String, is_recognized = Function({ files.File, results.ResultCallback(Boolean) }, { Operation }), list_embedded_parts = Function({ results.OperationSequence, files.File, Number, Function({ results.ErrorResult }, {}), Function({ embedded_part_list.EmbeddedPartList }, {}) }, {}) }
 --: is_data_type(EmbeddedPartsFormatOptions)
 
 return function(options)
@@ -22,7 +20,7 @@ return function(options)
 
 	local function embedded_file_from_part(outer_file, part)
 		--: is(outer_file, files.File)
-		--: is(part, EmbeddedPart)
+		--: is(part, embedded_part_list.EmbeddedPart)
 		--: returns(files.File)
 		local outer_unpacked_bytes_before = outer_file.unpacked_bytes_before_start
 		local file = { is_same_as = function(other_file)

@@ -12,6 +12,7 @@
 local commands = require("commands.process_runner")
 local folders = require("folders.folder")
 local places = require("commands.path_capabilities")
+local ended_program_results = require("programs.ended_program_results")
 local results = require("results")
 local words = require("commands.argument_list")
 
@@ -49,9 +50,7 @@ function M.ask(runner, steps, call, how, fail, next_)
 				if runner.is_busy_message(words_said) then return fail({ discriminator = "not now", error_message = words_said, retry_after_ms = nil }) end
 				return fail(results.failed(words_said ~= "" and words_said or ("%s ended with %d"):format(runner.program.name, code)))
 			end
-			if how.has_side_effects then return fail({ discriminator = "unclear", error_message = runner.program.name .. " was ended while it changed something" }) end
-			if ending.was_stopped then return fail({ discriminator = "stopped" }) end
-			fail({ discriminator = "not now", error_message = runner.program.name .. " was ended", retry_after_ms = nil })
+			ended_program_results.fail_for_program_ended_without_exit_code(runner.program.name, ending.was_stopped, how.has_side_effects, fail)
 		end })
 	if own then
 		local running = own
@@ -61,10 +60,7 @@ function M.ask(runner, steps, call, how, fail, next_)
 		end
 		return steps.set_current_operation({ cancel = function() running:stop() end })
 	end
-	local reason = why or "it can't be started"
-	runner.event_loop.schedule(function()
-		if refusal == "not_now" then fail({ discriminator = "not now", error_message = reason, retry_after_ms = nil }) else fail(results.failed(reason)) end
-	end, runner.event_loop.now_ms())
+	ended_program_results.fail_later_for_program_that_did_not_start(runner.event_loop, why, refusal, fail)
 end
 
 function M.run(runner, steps, call, fail, next_)

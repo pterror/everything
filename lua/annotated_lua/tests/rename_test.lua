@@ -9,6 +9,8 @@ require("annotated_lua.derived_names")
 require("annotated_lua.named_symbols")
 require("annotated_lua.names")
 require("annotated_lua.renaming")
+require("annotated_lua.saving_over_unchanged_files")
+local add_changed_file_differences = require("annotated_lua.tests.changed_file_differences")
 require("annotated_lua.source_file")
 require("annotated_lua.symbol_facts")
 require("annotated_lua.syntax")
@@ -50,9 +52,7 @@ local function expect(name, sources, list, rule_paths, expected, message)
 	tests = tests + 1
 	local changed, printed = rename(sources, list, rule_paths)
 	local problems = {}
-	for path in pairs(sources) do
-		if changed[path] ~= expected[path] then problems[#problems + 1] = path .. ":\n" .. (changed[path] or "(unchanged)") .. "\n  expected:\n" .. (expected[path] or "(unchanged)") end
-	end
+	add_changed_file_differences(problems, sources, changed, expected)
 	if message and not printed:find(message, 1, true) then problems[#problems + 1] = "not printed: " .. message end
 	if problems[1] then
 		failures = failures + 1

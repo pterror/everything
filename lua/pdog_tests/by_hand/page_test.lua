@@ -796,13 +796,7 @@ end
 local function count_source(names)
 	--: is(names, List(String))
 	--: returns(controls.ItemSource)
-	local source = { count_items = function() return #names end, find_key_at = function(i) return names[i] end,
-		find_index_of = function(key)
-			for i, name in ipairs(names) do
-				if name == key then return i, true end
-			end
-			return 1, false
-		end, get_name = function(key) return key end }
+	local source = support.create_text_list_item_source(names)
 	--: is(source, controls.ItemSource)
 	return source
 end
@@ -1250,15 +1244,25 @@ end
 -- if something else stands in only one of them: Firefox looks at that first, and the others at both at once. With two that are as wide as
 -- what is in them, it makes what is around them narrower than both are then, and a line in there breaks.
 local for_firefox = false
+-- The columns left and right of a border in a grid of areas, whether a line has one area across both, and whether a line has an area end between them.
+local function compare_adjacent_grid_columns(columns, lines, c)
+	--: is(columns, List(types.ColumnSize))
+	--: is(lines, List(List(String)))
+	--: is(c, Number)
+	--: returns(Optional(types.ColumnSize), Optional(types.ColumnSize), Boolean, Boolean)
+	local a, b, both, one = columns[c - 1], columns[c], false, false
+	for _, line in ipairs(lines) do
+		if line[c] ~= line[c - 1] then one = true elseif line[c] ~= "." then both = true end
+	end
+	return a, b, both, one
+end
+
 local function covers_a_share(columns, lines)
 	--: is(columns, List(types.ColumnSize))
 	--: is(lines, List(List(String)))
 	--: returns(Boolean)
 	for c = 2, #columns do
-		local a, b, both, one = columns[c - 1], columns[c], false, false
-		for _, line in ipairs(lines) do
-			if line[c] ~= line[c - 1] then one = true elseif line[c] ~= "." then both = true end
-		end
+		local a, b, both, one = compare_adjacent_grid_columns(columns, lines, c)
 		if a and b and both and ((a.discriminator == "share") ~= (b.discriminator == "share") or a.discriminator == "share" and one) then return true end
 	end
 	return false
@@ -1268,10 +1272,7 @@ local function covers_what_fits(columns, lines, c)
 	--: is(lines, List(List(String)))
 	--: is(c, Number)
 	--: returns(Boolean)
-	local a, b, both, one = columns[c - 1], columns[c], false, false
-	for _, line in ipairs(lines) do
-		if line[c] ~= line[c - 1] then one = true elseif line[c] ~= "." then both = true end
-	end
+	local a, b, both, one = compare_adjacent_grid_columns(columns, lines, c)
 	return a ~= nil and b ~= nil and a.discriminator == "fit" and b.discriminator == "fit" and both and one
 end
 
@@ -1422,6 +1423,20 @@ end
 
 local any_other
 
+-- Also from the rules that only hold in some state. padding_inline_rem: what the rule itself then says.
+local function remove_inline_padding_and_border_color(rule, padding_inline_rem)
+	--: is(rule, looks.StyleRule)
+	--: is(padding_inline_rem, Optional(Number))
+	--: returns()
+	rule.padding_inline_rem, rule.padding_inline_start_rem, rule.padding_inline_end_rem, rule.border_color = padding_inline_rem, nil, nil, nil
+	for _, w in ipairs(rule.conditional_styles or {}) do w.padding_inline_rem, w.padding_inline_start_rem, w.padding_inline_end_rem, w.border_color = nil, nil, nil, nil end
+end
+local function remove_all_padding_from_style_rule(rule)
+	--: is(rule, looks.StyleRule)
+	--: returns()
+	for _, w in ipairs({ rule, unpack(rule.conditional_styles or {}) }) do w.padding_inline_rem, w.padding_block_rem, w.padding_inline_start_rem, w.padding_inline_end_rem, w.padding_top_rem, w.padding_bottom_rem = nil, nil, nil, nil, nil, nil end
+end
+
 local function any_thing(made, path, around, deep)
 	--: is(made, Made)
 	--: is(path, String)
@@ -1454,8 +1469,7 @@ local function any_thing(made, path, around, deep)
 	made.sheet[key] = rule
 	if kind == "field" and deep < 3 then
 		-- See ui.page's BASE.
-		rule.padding_inline_rem, rule.padding_inline_start_rem, rule.padding_inline_end_rem, rule.border_color = 0, nil, nil, nil
-		for _, w in ipairs(rule.conditional_styles or {}) do w.padding_inline_rem, w.padding_inline_start_rem, w.padding_inline_end_rem, w.border_color = nil, nil, nil, nil end
+		remove_inline_padding_and_border_color(rule, 0)
 	end
 	if kind == "heading" then return { discriminator = "heading", key = key, style_rule = rule, state_names = states, text = some(5) }
 	elseif kind == "text" then return { discriminator = "text", key = key, style_rule = rule, state_names = states, text = some(14) }
@@ -1471,14 +1485,6 @@ local function any_thing(made, path, around, deep)
 	end
 	return { discriminator = "field", key = key, style_rule = rule, state_names = states, accessible_name = key,
 		text_field = made.kept:get_text_field(key, { text = "abc", now_ms = function() return 0 end }) }
-end
-
--- What is as wide as a field.
-local function like_a_field(rule)
-	--: is(rule, looks.StyleRule)
-	--: returns()
-	rule.padding_inline_rem, rule.padding_inline_start_rem, rule.padding_inline_end_rem, rule.border_color = 0, nil, nil, nil
-	for _, w in ipairs(rule.conditional_styles or {}) do w.padding_inline_rem, w.padding_inline_start_rem, w.padding_inline_end_rem, w.border_color = nil, nil, nil, nil end
 end
 
 -- What can't be said of a mark.
@@ -1525,7 +1531,7 @@ function any_other(made, path, around, deep)
 	elseif kind == "one_of" or kind == "choices" then
 		local source, spread = count_source({ "one", "two of them", "three" }), kind == "choices"
 		if spread then rule.should_show_all_options = true else
-			if deep < 3 then like_a_field(rule) end
+			if deep < 3 then remove_inline_padding_and_border_color(rule, 0) end
 			-- A press opens the list, and a browser has it in a window of its own.
 			made.targets[#made.targets + 1] = { does = maybe(0.5) and "hover" or "focus", path = path, id = key }
 		end
@@ -1534,7 +1540,7 @@ function any_other(made, path, around, deep)
 		targets(path)
 		return { discriminator = "link", key = key, style_rule = rule, state_names = states, text = some(4), picture_name = picture and "cat" or nil, target_url = "#" .. key }
 	elseif kind == "field" then
-		if deep < 3 then like_a_field(rule) end
+		if deep < 3 then remove_inline_padding_and_border_color(rule, 0) end
 		targets(path .. "/all/all/field")
 		return { discriminator = "field", key = key, style_rule = rule, state_names = states, accessible_name = key,
 			text_field = made.kept:get_text_field(key, { text = "abc\ndef", now_ms = function() return 0 end, is_multiline = true }) }
@@ -1545,7 +1551,7 @@ function any_other(made, path, around, deep)
 		targets(path .. "/summary")
 		return { discriminator = "unfold", key = key, style_rule = rule, state_names = states, text = some(3), is_open = maybe(0.7), set_open = nothing, content = any_thing(made, path, inner, deep - 1) }
 	elseif kind == "plane" then
-		for _, one in ipairs({ rule, unpack(rule.conditional_styles or {}) }) do one.padding_inline_rem, one.padding_block_rem, one.padding_inline_start_rem, one.padding_inline_end_rem, one.padding_top_rem, one.padding_bottom_rem = nil, nil, nil, nil, nil, nil end
+		remove_all_padding_from_style_rule(rule)
 		targets(path .. "/all")
 		-- As flat as the picture that stands for all.
 		local w, marks = random(4, 200) * 5, {}
@@ -1645,14 +1651,13 @@ local function random_case(kind, seed)
 				-- What holds for each of a kind has no lengths of its own that would stand in the way of all others.
 				rule.min_width_rem, rule.max_width_rem = nil, nil
 				if one == "plane" then
-					for _, w in ipairs({ rule, unpack(rule.conditional_styles or {}) }) do w.padding_inline_rem, w.padding_block_rem, w.padding_inline_start_rem, w.padding_inline_end_rem, w.padding_top_rem, w.padding_bottom_rem = nil, nil, nil, nil, nil, nil end
+					remove_all_padding_from_style_rule(rule)
 				end
 				if one == "group" then
 					for _, w in ipairs(rule.conditional_styles or {}) do w.max_width_rem = nil end
 				end
 				if one == "field" or one == "one_of" then
-					rule.padding_inline_rem, rule.padding_inline_start_rem, rule.padding_inline_end_rem, rule.border_color = nil, nil, nil, nil
-					for _, w in ipairs(rule.conditional_styles or {}) do w.padding_inline_rem, w.padding_inline_start_rem, w.padding_inline_end_rem, w.border_color = nil, nil, nil, nil end
+					remove_inline_padding_and_border_color(rule, nil)
 				end
 				sheet[one] = rule
 			end

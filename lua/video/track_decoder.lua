@@ -2,6 +2,7 @@
 -- process.
 local ffmpeg = require("c.ffmpeg")
 local sandboxed_child = require("sandboxed_process.child")
+local stream_codec_context = require("video.stream_codec_context")
 local memories = require("bind.memory")
 local sandbox_message = require("sandboxed_process.message")
 
@@ -303,21 +304,14 @@ function M.create_track_decoder(sys, opener, format_context, stream_index, clock
 	local stream = f.AVFormatContext_streams(format_context, stream_index)
 	local codec_parameters = stream and f.AVStream_codecpar(stream)
 	if not stream or not codec_parameters then error("there is no such track", 0) end
-	local codec_id = f.AVCodecParameters_codec_id(codec_parameters)
-	local codec = f.avcodec_find_decoder(codec_id)
-	if not codec then error("the format " .. f.avcodec_get_name(codec_id) .. " isn't supported", 0) end
-	local codec_context = f.avcodec_alloc_context3(codec)
-	if not codec_context then error("there isn't enough memory", 0) end
-	local has_succeeded, error_number = f.avcodec_parameters_to_context(codec_context, codec_parameters)
-	check(has_succeeded, "it can't be decoded", error_number)
+	local codec_context, codec = stream_codec_context.create_codec_context_from_parameters(f, codec_parameters, check)
 	local time_base_numerator, time_base_denominator = f.AVStream_time_base_num(stream), f.AVStream_time_base_den(stream)
 	if time_base_numerator <= 0 or time_base_denominator <= 0 then error("its time unit is invalid", 0) end
 	f.AVCodecContext_set_thread_count(codec_context, DECODER_THREADS)
 	f.AVCodecContext_set_max_pixels(codec_context, MAX_PIXELS)
 	f.AVCodecContext_pkt_timebase_set_num(codec_context, time_base_numerator)
 	f.AVCodecContext_pkt_timebase_set_den(codec_context, time_base_denominator)
-	local is_open
-	is_open, error_number = f.avcodec_open2(codec_context, codec)
+	local is_open, error_number = f.avcodec_open2(codec_context, codec)
 	check(is_open, "it can't be decoded", error_number)
 	select_streams(f, format_context, stream_index, clock_stream_index)
 	local packet = f.av_packet_alloc()

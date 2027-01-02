@@ -3,6 +3,8 @@
 --   xml.read(text) -> the root Element, or nil and why. Nothing outside of the text is ever read: a DOCTYPE is passed over, and
 --     only the entities that XML itself has are known
 -- An Element: name, attributes, children, text (its own, without that of its children), comment: the one directly before it.
+local utf8 = require("unicode.utf8")
+
 local M = {}
 
 --: Element = { name = String, attributes = Map(String, String), children = List(Element), text = String, comment = String }
@@ -11,23 +13,13 @@ local ENTITIES = { lt = "<", gt = ">", amp = "&", quot = '"', apos = "'" }
 --: is(ENTITIES, Map(String, String))
 local DEEPEST = 200
 
-local function utf8(code)
-	--: is(code, Number)
-	--: returns(String)
-	local floor, char = math.floor, string.char
-	if code < 0x80 then return char(code) end
-	if code < 0x800 then return char(0xC0 + floor(code / 64), 0x80 + code % 64) end
-	if code < 0x10000 then return char(0xE0 + floor(code / 4096), 0x80 + floor(code / 64) % 64, 0x80 + code % 64) end
-	return char(0xF0 + floor(code / 262144), 0x80 + floor(code / 4096) % 64, 0x80 + floor(code / 64) % 64, 0x80 + code % 64)
-end
-
 function M.plain(text)
 	--: is(text, String)
 	--: returns(String)
 	return (text:gsub("&(#?x?)(%w+);", function(kind, name)
 		if kind == "" then return ENTITIES[name] or "&" .. name .. ";" end
 		local code = tonumber(name, kind == "#x" and 16 or 10)
-		return code and code > 0 and code <= 0x10FFFF and utf8(code) or "?"
+		return code and code > 0 and code <= 0x10FFFF and utf8.encode_code_point(code) or "?"
 	end))
 end
 

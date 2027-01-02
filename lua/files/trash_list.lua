@@ -130,16 +130,7 @@ function M.create_trash_listing(o)
 		update_rows(function(rows)
 			if is_over then return end
 			is_over = true
-			local function create_page(start_index)
-				--: is(start_index, Number)
-				--: returns(results.Success(results.ListPage(Row)))
-				local items = {} --: is(items, List(Row))
-				for i = start_index, math.min(start_index + PAGE_SIZE - 1, #rows) do items[#items + 1] = rows[i] end
-				local read_next_page = nil --: is(read_next_page, Optional(Function({ results.ResultCallback(results.ListPage(Row)) }, { Running })))
-				if start_index + PAGE_SIZE <= #rows then read_next_page = function(page_callback) return results.deliver_later(event_loop, page_callback, create_page(start_index + PAGE_SIZE)) end end
-				return results.success_with_list_page(items, read_next_page, {})
-			end
-			results.deliver_later(event_loop, callback, create_page(1))
+			results.deliver_later(event_loop, callback, results.success_with_first_page_of_list(event_loop, rows, PAGE_SIZE, {}))
 		end)
 		return { cancel = function()
 			if is_over then return end

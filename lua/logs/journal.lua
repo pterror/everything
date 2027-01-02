@@ -8,6 +8,7 @@
 --     read(steps, arguments, fail, next): next(list of Raw): for impls that look for certain fields: arguments besides those that say how it's printed. It fails if whoever
 --       runs this doesn't see all entries, as what is missing would look as if it never was
 --   Raw: first: each field's first content, by name. fields: all of them, as one can be there several times
+local output_splitting = require("programs.output_splitting")
 local commands = require("commands.process_runner")
 local journalctl = require("commands.made.journalctl")
 local finding = require("search.searchable")
@@ -123,20 +124,8 @@ function M.new(options)
 		local directory = options.directory
 		if directory then all[#all + 1] = own_words.directory(directory) end
 		for _, one in ipairs(arguments) do all[#all + 1] = one end
-		local pieces, said = {}, {}
-		--: is(pieces, List(String)); is(said, List(String))
-		local own, why = options.program:run(own_words.call(all), { process_working_directory = options.place, environment = options.environment, accepts_input = nil, allows_network = nil, records_file_changes = nil }, { on_output = function(bytes)
-			local from = 1
-			while true do
-				local at = bytes:find("\n", from, true)
-				if not at then break end
-				pieces[#pieces + 1] = bytes:sub(from, at - 1)
-				local line = table.concat(pieces)
-				pieces, from = {}, at + 1
-				hear(line)
-			end
-			pieces[#pieces + 1] = bytes:sub(from)
-		end, on_stderr = function(bytes) said[#said + 1] = bytes end, on_exit = function(ending)
+		local said = {} --: is(said, List(String))
+		local own, why = options.program:run(own_words.call(all), { process_working_directory = options.place, environment = options.environment, accepts_input = nil, allows_network = nil, records_file_changes = nil }, { on_output = output_splitting.create_program_output_splitter("\n", hear), on_stderr = function(bytes) said[#said + 1] = bytes end, on_exit = function(ending)
 			local text = table.concat(said):gsub("%s+$", "")
 			-- It says that and goes on, or returns 0 with nothing at all.
 			if text:find("insufficient permissions", 1, true) then return ended(results.failed(text)) end

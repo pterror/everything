@@ -1,6 +1,7 @@
 -- The Unicode Bidirectional Algorithm (UAX #9), up to the order of the characters in a line (L2). The names in capital letters are the
 -- rules and Bidi_Class values of UAX #9. Mirroring (L4) is left to the shaper, which does it in right-to-left runs.
 local data = require("unicode.bidi_data")
+local code_point_properties = require("unicode.code_point_properties")
 local brackets = require("unicode.bidi_brackets_data")
 local utf8 = require("unicode.utf8")
 
@@ -31,9 +32,7 @@ local utf8 = require("unicode.utf8")
 
 local M = {}
 
-local floor = math.floor
 local starts, values = data.starts, data.values
-local range_count = #starts
 
 local CLASS = {}
 for index, name in ipairs(data.classes) do CLASS[name] = index end
@@ -49,44 +48,22 @@ local MAX_DEPTH = 125
 -- The size of the bracket stack in BD16.
 local MAX_OPEN_BRACKETS = 63
 
-local function class_set_from_names(...)
-	local class_set = {}
-	for _, name in ipairs({ ... }) do class_set[assert(CLASS[name], name)] = true end
-	return class_set
-end
-
-local REMOVED_BY_X9 = class_set_from_names("BN", "LRE", "LRO", "RLE", "RLO", "PDF")
-local ISOLATE_INITIATORS = class_set_from_names("LRI", "RLI", "FSI")
+local REMOVED_BY_X9 = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "BN", "LRE", "LRO", "RLE", "RLO", "PDF")
+local ISOLATE_INITIATORS = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "LRI", "RLI", "FSI")
 -- NI in N1 and N2.
-local NEUTRAL = class_set_from_names("B", "S", "WS", "ON", "LRI", "RLI", "FSI", "PDI")
+local NEUTRAL = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "B", "S", "WS", "ON", "LRI", "RLI", "FSI", "PDI")
 -- Characters that L1 resets to the paragraph level at the end of a line, or before a segment or paragraph separator.
-local RESET_AT_LINE_END = class_set_from_names("WS", "LRI", "RLI", "FSI", "PDI", "BN", "LRE", "LRO", "RLE", "RLO", "PDF")
+local RESET_AT_LINE_END = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "WS", "LRI", "RLI", "FSI", "PDI", "BN", "LRE", "LRO", "RLE", "RLO", "PDF")
 -- Without these classes, all characters of a left-to-right paragraph have level 0.
-local NEEDS_RESOLUTION = class_set_from_names("R", "AL", "AN", "LRE", "LRO", "RLE", "RLO", "LRI", "RLI", "FSI")
+local NEEDS_RESOLUTION = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "R", "AL", "AN", "LRE", "LRO", "RLE", "RLO", "LRI", "RLI", "FSI")
 
-local function find_bidi_class(code_point)
-	local low, high = 1, range_count
-	while low < high do
-		local middle = floor((low + high + 1) / 2)
-		local start = starts[middle]
-		if start and start <= code_point then low = middle else high = middle - 1 end
-	end
-	return values[low] or L
-end
-
-local class_cache = {}
-for code_point = 0, 255 do class_cache[code_point] = find_bidi_class(code_point) end
+local find_bidi_class = code_point_properties.create_code_point_property_value_lookup(starts, values, L)
 
 -- Returns the number of the Bidi_Class of a code point, see bidi_class_numbers.
 function M.get_bidi_class(code_point)
 	--: is(code_point, Number)
 	--: returns(Number)
-	local class = class_cache[code_point]
-	if not class then
-		class = find_bidi_class(code_point)
-		class_cache[code_point] = class
-	end
-	return class
+	return find_bidi_class(code_point)
 end
 
 -- Returns the index of the matching PDI by the index of each isolate initiator (BD9).

@@ -1,12 +1,12 @@
 -- Line break opportunities according to the Unicode Line Breaking Algorithm (UAX #14): the default rules of section 6 and the default
 -- resolution of classes in LB1. The names in capital letters are Line_Break classes and rules of UAX #14.
 local data = require("unicode.line_breaking_data")
+local code_point_properties = require("unicode.code_point_properties")
 
 local M = {}
 
 local floor = math.floor
 local starts, values = data.starts, data.values
-local range_count = #starts
 local FLAGS = data.flags
 
 local CLASS = {}
@@ -24,22 +24,7 @@ local PROHIBITED_BREAK, BREAK_OPPORTUNITY, MANDATORY_BREAK = 0, 1, 2
 M.PROHIBITED_BREAK, M.BREAK_OPPORTUNITY, M.MANDATORY_BREAK = PROHIBITED_BREAK, BREAK_OPPORTUNITY, MANDATORY_BREAK
 
 -- Returns class * 32 + flags, see lua/unicode/from_ucd/property_tables.lua.
-local function find_value(code_point)
-	local low, high = 1, range_count
-	while low < high do
-		local middle = floor((low + high + 1) / 2)
-		local start = starts[middle]
-		if start and start <= code_point then low = middle else high = middle - 1 end
-	end
-	return values[low] or UNKNOWN
-end
-
-local ascii_values = {}
-for code_point = 0, 127 do ascii_values[code_point] = find_value(code_point) end
-
-local function get_value(code_point)
-	return ascii_values[code_point] or find_value(code_point)
-end
+local get_value = code_point_properties.create_code_point_property_value_lookup(starts, values, UNKNOWN)
 
 -- Returns the number of the Line_Break class of a code point before LB1 resolves it, see line_break_class_numbers.
 function M.get_line_break_class(code_point)
@@ -48,24 +33,18 @@ function M.get_line_break_class(code_point)
 	return floor(get_value(code_point) / 32)
 end
 
-local function class_set_from_names(...)
-	local class_set = {}
-	for _, name in ipairs({ ... }) do class_set[assert(CLASS[name], name)] = true end
-	return class_set
-end
-
-local MANDATORY_BREAK_CLASSES = class_set_from_names("BK", "CR", "LF", "NL")
-local NOT_A_BASE = class_set_from_names("BK", "CR", "LF", "NL", "SP", "ZW")
-local LB13_CLASSES = class_set_from_names("CL", "CP", "EX", "SY")
-local LB15A_BEFORE = class_set_from_names("BK", "CR", "LF", "NL", "OP", "QU", "GL", "SP", "ZW")
-local LB15B_AFTER = class_set_from_names("SP", "GL", "WJ", "CL", "QU", "CP", "EX", "IS", "SY", "BK", "CR", "LF", "NL", "ZW")
-local LB20A_BEFORE = class_set_from_names("BK", "CR", "LF", "NL", "SP", "ZW", "CB", "GL")
-local NONSTART = class_set_from_names("BA", "HH", "HY", "NS")
-local ALPHABETIC = class_set_from_names("AL", "HL")
-local IDEOGRAPHIC = class_set_from_names("ID", "EB", "EM")
-local AFFIX = class_set_from_names("PR", "PO")
-local KOREAN = class_set_from_names("JL", "JV", "JT", "H2", "H3")
-local ALPHANUMERIC = class_set_from_names("AL", "HL", "NU")
+local MANDATORY_BREAK_CLASSES = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "BK", "CR", "LF", "NL")
+local NOT_A_BASE = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "BK", "CR", "LF", "NL", "SP", "ZW")
+local LB13_CLASSES = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "CL", "CP", "EX", "SY")
+local LB15A_BEFORE = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "BK", "CR", "LF", "NL", "OP", "QU", "GL", "SP", "ZW")
+local LB15B_AFTER = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "SP", "GL", "WJ", "CL", "QU", "CP", "EX", "IS", "SY", "BK", "CR", "LF", "NL", "ZW")
+local LB20A_BEFORE = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "BK", "CR", "LF", "NL", "SP", "ZW", "CB", "GL")
+local NONSTART = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "BA", "HH", "HY", "NS")
+local ALPHABETIC = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "AL", "HL")
+local IDEOGRAPHIC = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "ID", "EB", "EM")
+local AFFIX = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "PR", "PO")
+local KOREAN = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "JL", "JV", "JT", "H2", "H3")
+local ALPHANUMERIC = code_point_properties.create_unicode_property_value_set_from_names(CLASS, "AL", "HL", "NU")
 
 -- The bases of the current text after LB9: a base is a code point with the combining marks and joiners after it. The lists have the class
 -- of each base after LB1 and LB10, its flags, its code point, the index of its last code point, and whether that is a ZWJ. Only

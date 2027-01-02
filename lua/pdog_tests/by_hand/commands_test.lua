@@ -6,16 +6,11 @@ local description = require("commands.command_description")
 local words = require("commands.argument_list")
 local support = ...
 local eq = support.eq
-local programs, open, each = require("pdog_tests.running_programs")(support)
+local programs, open, each, check_program_pipes_at_file_descriptors_3_and_4 = require("pdog_tests.running_programs")(support)
 
 local T = {}
 
-function T.pipes_at_3_and_4_in_a_wall()
-	local commands, place, done = programs(true)
-	local got, _, ending = done(open(commands, "sh", "SH"), words.create_call("sh", {}, { words.create_raw_argument("-c"), words.create_raw_argument("read -r x <&3; echo \"got $x\" >&4; echo lost; exit 7") }), { process_working_directory = place, uses_separate_pipes = true }, "a line\n")
-	eq(got, "got a line\n")
-	eq(ending.process_exit_code, 7)
-end
+function T.pipes_at_3_and_4_in_a_wall() check_program_pipes_at_file_descriptors_3_and_4(true) end
 
 function T.a_repository_of_git()
 	local commands, place, done, _, directory = programs()

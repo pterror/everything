@@ -9,7 +9,7 @@ local compositor = support.compositor
 local eq, draw, pick = support.eq, compositor.draw, compositor.pick
 local u32, read_u32, read_i32 = wire.u32, wire.read_u32, wire.read_i32
 
-local function fixed(v) return u32(math.floor(v * 256)) end
+local fixed = compositor.encode_wayland_fixed_point_number
 
 local T = {}
 
@@ -298,14 +298,19 @@ function T.the_window_keeps_the_focus()
 	eq(pick(win:poll(-1), "focus").is_window_focused, false, "the window and its popups lost it")
 end
 
-function T.a_field_in_a_popup()
-	local comp, win = shown({ zwp_text_input_manager_v3 = 1 })
+local function open_popup_with_focused_text_field(comp, win)
 	local popup = win:open_popup(below({ has_grab = true }))
 	win:poll(-1)
 	draw(popup)
 	comp:place(comp.popups[1], 10, 25, 60, 200)
 	win:poll(0)
 	win:set_focused_text_field({ text = "a", cursor_byte = 1, anchor_byte = 1, caret_rect = { x = 3, y = 40, width = 1, height = 12 }, popup = popup })
+	return popup
+end
+
+function T.a_field_in_a_popup()
+	local comp, win = shown({ zwp_text_input_manager_v3 = 1 })
+	local popup = open_popup_with_focused_text_field(comp, win)
 	local id = comp:id("zwp_text_input_v3")
 	local function rect() return ints(comp:find("zwp_text_input_v3", 6).payload) end
 	comp:event(id, 0, u32(comp.surface))
@@ -323,12 +328,7 @@ function T.an_input_method_of_its_own()
 		return { set_window_focused = function() end, close = function() end, get_answer_deadline_ms = function() end, expire_unanswered_keys = function() end,
 			set_text_input_state = function(_, state) states[#states + 1] = state or false end }
 	end })
-	local popup = win:open_popup(below({ has_grab = true }))
-	win:poll(-1)
-	draw(popup)
-	comp:place(comp.popups[1], 10, 25, 60, 200)
-	win:poll(0)
-	win:set_focused_text_field({ text = "a", cursor_byte = 1, anchor_byte = 1, caret_rect = { x = 3, y = 40, width = 1, height = 12 }, popup = popup })
+	local popup = open_popup_with_focused_text_field(comp, win)
 	eq(states[#states].caret_rect.y, 65)
 	comp:event(comp:id("wl_keyboard"), 1, u32(5) .. u32(comp.popups[1].surface) .. u32(0))
 	win:poll(0)

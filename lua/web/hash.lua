@@ -212,6 +212,16 @@ function M.hex_from_bytes(bytes)
 	end))
 end
 
+-- Takes each two hexadecimal digits as one byte, and keeps everything else.
+function M.bytes_from_hex(text)
+	--: is(text, String)
+	--: returns(String)
+	return (text:gsub("%x%x", function(digits)
+		--: is(digits, String)
+		return char(tonumber(digits, 16) or 0)
+	end))
+end
+
 local BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 -- The two characters for each 12-bit value. Encoding two at a time is faster for large data such as pictures.

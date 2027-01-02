@@ -221,7 +221,7 @@ return function(options)
 		local new_connection = pipewire_protocol.connect({ socket = socket, watch = options.watch, memory = options.memory, close_descriptor = options.close_descriptor, client_properties = { ["application.name"] = options.app_name }, on_disconnected = function(reason)
 			if own_generation == connection_generation then on_disconnected(reason) end
 		end })
-		if new_connection.end_reason then return end
+		if new_connection.server_socket.is_sound_server_connection_ended() then return end
 		connection, connection_error_message = new_connection, nil
 		registry_object_id = new_connection:allocate_object_id(create_registry_event_callback(new_connection), nil)
 		new_connection:call_method(pipewire_protocol.CORE_ID, pipewire_protocol.CORE_METHODS.get_registry, { spa_pod.encode_int(pipewire_protocol.INTERFACE_VERSION), spa_pod.encode_int(registry_object_id) })

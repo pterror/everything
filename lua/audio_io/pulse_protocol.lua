@@ -1,6 +1,7 @@
 -- A client connection in PulseAudio's native protocol, which PipeWire's server supports, too.
 --
 -- The protocol is only specified by PulseAudio's source, here version 17: the frames in src/pulsecore/pstream.c, the encoding of values in tagstruct.c, the commands in native-common.h, and their arguments in protocol-native.c.
+local sound_server_socket = require("audio_io.sound_server_socket")
 local memories = require("bind.memory")
 local socket_event_loops = require("linux.socket_event_loop")
 local libc = require("c.libc")
@@ -208,48 +209,14 @@ end
 --: PulseConnectionOptions = { socket = socket_event_loops.Socket, watch = Function({ libc.Descriptor, Optional(Function({}, {})), Optional(String) }, {}), memory = memories.Memory, cookie = Optional(String), app_name = String, app_id = String, on_server_message = Function({ Number, Reader }, {}), on_authenticated = Function({}, {}), on_client_name_set = Optional(Function({}, {})), on_captured_bytes = Optional(Function({ Number, String }, {})), on_disconnected = Function({ String }, {}) }
 --: is_data_type(PulseConnectionOptions)
 
--- is_authenticated: whether commands can be sent. end_reason: why the connection ended, nil while it is open.
+-- is_authenticated: whether commands can be sent.
 local Connection = {}
 Connection.__index = Connection
-
-local function disconnect(self, reason)
-	--: is(self, Connection); is(reason, String)
-	--: returns()
-	if self.end_reason then return end
-	self.end_reason = reason
-	self.socket:close()
-	self.options.on_disconnected(reason)
-end
-
--- Sends as much as the socket accepts, and the rest when it accepts more.
-local function flush(self)
-	--: is(self, Connection)
-	--: returns()
-	local descriptor = self.socket.fd
-	while not self.end_reason do
-		local block = self.unsent_blocks[self.first_unsent_index]
-		if not block then break end
-		local block_bytes = block:size()
-		local sent_bytes, error_message = self.socket:send_without_waiting(block)
-		if not sent_bytes then return disconnect(self, error_message or "sending failed") end
-		if sent_bytes < block_bytes then
-			self.unsent_blocks[self.first_unsent_index] = block:view(sent_bytes, block_bytes - sent_bytes)
-			if not self.is_waiting_to_send and descriptor then self.options.watch(descriptor, self.on_ready, "both") end
-			self.is_waiting_to_send = true
-			return
-		end
-		self.unsent_blocks[self.first_unsent_index] = nil
-		self.first_unsent_index = self.first_unsent_index + 1
-	end
-	if self.is_waiting_to_send and not self.end_reason and descriptor then self.options.watch(descriptor, self.on_ready) end
-	self.is_waiting_to_send = false
-end
 
 local function enqueue(self, block)
 	--: is(self, Connection); is(block, View)
 	--: returns()
-	self.last_unsent_index = self.last_unsent_index + 1
-	self.unsent_blocks[self.last_unsent_index] = block
+	self.server_socket.queue_block_for_sound_server(block)
 end
 
 local function encode_frame_header(byte_count, channel)
@@ -262,22 +229,22 @@ end
 function Connection:send_command(command, encoded_arguments, callback)
 	--: is(command, Number); is(encoded_arguments, String); is(callback, ReplyCallback)
 	--: returns()
-	if self.end_reason then return end
+	if self.server_socket.is_sound_server_connection_ended() then return end
 	self.last_request_id = self.last_request_id + 1
 	self.reply_callbacks[self.last_request_id] = callback
 	local message = M.encode_number(command) .. M.encode_number(self.last_request_id) .. encoded_arguments
 	enqueue(self, self.options.memory.view(encode_frame_header(#message, CONTROL_CHANNEL) .. message))
-	flush(self)
+	self.server_socket.send_queued_blocks_to_sound_server()
 end
 
 -- Appends to a playback stream. samples: at most M.MAX_SAMPLE_BLOCK_BYTES. They must not be changed afterwards.
 function Connection:send_samples(channel, samples)
 	--: is(channel, Number); is(samples, View)
 	--: returns()
-	if self.end_reason then return end
+	if self.server_socket.is_sound_server_connection_ended() then return end
 	enqueue(self, self.options.memory.view(encode_frame_header(samples:size(), channel)))
 	enqueue(self, samples)
-	flush(self)
+	self.server_socket.send_queued_blocks_to_sound_server()
 end
 
 local function handle_message(self, message)
@@ -302,9 +269,9 @@ local function receive(self)
 	--: is(self, Connection)
 	--: returns()
 	local received, error_message = self.socket:receive(RECEIVE_BYTES, 0)
-	if not received then return disconnect(self, error_message == "closed" and "the sound server went away" or error_message or "receiving failed") end
+	if not received then return self.server_socket.disconnect_from_sound_server(error_message == "closed" and "the sound server went away" or error_message or "receiving failed") end
 	self.received_bytes = self.received_bytes .. received.data
-	while #self.received_bytes >= FRAME_HEADER_BYTES and not self.end_reason do
+	while #self.received_bytes >= FRAME_HEADER_BYTES and not self.server_socket.is_sound_server_connection_ended() do
 		local message_bytes, channel = decode_uint32(self.received_bytes, 1), decode_uint32(self.received_bytes, 5)
 		local on_captured_bytes = self.options.on_captured_bytes
 		if channel ~= CONTROL_CHANNEL and not on_captured_bytes or message_bytes > MAX_MESSAGE_BYTES then error("a message isn't as the protocol says") end
@@ -317,38 +284,25 @@ end
 
 function Connection:close()
 	--: returns()
-	if self.end_reason then return end
-	self.end_reason = "closed"
-	self.socket:close()
+	self.server_socket.close_sound_server_socket()
 end
 
 function M.connect(options)
 	--: is(options, PulseConnectionOptions)
 	--: returns(Connection)
-	local unsent_blocks, reply_callbacks = {}, {}
-	--: is(unsent_blocks, Map(Number, View)); is(reply_callbacks, Map(Number, ReplyCallback))
-	-- unsent_blocks: from first_unsent_index to last_unsent_index.
-	local self = setmetatable({ options = options, socket = options.socket, received_bytes = "", unsent_blocks = unsent_blocks, first_unsent_index = 1, last_unsent_index = 0, last_request_id = 0, reply_callbacks = reply_callbacks,
-		is_waiting_to_send = false, is_authenticated = false, end_reason = nil, on_ready = function() end }, Connection)
-	--: is(self.on_ready, Function({}, {}))
-	function self.on_ready()
-		--: returns()
-		local succeeded, error_message = pcall(function()
-			receive(self)
-		end)
-		if not succeeded then disconnect(self, "the sound server sends nonsense: " .. error_message) end
-		flush(self)
-	end
-	local descriptor = options.socket.fd
-	if descriptor then options.watch(descriptor, self.on_ready) end
+	local reply_callbacks = {}
+	--: is(reply_callbacks, Map(Number, ReplyCallback))
+	local self = setmetatable({ options = options, socket = options.socket, received_bytes = "", server_socket = sound_server_socket.create_sound_server_socket(options.socket, options.watch, options.on_disconnected), last_request_id = 0, reply_callbacks = reply_callbacks,
+		is_authenticated = false }, Connection)
+	self.server_socket.watch_sound_server_input(function() receive(self) end)
 	-- PipeWire's server, and usually PulseAudio's, accept the user who is at the other end of the socket, whatever the cookie is (command_auth).
 	local cookie = options.cookie
 	if not cookie or #cookie ~= COOKIE_BYTES then cookie = ("\0"):rep(COOKIE_BYTES) end
 	self:send_command(M.COMMANDS.auth, M.encode_number(PROTOCOL_VERSION) .. "x" .. encode_uint32(COOKIE_BYTES) .. cookie, function(reply, error_message)
-		if not reply then return disconnect(self, "the sound server doesn't let this program in: " .. (error_message or "")) end
+		if not reply then return self.server_socket.disconnect_from_sound_server("the sound server doesn't let this program in: " .. (error_message or "")) end
 		-- The upper bits are flags for shared memory.
 		local server_version = reply:read_number() % 65536
-		if server_version < PROTOCOL_VERSION then return disconnect(self, "the sound server is too old: its protocol is " .. server_version .. ", " .. PROTOCOL_VERSION .. " is needed") end
+		if server_version < PROTOCOL_VERSION then return self.server_socket.disconnect_from_sound_server("the sound server is too old: its protocol is " .. server_version .. ", " .. PROTOCOL_VERSION .. " is needed") end
 		self:send_command(M.COMMANDS.set_client_name, M.encode_property_list({ { key = "application.name", text = options.app_name }, { key = "application.id", text = options.app_id } }),
 			function() if options.on_client_name_set then options.on_client_name_set() end end)
 		self.is_authenticated = true

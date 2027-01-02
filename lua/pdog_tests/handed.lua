@@ -5,6 +5,7 @@
 --: local platform_interface = require("computer.platform_interface")
 local c_harfbuzz = require("c.harfbuzz")
 local c_sqlite = require("c.sqlite")
+local controls = require("ui.control")
 local fonts = require("text.fonts")
 local glyphs = require("text.glyphs")
 local harfbuzz = require("text.harfbuzz")
@@ -24,7 +25,7 @@ local windows = require("window.window")
 --: Request = { payload = String }
 --: Size = { width = Number, height = Number, read_keymap = Optional(Function({ String }, { Optional(keyboards.Keyboard), Optional(String) })) }
 --: is_data_type(Size)
---: Compositor = { waiting = Optional(Function({ Number }, { Boolean })), now = Number, surface = Number, open = Method({ Size }, { windows.Window }), event = Method({ Number, Number, String, Optional(List(String)) }, {}), id = Method({ String }, { Number }), find = Method({ String, Number }, { Optional(Request) }), frame = Method({}, {}), release = Method({}, {}) }
+--: Compositor = { waiting = Optional(Function({ Number }, { Boolean })), now = Number, surface = Number, open = Method({ Size }, { windows.Window }), event = Method({ Number, Number, String, Optional(List(String)) }, {}), id = Method({ String }, { Number }), find = Method({ String, Number }, { Optional(Request) }), frame = Method({}, {}), release = Method({}, {}), click_left_pointer_button = Method({}, {}) }
 --: Globals = { globals = Map(String, Number) }
 -- A new directory, which the test takes away itself.
 --: Directory = { path = String, write = Function({ String, String }, {}), read = Function({ String }, { String }), remove = Function({}, {}) }
@@ -32,7 +33,8 @@ local windows = require("window.window")
 --: Support = { root = String, BUNDLED = String, WEIGHTS = String, HARFBUZZ = String, SQLITE = String,
 --:     test_font = Function({ String }, { String }), read = Function({ String }, { Optional(String) }),
 --:     directory = Function({}, { Directory }), run = Function({ Number, Rest(String) }, { Boolean, String }),
---:     program = Function({ String, Rest(String) }, { String }), setting = Function({ String, Number }, { Number }),
+--:     program = Function({ String, Rest(String) }, { String }),
+--:     find_bun_and_browser_programs = Function({ String }, { String, String }), setting = Function({ String, Number }, { Number }),
 --:     eq = Function({ Optional(ComparedValue), Optional(ComparedValue), Optional(String) }, {}), traceback = Function({ String }, { String }),
 --:     memory = memories.Memory, libc = libc.Library, zlib = inflate.inflate, png = png.PngDecoder, glyphs = Function({ Optional(Number) }, { glyphs.GlyphImages }),
 --:     style = Function({ Optional(Number) }, { layouts.TextStyle }),
@@ -42,7 +44,8 @@ local windows = require("window.window")
 --:     architecture = String, platform = String, clock = Function({}, { Number }), now_ms = Function({}, { Number }), files = linux_files.M,
 --:     remove = Function({ Rest(String) }, {}), sqlite = c_sqlite.Library, harfbuzz = c_harfbuzz.Library, hb = harfbuzz.HarfBuzz,
 --:     fonts = Function({ Optional(String), Optional(fonts.SystemFonts) }, { fonts.Fonts }),
---:     pixel_row_blender = pixel_row_blenders.PixelRowBlender }
+--:     pixel_row_blender = pixel_row_blenders.PixelRowBlender,
+--:     create_text_list_item_source = Function({ List(String), Optional(Function({ String }, { String })) }, { controls.ItemSource }) }
 --: extends(Support, pixel_row_blenders.PixelRowBlenderHolder)
 
 return {}

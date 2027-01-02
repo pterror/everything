@@ -57,6 +57,36 @@ function M.find_request_error(converter, request)
 	return nil
 end
 
+-- For a converter that compares what it made with the original, to say what was lost. All end the conversion by calling finish.
+function M.finish_conversion_with_document_differences(original_blocks, converted_blocks, converted_document, data_losses, finish)
+	--: is(original_blocks, List(documents.DocumentBlock)); is(converted_blocks, List(documents.DocumentBlock))
+	--: is(converted_document, ConvertedDocument); is(data_losses, List(results.DataLoss)); is(finish, Function({ results.Result(results.WithDataLosses(ConvertedDocument)) }, {}))
+	--: returns()
+	for _, data_loss in ipairs(document_diff.find_data_losses(original_blocks, converted_blocks)) do data_losses[#data_losses + 1] = data_loss end
+	converted_document.is_compared = true
+	finish(results.success_with_data_losses(converted_document, data_losses))
+end
+-- error_result: why one of the two couldn't be read. The conversion still succeeded unless it was stopped.
+function M.finish_conversion_without_comparison(error_result, converted_document, data_losses, finish)
+	--: is(error_result, results.ErrorResult); is(converted_document, ConvertedDocument); is(data_losses, List(results.DataLoss)); is(finish, Function({ results.Result(results.WithDataLosses(ConvertedDocument)) }, {}))
+	--: returns()
+	if error_result.discriminator == "stopped" then return finish(error_result) end
+	finish(results.success_with_data_losses(converted_document, data_losses))
+end
+-- comparison_reader: reads the format of the original and that of the converted document.
+function M.finish_conversion_by_reading_both_documents(comparison_reader, original, converted_document, data_losses, operation_sequence, finish)
+	--: is(comparison_reader, documents.DocumentReader); is(original, documents.SerializedDocument); is(converted_document, ConvertedDocument); is(data_losses, List(results.DataLoss))
+	--: is(operation_sequence, results.OperationSequence); is(finish, Function({ results.Result(results.WithDataLosses(ConvertedDocument)) }, {}))
+	--: returns()
+	operation_sequence.set_current_operation(comparison_reader.read_document(original, function(original_result)
+		if original_result.discriminator ~= "done" then return M.finish_conversion_without_comparison(original_result, converted_document, data_losses, finish) end
+		operation_sequence.set_current_operation(comparison_reader.read_document({ content = converted_document.content, format = converted_document.format }, function(converted_result)
+			if converted_result.discriminator ~= "done" then return M.finish_conversion_without_comparison(converted_result, converted_document, data_losses, finish) end
+			M.finish_conversion_with_document_differences(original_result.value.value.blocks, converted_result.value.value.blocks, converted_document, data_losses, finish)
+		end))
+	end))
+end
+
 function M.create_converter(event_loop, reader, writer)
 	--: is(event_loop, results.EventLoop); is(reader, documents.DocumentReader); is(writer, documents.DocumentWriter)
 	--: returns(DocumentConverter)

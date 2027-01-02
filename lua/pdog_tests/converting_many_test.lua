@@ -198,18 +198,21 @@ function T.a_converter_that_ends_is_replaced_once()
 	end)
 end
 
+-- A conversion client whose other side runs in this process. Adds that side to sides.
+local function create_conversion_client_over_socket_pair(apart, c, connect, sides)
+	return apart.create_conversion_client(function()
+		local one, other = c.socketpair(c.AF_UNIX, c.SOCK_STREAM + c.SOCK_NONBLOCK + c.SOCK_CLOEXEC, 0)
+		sides[#sides + 1] = apart.serve_conversions(connect(other), new_hand(files))
+		return connect(assert(one))
+	end)
+end
+
 -- The same over the connection to another process, though both sides are in this one.
 function T.what_is_told_over_a_connection()
 	local apart, c = require("image.conversion_process"), support.libc
 	local connect = require("linux.connections").create_connection_factory(c, memory, sockets)
 	local sides = {}
-	local function start()
-		return apart.create_conversion_client(function()
-			local one, other = c.socketpair(c.AF_UNIX, c.SOCK_STREAM + c.SOCK_NONBLOCK + c.SOCK_CLOEXEC, 0)
-			sides[#sides + 1] = apart.serve_conversions(connect(other), new_hand(files))
-			return connect(assert(one))
-		end)
-	end
+	local function start() return create_conversion_client_over_socket_pair(apart, c, connect, sides) end
 	with({ ["1.png"] = small_png(0x80ff0000), ["2.png"] = "nothing" }, function(folder)
 		local out = converted(new(start), looked({ folder }, JPEG).found, JPEG)
 		eq(out["1.png"].final_name, "1.jpg")
@@ -226,13 +229,7 @@ function T.image_files_are_converted_over_a_connection()
 	local apart, c = require("image.conversion_process"), support.libc
 	local connect = require("linux.connections").create_connection_factory(c, memory, sockets)
 	local sides = {}
-	local pool = new_pool(function()
-		return apart.create_conversion_client(function()
-			local one, other = c.socketpair(c.AF_UNIX, c.SOCK_STREAM + c.SOCK_NONBLOCK + c.SOCK_CLOEXEC, 0)
-			sides[#sides + 1] = apart.serve_conversions(connect(other), new_hand(files))
-			return connect(assert(one))
-		end)
-	end)
+	local pool = new_pool(function() return create_conversion_client_over_socket_pair(apart, c, connect, sides) end)
 	local metadata_containers = require("image.metadata.containers").create_containers(require("image.metadata.bytes").create_inflate_function(memory), require("draw.png_chunk").create_encoder(memory).encode_chunk)
 	local find_dimensions = require("image.image_dimensions").create_displayed_dimensions_finder(metadata_containers)
 	eq(select("#", find_dimensions("nothing")), 2)

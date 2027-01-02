@@ -24,13 +24,7 @@ local values = require("web.json_validation")
 local support = ... or error("lua/pdog_tests/run.lua runs this", 0)
 --: is(support, handed.Support)
 
-local function eq(got, want, what)
-	--: is(got, Optional(json.Json))
-	--: is(want, Optional(OneOf(String, Number, Boolean)))
-	--: is(what, Optional(String))
-	--: returns()
-	if got ~= want then error((what and what .. ": " or "") .. "expected " .. tostring(want) .. ", got " .. tostring(got), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 local function has(text, part)
 	--: is(text, Optional(String))
 	--: is(part, String)

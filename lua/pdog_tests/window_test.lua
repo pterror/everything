@@ -11,7 +11,7 @@ local compositor = support.compositor
 local eq, draw, pick = support.eq, compositor.draw, compositor.pick
 local u32, read_u32, read_i32 = wire.u32, wire.read_u32, wire.read_i32
 
-local function fixed(v) return u32(math.floor(v * 256)) end
+local fixed = compositor.encode_wayland_fixed_point_number
 
 local T = {}
 

@@ -30,6 +30,12 @@ return function(c)
 			one.at = target.from
 			list[#list + 1] = one
 		end
+		-- Declares a constant with this value before the assignment, and returns the expression that reads it.
+		local function declare_temporary_javascript_constant(name_hint, value)
+			local binding = names.bind(c.scope, name_hint)
+			list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = value, at = target.from }
+			return c.name_of(binding)
+		end
 		if target.type == "Chain" then
 			c.refuse(target, "syntax", "'?.'")
 			return
@@ -73,12 +79,7 @@ return function(c)
 				elseif is_end and kinds["nil"] then
 					-- Lua adds nothing then.
 					js = js or c.value(node)
-					local name = js
-					if js.k ~= "name" then
-						local binding = names.bind(c.scope, "item")
-						list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = js, at = target.from }
-						name = c.name_of(binding)
-					end
+					local name = js.k == "name" and js or declare_temporary_javascript_constant("item", js)
 					put({ k = "if", test = differs(name, UNDEFINED), body = { { k = "run", value = { k = "call",
 						f = field(object, "push"), args = { name } } } } })
 					return
@@ -106,14 +107,10 @@ return function(c)
 				-- Lua finds the table and the key before the value.
 				local function find_first()
 					if c.is_moved(target.object, node) then
-						local binding = names.bind(c.scope, "map")
-						list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = object, at = target.from }
-						object = c.name_of(binding)
+						object = declare_temporary_javascript_constant("map", object)
 					end
 					if c.is_moved(key, node) then
-						local binding = names.bind(c.scope, "key")
-						list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = at, at = target.from }
-						at = c.name_of(binding)
+						at = declare_temporary_javascript_constant("key", at)
 					end
 				end
 				local function store(js_value)
@@ -147,12 +144,7 @@ return function(c)
 						put({ k = "if", test = js or c.test(node), body = { store() }, orelse = { remove } })
 					else
 						js = js or c.value(node)
-						local name = js
-						if js.k ~= "name" then
-							local binding = names.bind(c.scope, "value")
-							list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = js, at = target.from }
-							name = c.name_of(binding)
-						end
+						local name = js.k == "name" and js or declare_temporary_javascript_constant("value", js)
 						put({ k = "if", test = differs(name, UNDEFINED), body = { store(name) }, orelse = { remove } })
 					end
 				end

@@ -133,9 +133,11 @@ local function decode(pack, files)
 end
 local function pack_of(defines) return assert(packs.read([=[{"name":"x","key_define_type":"multi","defines":]=] .. defines .. "}")) end
 
+local ONE_SECOND_OF_MEASURED_MONO_SOUND = { samples_per_second = 1000, channels = 1, duration_seconds = 1, is_duration_measured = true }
+
 function T.decodes_each_used_segment_once()
 	local pack = assert(packs.read([=[{"name":"x","sound":"a","defines":{"30":[100,50],"31":[100,50],"32":[0,10],"33":[5000,10],"34":[990,100]}}]=]))
-	local decoded_pack, calls = decode(pack, { a = { samples_per_second = 1000, channels = 1, duration_seconds = 1, is_duration_measured = true } })
+	local decoded_pack, calls = decode(pack, { a = ONE_SECOND_OF_MEASURED_MONO_SOUND })
 	eq(decoded_pack.has_decoded_all(), true)
 	eq(table.concat(calls.requested, " "), "0+10 100+50 990+10")
 	eq(decoded_pack.sample_memory_bytes(), 280)
@@ -145,7 +147,7 @@ end
 
 function T.handles_extremely_large_times()
 	local pack = assert(packs.read([=[{"name":"x","sound":"a","defines":{"30":[1e308,1e308],"31":[0,1e308],"32":[1e300,1e300]}}]=]))
-	local decoded_pack, calls = decode(pack, { a = { samples_per_second = 1000, channels = 1, duration_seconds = 1, is_duration_measured = true } })
+	local decoded_pack, calls = decode(pack, { a = ONE_SECOND_OF_MEASURED_MONO_SOUND })
 	eq(decoded_pack.has_decoded_all(), true)
 	eq(table.concat(calls.requested, " "), "0+1000")
 end

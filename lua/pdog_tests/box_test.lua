@@ -13,14 +13,7 @@ local function all(name)
 end
 local b3 = require("c.box3d")(all("box3d"))
 
-local function refused(text, f, ...)
-	local ok, why = pcall(f, ...)
-	if ok then
-		error("was let through, instead of: " .. text, 2)
-	elseif not tostring(why):find(text, 1, true) then
-		error("expected: " .. text .. ", got: " .. tostring(why), 2)
-	end
-end
+local refused = support.expect_call_to_fail_with_message_containing
 
 local function point3(x, y, z)
 	local point = b3.new.b3Vec3(1)

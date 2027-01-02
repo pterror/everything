@@ -1,4 +1,5 @@
 -- What the client and the server of the Language Server Protocol (3.17) share: the framing of messages, URIs and positions.
+local percent_encoding = require("web.percent_encoding")
 local M = {}
 
 -- MAX_MESSAGE_BYTES: The maximum size of a message. MAX_HEADER_BYTES: The maximum size of its header.
@@ -57,7 +58,7 @@ end
 function M.percent_decode_uri(uri)
 	--: is(uri, String)
 	--: returns(String)
-	return (uri:gsub("%%(%x%x)", function(digits) return string.char(tonumber(digits, 16) or 0) end))
+	return (percent_encoding.decode(uri))
 end
 
 -- Returns the position (from 1) of the first byte of each line. A line ends with "\n", "\r\n" or "\r" ("Text Documents").

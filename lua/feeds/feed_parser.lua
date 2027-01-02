@@ -3,6 +3,7 @@
 --   fetched({ tools, visitor, formats, address, read_html, every_ms }) -> a feed.Feed. visitor: net.url_fetcher's. formats: net.feeds'. address: as text. read_html: a parser from pages.html's create_xml_tree_parser
 --     every_ms: how often it's asked for new ones, or less often if the site says so
 -- What an entry has to hear or see is what is enclosed in it. Its text is without marks.
+local days = require("times.days")
 local addresses = require("net.urls")
 local feeds = require("feeds.feed")
 local formats_of = require("net.feeds")
@@ -40,7 +41,7 @@ local function seconds(text)
 	-- RFC 2822, section 4.3.
 	if #year == 2 then full = full + (full < 50 and 2000 or 1900) end
 	local away = sign and ((tonumber(hours) or 0) * 3600 + (tonumber(minutes) or 0) * 60) * (sign == "-" and -1 or 1) or (ZONES[rest:match("(%u%u%u)%s*$") or ""] or 0) * 3600
-	return http.unix_day_from_date(full, number, tonumber(day) or 1) * 86400 + (tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0) - away
+	return days.day_number_from_date(full, number, tonumber(day) or 1) * 86400 + (tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0) - away
 end
 
 -- "3723", "62:03" or "01:02:03".

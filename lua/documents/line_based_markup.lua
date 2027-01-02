@@ -182,6 +182,22 @@ end
 M.MarkedTextBuilder, M.find_last_index_up_to = MarkedTextBuilder, find_last_index_up_to
 
 -- Lines without markup, such as code.
+-- Returns the first and last of the lines without the empty ones at both ends. The first is after the last if all are empty.
+function M.find_line_range_without_empty_edge_lines(lines, first_line, last_line)
+	--: is(lines, MarkupLines); is(first_line, Number); is(last_line, Number)
+	--: returns(Number, Number)
+	while first_line <= last_line and (lines.line_texts[first_line] or "") == "" do first_line = first_line + 1 end
+	while last_line >= first_line and (lines.line_texts[last_line] or "") == "" do last_line = last_line - 1 end
+	return first_line, last_line
+end
+
+-- A paragraph that is all in strong style.
+function M.create_strong_text_paragraph(text)
+	--: is(text, String)
+	--: returns(documents.ParagraphBlock)
+	return { discriminator = "paragraph", text = text, marks = { { discriminator = "style", start_byte = 0, end_byte = #text, text_style = "strong" } } }
+end
+
 function M.create_code_block(lines, first_line, last_line, column, language, text_source_maps, pause)
 	--: is(lines, MarkupLines); is(first_line, Number); is(last_line, Number); is(column, Number); is(language, Optional(String)); is(text_source_maps, TextSourceMaps); is(pause, Function({}, {}))
 	--: returns(documents.CodeBlock)

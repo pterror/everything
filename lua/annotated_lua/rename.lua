@@ -11,6 +11,7 @@
 --   lua/web/codecs_from_annotations/write_codecs.lua. For the others it prints which names a generator has to write from now on: change them there, and run it. Then run all.lua --check.
 -- The standard input lists all Lua files of the repository, each followed by a zero byte. All paths are from its root, which is the current directory.
 local outside = ...
+local write_changes_over_unchanged_files = require("annotated_lua.saving_over_unchanged_files").write_changes_over_unchanged_files
 local declared = require("annotated_lua.declared")
 local derived_names = require("annotated_lua.derived_names")
 local named_symbols = require("annotated_lua.named_symbols")
@@ -318,10 +319,7 @@ local total = 0
 if is_writing and failures == 0 then
 	for _, exception_list in ipairs(rename_exceptions()) do changed[#changed + 1] = exception_list end
 	local disk = outside.programs().files
-	for _, change in ipairs(changed) do
-		local is_written, error_message = source_edits.write_if_unchanged(disk, outside.sha256, change.path, outside.sha256(change.before), change.after)
-		if not is_written then report(change.path .. ": not written: " .. (error_message or "")) end
-	end
+	write_changes_over_unchanged_files(source_edits, disk, outside.sha256, changed, report)
 end
 for _, change in ipairs(changed) do total = total + change.count end
 outside.print(("rename: %d names in %d places of %d files%s"):format((function()

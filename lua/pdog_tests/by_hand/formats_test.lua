@@ -11,8 +11,7 @@ local eq = support.eq
 
 local M = {}
 
-local function on_folder(f) return function()
-	local world = neighbors.new(support)
+local function on_folder(f) return neighbors.create_test_in_new_neighbors_world(support, function(world)
 	local own = world.directory()
 	world.own, world.root = own, world.folder(own.path)
 	function world.shell(script, ...)
@@ -27,11 +26,8 @@ local function on_folder(f) return function()
 		assert(result.discriminator == "failed", result.discriminator)
 		return result.error_message
 	end
-	local ok, trouble = xpcall(function() f(world) end, support.traceback)
-	local closed, why = xpcall(world.close, support.traceback)
-	if not ok then error(trouble, 0) end
-	if not closed then error(why, 0) end
-end end
+	f(world)
+end) end
 
 -- Git makes a ZIP of files here: zip [-0] NAME FILE...; -0: without packing them.
 local ZIP = [[zip() {
@@ -42,23 +38,10 @@ local ZIP = [[zip() {
 	rm -rf .made; mv new.zip "$out"
 }; ]]
 
-local function read(world, file) return world.value((file.file or file).read) end
+local folder_entry_helpers = require("pdog_tests.folder_entry_helpers")
+local list, names = folder_entry_helpers.list_folder_entries_by_name, folder_entry_helpers.describe_folder_entries
+local add, read = folder_entry_helpers.add_file_to_folder, folder_entry_helpers.read_file_content
 local function part(world, file, from, count) return world.value(function(told) return file.read_part({ from_byte = from, byte_count = count }, told) end) end
-local function list(world, folder)
-	local all = {}
-	for _, one in ipairs(world.value(function(told) return results.list_all_ignoring_data_losses(folder.list, told) end)) do
-		assert(not all[one.name], one.name .. " is there twice")
-		all[one.name] = one
-	end
-	return all
-end
-local function names(world, folder)
-	local all = {}
-	for name, one in pairs(list(world, folder)) do all[#all + 1] = one.discriminator .. " " .. name end
-	table.sort(all)
-	return table.concat(all, ", ")
-end
-local function add(world, folder, name, content) return world.value(function(told) return folder.add_file({ name = name, content = content }, told) end) end
 -- Such as noise, but that packs a little, so that formats have something to do.
 local function mixed(world, size) return (world.tools.random_bytes(math.ceil(size / 40)):gsub(".", function(one) return one:rep(39) .. "\n" end)):sub(1, size) end
 

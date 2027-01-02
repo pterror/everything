@@ -65,10 +65,7 @@ function T.a_title_bar_where_the_compositor_draws_none()
 		--: is(y, Number)
 		--: returns()
 		point(x, y)
-		for down = 1, 0, -1 do
-			comp:event(comp:id("wl_pointer"), 3, u32(42) .. u32(0) .. u32(0x110) .. u32(down))
-			comp:event(comp:id("wl_pointer"), 5, "")
-		end
+		comp:click_left_pointer_button()
 	end
 	local steps = {
 		function() comp:event(comp:id("wl_seat"), 0, u32(1)) end,

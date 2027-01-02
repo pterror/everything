@@ -151,7 +151,7 @@ local function text_from_time(unix_seconds)
 	--: is(unix_seconds, Number)
 	--: returns(String)
 	local day = days.day_from_day_number(math.floor(unix_seconds / SECONDS_PER_DAY))
-	local date_text = ("%04d-%02d-%02d"):format(day.year, day.month, day.day)
+	local date_text = days.format_day_as_iso_8601_date(day)
 	local remaining_seconds = unix_seconds % SECONDS_PER_DAY
 	if remaining_seconds == 0 then return date_text end
 	return date_text .. (" %02d:%02d"):format(math.floor(remaining_seconds / 3600), math.floor(remaining_seconds / 60) % 60)

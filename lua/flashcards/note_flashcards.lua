@@ -17,6 +17,7 @@ local days = require("times.days")
 local decks = require("flashcards.deck")
 local documents = require("documents.document")
 local markdown = require("documents.markdown")
+local nested_markup = require("documents.nested_markup")
 local notebooks = require("notes.notebook")
 local noted = require("notes.markdown")
 local obsidian = require("notes.obsidian")
@@ -196,11 +197,6 @@ function M.open(options)
 		local document = options.markdown_parser.parse_markdown(text)
 		return document and document.blocks or {}
 	end
-	local function day_written(day)
-		--: is(day, days.Day)
-		--: returns(String)
-		return ("%04d-%02d-%02d"):format(day.year, day.month, day.day)
-	end
 
 	-- The plugin's osrSchedule.
 	local function graded(schedule, how)
@@ -219,7 +215,7 @@ function M.open(options)
 			length = how == "hard" and math.max(1, (length + late / 4) * rules.forgetting_factor) or 0
 		end
 		length = math.min(math.floor(length + 0.5), rules.longest_days)
-		return ("%s,%d,%d"):format(day_written(days.day_from_day_number(today + length)), length, ease)
+		return ("%s,%d,%d"):format(days.format_day_as_iso_8601_date(days.day_from_day_number(today + length)), length, ease)
 	end
 
 	--: Origin = { note = notebooks.Note, number = Number, side = Number }
@@ -353,9 +349,8 @@ function M.open(options)
 	local function written(blocks)
 		--: is(blocks, List(documents.DocumentBlock))
 		--: returns(String, Optional(String))
-		local why = nil
-		--: is(why, Optional(String))
-		local text = options.markdown_serializer.serialize_blocks_as_markdown(blocks, function(what, reason) why = why or what .. ": " .. reason end, 1):gsub("^%s+", ""):gsub("%s+$", "")
+		local markdown_text, why = nested_markup.serialize_and_return_first_data_loss(function(report_data_loss) return options.markdown_serializer.serialize_blocks_as_markdown(blocks, report_data_loss, 1) end)
+		local text = markdown_text:gsub("^%s+", ""):gsub("%s+$", "")
 		if text == "" then why = why or "it's empty" end
 		if text:find("\n%s*\n") then why = why or "a card in a note can't contain an empty line" end
 		return text, why
@@ -365,15 +360,7 @@ function M.open(options)
 		return list(function(listed)
 			--: is(listed, results.Result(List(Card)))
 			if listed.discriminator ~= "done" then return told(listed) end
-			local all = {}
-			--: is(all, List(Card))
-			for _, one in ipairs(listed.value) do
-				local known = { { discriminator = "text", name = "question", text = documents.plain_text_from_blocks(one.question) }, { discriminator = "text", name = "answer", text = documents.plain_text_from_blocks(one.answer) } }
-				--: is(known, List(property.Property))
-				for _, own in ipairs(one.properties) do known[#known + 1] = own end
-				if property.matches_conditions(known, wanted) then all[#all + 1] = one end
-			end
-			told(results.success_with_list_page(all, nil))
+			told(results.success_with_list_page(decks.list_flashcards_matching_conditions(listed.value, wanted), nil))
 		end)
 	end, list_due = function(told)
 		return list(function(listed)

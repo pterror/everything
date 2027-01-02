@@ -141,7 +141,7 @@ function M.create_peak_meters(options)
 			for position = 1, #bytes - BYTES_PER_SAMPLE + 1, BYTES_PER_SAMPLE do peak = math.max(peak, decode_float32(bytes, position)) end
 			meter_stream.subscription.listener.on_event({ { endpoint_key = meter_stream.endpoint_key, peak = math.min(peak, 1) } })
 		end })
-		if not new_connection.end_reason then connection = new_connection end
+		if not new_connection.server_socket.is_sound_server_connection_ended() then connection = new_connection end
 	end
 
 	return function(targets, listener)

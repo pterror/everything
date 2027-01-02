@@ -357,13 +357,7 @@ function T.fixed_pages()
 end
 
 -- Always the same after the same seed (Park and Miller's).
-local function random_from(seed)
-	local state = seed % 2147483646 + 1
-	return function(most)
-		state = state * 48271 % 2147483647
-		return state % most + 1
-	end
-end
+local random_from = require("pdog_tests.seeded_random_integers")
 
 -- Without what browsers have ways of their own for: a line that ends with a soft hyphen (Chromium), and a zero-width space behind a
 -- space, before which they break a line, which UAX #14, LB7 doesn't allow (Chromium and Firefox). Nor with tabs, of which Chromium counts

@@ -27,6 +27,7 @@ local child = require("sandboxed_process.child")
 local c_harfbuzz = require("c.harfbuzz")
 local font_file = require("text.font_file")
 local font_names = require("text.font_names")
+local hash = require("web.hash")
 local fonts = require("text.fonts")
 local harfbuzz = require("text.harfbuzz")
 local inflate = require("inflate")
@@ -233,9 +234,7 @@ local function create_request_preparer(platform)
 		--: is(hex, String)
 		--: returns(String)
 		if hex:find("[^%x]") or #hex % 2 ~= 0 then error("nobody asks that", 0) end
-		local characters = {} --: is(characters, List(String))
-		for i = 1, #hex, 2 do characters[#characters + 1] = string.char(tonumber(hex:sub(i, i + 1), 16) or 0) end
-		return table.concat(characters)
+		return hash.bytes_from_hex(hex)
 	end
 
 	-- Brotli's, from the first readable file.

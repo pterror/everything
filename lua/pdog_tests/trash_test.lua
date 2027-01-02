@@ -12,7 +12,7 @@ local USER_ID = 1000
 -- folder trash_directory_name at the top of the disk. has_sticky_bit: what the disk's ".Trash" is said to have.
 local function expect_trashed_into(trash_directory_name, has_sticky_bit, set_up_shared_trash)
 	local world = neighbors.new(support)
-	local disk_folders = require("folders.disk_folder")({ start_worker_process = support.companions(world.sockets), schedule = world.sockets.schedule, now_ms = world.tools.now_ms, watch_folder = nil })
+	local disk_folders = world.create_disk_folders_without_watching()
 	world.finally(disk_folders.close)
 	local home, disk = world.directory(), world.directory()
 	set_up_shared_trash(disk.path)

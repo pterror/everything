@@ -29,16 +29,7 @@ function M.stored_property_from_property(property_to_store)
 	return { name = property_to_store.name, text = property_to_store.text }
 end
 
-function M.is_same_property(first_property, second_property)
-	--: is(first_property, property.Property)
-	--: is(second_property, property.Property)
-	--: returns(Boolean)
-	if first_property.name ~= second_property.name then return false end
-	if first_property.discriminator == "text" then return second_property.discriminator == "text" and first_property.text == second_property.text
-	elseif first_property.discriminator == "number" then return second_property.discriminator == "number" and first_property.number == second_property.number
-	elseif first_property.discriminator == "time" then return second_property.discriminator == "time" and first_property.unix_seconds == second_property.unix_seconds
-	else return second_property.discriminator == "yes or no" and first_property.is_true == second_property.is_true end
-end
+M.is_same_property = property.is_same_property
 
 -- "set" replaces all properties with this name, "add another" keeps them, and "remove" removes exactly this one.
 --: PropertyChangeKind = OneOf("set", "add another", "remove")

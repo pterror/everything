@@ -195,7 +195,7 @@ function M.new(o)
 				local inside = known.inside
 				for _, field in ipairs(descriptions.fields(known.within)) do
 					pause()
-					local key = inside.key .. "/" .. field.name:gsub("~", "~0"):gsub("/", "~1")
+					local key = inside.key .. "/" .. language.escape_name_for_document_entry_key(field.name)
 					if not inside.item_of(key) then add(field.name, name_source(format.id, field.name) .. behind, field.description) end
 				end
 				return true

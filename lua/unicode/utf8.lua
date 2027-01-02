@@ -21,6 +21,18 @@ function M.encode_code_point(code_point)
 		0x80 + code_point % 0x40)
 end
 
+-- Returns the length of the UTF-8 sequence that begins with this byte, and the least and greatest value of its second byte (Unicode,
+-- table 3-7). The length is nil if no sequence begins with this byte.
+function M.get_utf8_sequence_length_and_second_byte_range(first_byte)
+	--: is(first_byte, Number)
+	--: returns(Optional(Number), Number, Number)
+	if first_byte < 0x80 then return 1, 0x80, 0xBF end
+	if first_byte >= 0xC2 and first_byte <= 0xDF then return 2, 0x80, 0xBF end
+	if first_byte >= 0xE0 and first_byte <= 0xEF then return 3, first_byte == 0xE0 and 0xA0 or 0x80, first_byte == 0xED and 0x9F or 0xBF end
+	if first_byte >= 0xF0 and first_byte <= 0xF4 then return 4, first_byte == 0xF0 and 0x90 or 0x80, first_byte == 0xF4 and 0x8F or 0xBF end
+	return nil, 0, 0
+end
+
 -- Returns the code point whose first byte is at a position, and the position after it.
 local function decode_at(text, position, first_byte)
 	--: is(text, String); is(position, Number); is(first_byte, Number)

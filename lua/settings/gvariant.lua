@@ -3,21 +3,12 @@
 --   gvariant.read(text) -> a settings.setting.Value. What isn't a yes or no, a number, a text or a list of texts is "other", as it's written
 --   gvariant.write(value) -> the text. A number is written so that it fits every type of number that can have it
 local settings = require("settings.setting")
+local utf8 = require("unicode.utf8")
 
 local M = {}
 
 local ESCAPES = { a = "\a", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", v = "\v" }
 --: is(ESCAPES, Map(String, String))
-
-local function utf8(code)
-	--: is(code, Number)
-	--: returns(String)
-	local floor = math.floor
-	if code < 0x80 then return string.char(code) end
-	if code < 0x800 then return string.char(0xc0 + floor(code / 64), 0x80 + code % 64) end
-	if code < 0x10000 then return string.char(0xe0 + floor(code / 4096), 0x80 + floor(code / 64) % 64, 0x80 + code % 64) end
-	return string.char(0xf0 + floor(code / 262144) % 8, 0x80 + floor(code / 4096) % 64, 0x80 + floor(code / 64) % 64, 0x80 + code % 64)
-end
 
 -- The text that begins at `at`, and where it's over; nil if there is none.
 local function read_text(text, at)
@@ -35,7 +26,7 @@ local function read_text(text, at)
 			local kind = text:sub(at + 1, at + 1)
 			local size = kind == "u" and 4 or kind == "U" and 8 or 0
 			local code = size > 0 and tonumber(text:sub(at + 2, at + 1 + size), 16) or nil
-			out[#out + 1] = code and utf8(code) or ESCAPES[kind] or kind
+			out[#out + 1] = code and utf8.encode_code_point(code) or ESCAPES[kind] or kind
 			at = at + 2 + (code and size or 0)
 		else
 			out[#out + 1] = one

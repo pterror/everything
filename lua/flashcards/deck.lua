@@ -54,6 +54,21 @@ end
 Deck.add_flashcard = {} --: is_interface_field(Deck.add_flashcard, Optional(Function({ NewCard, results.ResultCallback(Card) }, { Running })))
 --: extends(Deck, finding.SearchableSource(Card))
 
+-- The flashcards that match all conditions. A flashcard is searched by its properties, and by "question" and "answer" as texts.
+function M.list_flashcards_matching_conditions(flashcards, search_conditions)
+	--: is(flashcards, List(Card)); is(search_conditions, List(property.Condition))
+	--: returns(List(Card))
+	local matching = {}
+	--: is(matching, List(Card))
+	for _, flashcard in ipairs(flashcards) do
+		local searched_properties = { { discriminator = "text", name = "question", text = documents.plain_text_from_blocks(flashcard.question) }, { discriminator = "text", name = "answer", text = documents.plain_text_from_blocks(flashcard.answer) } }
+		--: is(searched_properties, List(property.Property))
+		for _, own_property in ipairs(flashcard.properties) do searched_properties[#searched_properties + 1] = own_property end
+		if property.matches_conditions(searched_properties, search_conditions) then matching[#matching + 1] = flashcard end
+	end
+	return matching
+end
+
 M.Card, M.Deck = Card, Deck
 M.deck_interface_function_effects = {
 	[Card.grade] = { is_safe_to_repeat = true },

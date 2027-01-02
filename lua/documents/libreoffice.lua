@@ -76,17 +76,7 @@ local function create_converter(options, source_format_ids, target_format_ids, a
 							--: is(converted_document, document_converter.ConvertedDocument); is(data_losses, List(results.DataLoss))
 							data_losses[1] = known_loss_by_extension[format.file_extension]
 							if not reader or not documents.find_format_by_name(reader.supported_formats, original.format.name) or not documents.find_format_by_name(reader.supported_formats, format.name) then return finish(results.success_with_data_losses(converted_document, data_losses)) end
-							operation_sequence.set_current_operation(reader.read_document(original, function(original_result)
-								if original_result.discriminator == "stopped" then return finish(original_result) end
-								if original_result.discriminator ~= "done" then return finish(results.success_with_data_losses(converted_document, data_losses)) end
-								operation_sequence.set_current_operation(reader.read_document({ content = content, format = format }, function(converted_result)
-									if converted_result.discriminator == "stopped" then return finish(converted_result) end
-									if converted_result.discriminator ~= "done" then return finish(results.success_with_data_losses(converted_document, data_losses)) end
-									for _, data_loss in ipairs(document_diff.find_data_losses(original_result.value.value.blocks, converted_result.value.value.blocks)) do data_losses[#data_losses + 1] = data_loss end
-									converted_document.is_compared = true
-									finish(results.success_with_data_losses(converted_document, data_losses))
-								end))
-							end))
+							document_converter.finish_conversion_by_reading_both_documents(reader, original, converted_document, data_losses, operation_sequence, finish)
 						end)
 					end))
 				end)

@@ -50,7 +50,7 @@ local ROUNDED_SECONDS = 120
 local TRIES = 6
 -- The most bytes in one piece of a text; Notion counts 2000 characters.
 local PIECE = 1900
-local CHANGED, GONE = "it has changed since it was loaded", "it no longer exists"
+local CHANGED, GONE = keepings.NOTE_CHANGED_SINCE_LOADED_MESSAGE, keepings.NOTE_NO_LONGER_EXISTS_MESSAGE
 -- What a page says that Notion told only a part of.
 local PARTIAL = "only a part"
 local TAG = property.names.tag
@@ -88,12 +88,7 @@ local function called(column)
 	return (small == "tags" or small == "tag") and TAG or column
 end
 
-local function field(value, name)
-	--: is(value, Optional(Json)); is(name, String)
-	--: returns(Optional(Json))
-	local fields = schema.fields_from_json(value)
-	return fields and fields[name]
-end
+local field = schema.get_field_from_json_object
 local function plain(value)
 	--: is(value, Optional(Json))
 	--: returns(String)

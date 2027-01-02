@@ -3,6 +3,7 @@
 --   After the moves, every `require` is resolved again. If one leads elsewhere, nothing is written either.
 -- The standard input lists all files of the repository, each followed by a zero byte. All paths are from its root, which is the current directory.
 local outside = ...
+local write_changes_over_unchanged_files = require("annotated_lua.saving_over_unchanged_files").write_changes_over_unchanged_files
 local new_file_moves = require("annotated_lua.file_moves")
 local new_names_checker = require("annotated_lua.names")
 local repository = require("pdog.conventions")
@@ -72,10 +73,7 @@ for _, message in ipairs(error_messages) do outside.print_error(message) end
 if is_writing and #error_messages == 0 then
 	local disk = outside.programs().files
 	local function report(message) error_messages[#error_messages + 1] = message; outside.print_error(message) end
-	for _, change in ipairs(changed) do
-		local is_written, error_message = source_edits.write_if_unchanged(disk, outside.sha256, change.path, outside.sha256(change.before), change.after)
-		if not is_written then report(change.path .. ": not written: " .. (error_message or "")) end
-	end
+	write_changes_over_unchanged_files(source_edits, disk, outside.sha256, changed, report)
 	-- First to a free name, as files can exchange their names.
 	for _, suffix in ipairs({ ".moving", "" }) do
 		for _, path in ipairs(paths) do

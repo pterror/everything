@@ -16,6 +16,8 @@
 --   comp:id(interface) -> the newest object of interface; comp.surface: the
 --     window's wl_surface
 --   comp:event(id, opcode, payload, fds)
+--   comp:click_left_pointer_button(): presses and releases it, each with its frame
+--   compositor.encode_wayland_fixed_point_number(number) -> it as wl_fixed in a payload
 --   comp:frame(): answers the frame callbacks of what was committed
 --   comp:release(): lets go of all the buffers it holds but the last of the window and of each popup
 --   comp:shown() -> the pixels of the buffer committed last, bind.memory's
@@ -37,6 +39,14 @@ local u32, read_u32, read_i32, read_string = wire.u32, wire.read_u32, wire.read_
 
 local M = {}
 local Compositor = {}
+function M.encode_wayland_fixed_point_number(number) return u32(math.floor(number * 256)) end
+function Compositor:click_left_pointer_button()
+	for is_down = 1, 0, -1 do
+		-- wl_pointer.button with a made-up serial and time; 0x110: BTN_LEFT
+		self:event(self:id("wl_pointer"), 3, u32(42) .. u32(0) .. u32(0x110) .. u32(is_down))
+		self:event(self:id("wl_pointer"), 5, "")
+	end
+end
 Compositor.__index = Compositor
 
 -- The objects a request makes: [interface][opcode] = { interface made, the

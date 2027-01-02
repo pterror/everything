@@ -31,11 +31,7 @@ local SPI, BASE = "org.a11y.atspi.", "/org/a11y/atspi/accessible/"
 local style = support.style(16)
 local ROW, COLUMN = arrange.create_row_layout(0), arrange.create_column_layout(0, { [4] = 1 })
 
-local function eq(got, want, what)
-	--: is(what, Optional(String))
-	--: returns()
-	if got ~= want then error((what or "") .. ": expected " .. tostring(want) .. ", got " .. tostring(got), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 
 -- "OK", then the answer to Hello, by the bytes: a METHOD_RETURN for serial 1 that names the connection ":1.7".
 local WELCOME = "OK 1\r\n"
@@ -145,16 +141,7 @@ local function start(listening, password, as_table, says)
 	--: returns(Shown)
 	local kept, choice, pressed = keeping.new(nil), choices.new(nil), {}
 	--: is(pressed, List(String))
-	local source = {
-		count_items = function() return #NAMES end, find_key_at = function(i) return NAMES[i] end,
-		find_index_of = function(key)
-			for i, name in ipairs(NAMES) do
-				if name == key then return i, true end
-			end
-			return 1, false
-		end,
-		get_name = function(key) return key .. " Lind" end,
-	}
+	local source = support.create_text_list_item_source(NAMES, function(key) return key .. " Lind" end)
 	--: is(source, controls.ItemSource)
 	local clock = { now_ms = 0 }
 	--: is(clock, trials.TestClock)

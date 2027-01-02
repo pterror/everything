@@ -120,13 +120,12 @@ end
 function RstParser:add_strong_text(block_list, text)
 	--: is(block_list, List(Block)); is(text, String)
 	--: returns()
-	self:add_block(block_list, { discriminator = "paragraph", text = text, marks = { { discriminator = "style", start_byte = 0, end_byte = #text, text_style = "strong" } } })
+	self:add_block(block_list, line_based_markup.create_strong_text_paragraph(text))
 end
 function RstParser:add_code(block_list, lines, first_line, last_line, column, language)
 	--: is(block_list, List(Block)); is(lines, MarkupLines); is(first_line, Number); is(last_line, Number); is(column, Number); is(language, Optional(String))
 	--: returns()
-	while first_line <= last_line and (lines.line_texts[first_line] or "") == "" do first_line = first_line + 1 end
-	while last_line >= first_line and (lines.line_texts[last_line] or "") == "" do last_line = last_line - 1 end
+	first_line, last_line = line_based_markup.find_line_range_without_empty_edge_lines(lines, first_line, last_line)
 	if last_line < first_line then return end
 	local code_block = line_based_markup.create_code_block(lines, first_line, last_line, column, language, self.text_source_maps, self.session.pause_if_slice_is_over)
 	self:resolve_pending_targets(code_block)
@@ -245,6 +244,17 @@ local function begins_enumerated_item(lines, line, enumerator)
 	return next_enumerator ~= nil and next_enumerator.enumerator_format == enumerator.enumerator_format and (not next_enumerator.enumerator_number or next_enumerator.enumerator_number == (enumerator.enumerator_number or 1) + 1)
 end
 
+-- Adds the item of a list that begins in this line to `items`. Returns the next line that isn't empty.
+function RstParser:parse_list_item(items, lines, line, text_column, depth)
+	--: is(items, List(documents.ListItem)); is(lines, MarkupLines); is(line, Number); is(text_column, Number); is(depth, Number)
+	--: returns(Number)
+	local item_lines, next_line = self:get_item_lines(lines, line, text_column)
+	items[#items + 1] = { blocks = self:parse_blocks(item_lines, depth + 1), is_checked = nil }
+	if not self.session.count_document_parts(1) then self.is_stopped = true end
+	while next_line <= #lines.line_texts and lines.line_texts[next_line] == "" do next_line = next_line + 1 end
+	return next_line
+end
+
 function RstParser:parse_bullet_list(block_list, lines, first_line, bullet, depth)
 	--: is(block_list, List(Block)); is(lines, MarkupLines); is(first_line, Number); is(bullet, String); is(depth, Number)
 	--: returns(Number)
@@ -252,11 +262,7 @@ function RstParser:parse_bullet_list(block_list, lines, first_line, bullet, dept
 	while not self.is_stopped do
 		local item_bullet, column = match_bullet(lines.line_texts[line] or "")
 		if item_bullet ~= bullet then break end
-		local item_lines, next_line = self:get_item_lines(lines, line, column)
-		items[#items + 1] = { blocks = self:parse_blocks(item_lines, depth + 1), is_checked = nil }
-		if not self.session.count_document_parts(1) then self.is_stopped = true end
-		line = next_line
-		while line <= #lines.line_texts and lines.line_texts[line] == "" do line = line + 1 end
+		line = self:parse_list_item(items, lines, line, column, depth)
 	end
 	self:add_block(block_list, { discriminator = "list", items = items, is_ordered = false, first_item_number = 1 })
 	return line
@@ -268,11 +274,7 @@ function RstParser:parse_enumerated_list(block_list, lines, first_line, first_en
 	local items, line, enumerator, first_number = {}, first_line, first_enumerator, first_enumerator.enumerator_number or 1 --: is(items, List(documents.ListItem)); is(enumerator, RstEnumerator)
 	if first_enumerator.enumerator_format:find("%a+") and not first_enumerator.enumerator_format:find("arabic", 1, true) then self.session.report_unread_content("the kind of numbers of a list", "kinds of numbers of lists", "letters and Roman numerals are shown as numbers") end
 	while not self.is_stopped do
-		local item_lines, next_line = self:get_item_lines(lines, line, enumerator.enumerator_column)
-		items[#items + 1] = { blocks = self:parse_blocks(item_lines, depth + 1), is_checked = nil }
-		if not self.session.count_document_parts(1) then self.is_stopped = true end
-		line = next_line
-		while line <= #lines.line_texts and lines.line_texts[line] == "" do line = line + 1 end
+		line = self:parse_list_item(items, lines, line, enumerator.enumerator_column, depth)
 		local next_enumerator = match_enumerator(lines.line_texts[line] or "", first_enumerator.enumerator_format)
 		if not next_enumerator or next_enumerator.enumerator_format ~= first_enumerator.enumerator_format or next_enumerator.enumerator_number and next_enumerator.enumerator_number ~= first_number + #items or not begins_enumerated_item(lines, line, next_enumerator) then break end
 		enumerator = next_enumerator

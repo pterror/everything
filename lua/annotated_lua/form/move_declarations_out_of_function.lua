@@ -25,26 +25,11 @@ local patterns = require("annotated_lua.form.patterns")
 local rewrite = require("annotated_lua.form.rewrite")
 local source_file = require("annotated_lua.source_file")
 local syntax = require("annotated_lua.syntax")
+local visit_child_syntax_nodes = require("annotated_lua.visit_child_syntax_nodes")
+local list_edits = require("annotated_lua.form.list_edits")
 
 local walk = patterns.walk
-local children = syntax.children
 
-local function line_of(source, from) return tostring(source_file.place(source, from)):match("^%d+") end
-local function line_start(source, at)
-	while at > 1 and source:byte(at - 1) ~= 10 do at = at - 1 end
-	return at
-end
-local function line_end(source, at) return source:find("\n", at, true) or #source end
-
-local function each_child(node, visit)
-	for _, field in ipairs(children[node.type]) do
-		local child = node[field]
-		if child and child.type then visit(child)
-		else
-			for _, element in ipairs(child or {}) do visit(element) end
-		end
-	end
-end
 
 -- "M.open" of `M.open` or `M:open`, or nil
 local function dotted(node)
@@ -207,7 +192,7 @@ return function(repository_reader)
 
 		local problems, changed_places, possible_other_uses = {}, {}, {}
 		local function add_problem(from, reason)
-			problems[#problems + 1] = { path = source_path, line = line_of(source_text, from), reason = reason, text = source_text:match("[^\n]*", line_start(source_text, from)):gsub("^%s+", "") }
+			problems[#problems + 1] = { path = source_path, line = source_file.line(source_text, from), reason = reason, text = source_text:match("[^\n]*", list_edits.line_start(source_text, from)):gsub("^%s+", "") }
 		end
 		local function failed()
 			table.sort(problems, function(one, other) return tonumber(one.line) < tonumber(other.line) end)
@@ -270,15 +255,15 @@ return function(repository_reader)
 			if statement.type == "Annotation" then
 				subjects = annotated_subjects(statement)
 				-- What stands after a statement on its line, or below it and about what it declares, is part of it.
-				if previous and line_start(source_text, statement.from) == line_start(source_text, previous.code_to) then
-					previous.to = math.max(previous.to, line_end(source_text, statement.to))
+				if previous and list_edits.line_start(source_text, statement.from) == list_edits.line_start(source_text, previous.code_to) then
+					previous.to = math.max(previous.to, list_edits.line_end(source_text, statement.to))
 					for id in pairs(subjects) do previous.subjects[id] = true end
 					goto continue
 				end
 				local about_previous = next(subjects) ~= nil
 				for id in pairs(subjects) do about_previous = about_previous and previous ~= nil and previous.subjects[id] == true end
 				if about_previous then
-					previous.to = line_end(source_text, statement.to)
+					previous.to = list_edits.line_end(source_text, statement.to)
 					goto continue
 				end
 				is_other = next(subjects) == nil
@@ -297,9 +282,9 @@ return function(repository_reader)
 				is_other = true
 			end
 			do
-				local statement_block = { statement = statement, from = line_start(source_text, statement.from), to = line_end(source_text, statement.to), code_to = statement.to, subjects = subjects, is_other = is_other, index = #statement_blocks + 1 }
+				local statement_block = { statement = statement, from = list_edits.line_start(source_text, statement.from), to = list_edits.line_end(source_text, statement.to), code_to = statement.to, subjects = subjects, is_other = is_other, index = #statement_blocks + 1 }
 				while statement_block.from > 1 do
-					local above = line_start(source_text, statement_block.from - 1)
+					local above = list_edits.line_start(source_text, statement_block.from - 1)
 					local text = source_text:sub(above, statement_block.from - 1)
 					if not text:find("^%s*%-%-") or text:find("^%s*%-%-:") or previous and above <= previous.to then break end
 					statement_block.from = above
@@ -397,7 +382,7 @@ return function(repository_reader)
 				return
 			end
 			local inner = depth + (kind == "Function" and node ~= source_function_node and 1 or 0)
-			each_child(node, function(child) visit(child, inner) end)
+			visit_child_syntax_nodes(node, function(child) visit(child, inner) end)
 		end
 		visit(source_chunk, 0)
 
@@ -620,7 +605,7 @@ return function(repository_reader)
 				for index = math.min(statement_block.index, constructor_call_index), math.max(statement_block.index, constructor_call_index - 1) do
 					local other = statement_blocks[index]
 					if other and not other.is_moved and runs_code(other.statement) then
-						add_problem(statement_block.statement.from, ("this runs code where it is declared, and would run %s line %s instead of %s it"):format(index < statement_block.index and "before" or "after", line_of(source_text, other.statement.from), index < statement_block.index and "after" or "before"))
+						add_problem(statement_block.statement.from, ("this runs code where it is declared, and would run %s line %s instead of %s it"):format(index < statement_block.index and "before" or "after", source_file.line(source_text, other.statement.from), index < statement_block.index and "after" or "before"))
 						break
 					end
 				end
@@ -633,7 +618,7 @@ return function(repository_reader)
 				if statement_block.index > constructor_call_index and statement_block.subjects[returned_local.id] and (kind == "FunctionDecl" or kind == "Assign") then
 					for _, use in ipairs(references_by_local[returned_local.id]) do
 						if use.block and not use.block.is_moved and use.block.index >= constructor_call_index and use.block.index < statement_block.index then
-							add_problem(use.node.from, ("'%s' is used here, before line %s defines part of it, which would then have happened"):format(returned_local.name, line_of(source_text, statement_block.statement.from)))
+							add_problem(use.node.from, ("'%s' is used here, before line %s defines part of it, which would then have happened"):format(returned_local.name, source_file.line(source_text, statement_block.statement.from)))
 							break
 						end
 					end
@@ -687,7 +672,7 @@ return function(repository_reader)
 				count = count + 1
 				if changes_later(id) then is_changing_and_moving[id] = true end
 				for _, use in ipairs(is_changing_and_moving[id] and references_by_local[id] or {}) do
-					if use.block and (use.block.is_other or not next(use.block.subjects)) then statement_lines[tonumber(line_of(source_text, use.node.from))] = true
+					if use.block and (use.block.is_other or not next(use.block.subjects)) then statement_lines[tonumber(source_file.line(source_text, use.node.from))] = true
 					elseif use.block then
 						for subject in pairs(use.block.subjects) do add(subject) end
 					end
@@ -1057,7 +1042,7 @@ return function(repository_reader)
 			for _, use in ipairs(references_by_local[returned_local.id]) do
 				if not (use.block and use.block.is_moved) then
 					add_edit(edits_of_source, use.node.from, use.node.to, object_name .. "." .. returned_local.member_name)
-					changed_places[#changed_places + 1] = { move = 1, line = line_of(source_text, use.node.from), text = source_text:match("[^\n]*", line_start(source_text, use.node.from)) }
+					changed_places[#changed_places + 1] = { move = 1, line = source_file.line(source_text, use.node.from), text = source_text:match("[^\n]*", list_edits.line_start(source_text, use.node.from)) }
 				end
 			end
 		end
@@ -1066,12 +1051,12 @@ return function(repository_reader)
 		for number, statement_block in ipairs(moved_statement_blocks) do
 			-- A blank line after it stays between it and the next one.
 			local is_blank_after = number < #moved_statement_blocks and source_text:find("^[ \t]*\n", statement_block.to + 1)
-			local body_from = statement_block.contract_to and line_start(source_text, statement_block.contract_to) or statement_block.from
+			local body_from = statement_block.contract_to and list_edits.line_start(source_text, statement_block.contract_to) or statement_block.from
 			body[#body + 1] = rewrite.apply(source_text, edits_by_moved_block[statement_block], body_from, statement_block.to) .. (is_blank_after and "\n" or "")
-			changed_places[#changed_places + 1] = { move = 1, line = line_of(source_text, statement_block.statement.from), text = source_text:sub(statement_block.statement.from, statement_block.statement.to):match("[^\n]*") }
+			changed_places[#changed_places + 1] = { move = 1, line = source_file.line(source_text, statement_block.statement.from), text = source_text:sub(statement_block.statement.from, statement_block.statement.to):match("[^\n]*") }
 			local to = statement_block.to
 			local blank = source_text:match("^[ \t]*\n()", to + 1)
-			if blank and (statement_block.from == 1 or source_text:sub(line_start(source_text, statement_block.from - 1), statement_block.from - 1):find("^%s*\n")) then to = blank - 1 end
+			if blank and (statement_block.from == 1 or source_text:sub(list_edits.line_start(source_text, statement_block.from - 1), statement_block.from - 1):find("^%s*\n")) then to = blank - 1 end
 			add_edit(edits_of_source, statement_block.from, to, "")
 		end
 
@@ -1196,7 +1181,7 @@ return function(repository_reader)
 				if last then break end
 			end
 		end
-		local require_position = last and line_end(source_text, last.to) + 1 or line_start(source_text, (first or whole_statement).from)
+		local require_position = last and list_edits.line_end(source_text, last.to) + 1 or list_edits.line_start(source_text, (first or whole_statement).from)
 
 		-- A `require` that only the moved code used goes.
 		for id, own_require in pairs(requires_to_copy) do
@@ -1214,7 +1199,7 @@ return function(repository_reader)
 					end)
 				end
 			end)
-			if not is_used then add_edit(edits_of_source, line_start(source_text, own_require.statement.from), line_end(source_text, own_require.statement.to), "") end
+			if not is_used then add_edit(edits_of_source, list_edits.line_start(source_text, own_require.statement.from), list_edits.line_end(source_text, own_require.statement.to), "") end
 		end
 
 		table.sort(edits_of_source, function(a, b)
@@ -1236,7 +1221,7 @@ return function(repository_reader)
 		end
 		if problems[1] then return failed() end
 
-		local call_position = constructor_call_position or line_start(source_text, source_function_node.to)
+		local call_position = constructor_call_position or list_edits.line_start(source_text, source_function_node.to)
 		return {
 			results = { [source_path] = { places = changed_places, uses = possible_other_uses } },
 			created = { [destination_path] = destination_source, [interface_path] = interface_source },

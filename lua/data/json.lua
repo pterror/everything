@@ -175,7 +175,7 @@ end
 local function step_of(name)
 	--: is(name, String)
 	--: returns(String)
-	return "/" .. name:gsub("~", "~0"):gsub("/", "~1")
+	return "/" .. language.escape_name_for_document_entry_key(name)
 end
 
 
@@ -400,13 +400,6 @@ local function line_to(r, at)
 	return newline and at + newline or min(r.length, at + LINE)
 end
 
-local function moved(one, by)
-	--: is(one, Entry); is(by, Number)
-	--: returns(Entry)
-	local comma = one.comma
-	return { key = one.key, node_type = one.node_type, name = one.name, name_from = one.name_from + by, name_to = one.name_to + by, value_from = one.value_from + by, value_to = one.value_to + by, start_byte = one.start_byte + by, end_byte = one.end_byte + by, first = one.first + by, full_end_byte = one.full_end_byte + by, index = one.index, count = one.count, comma = comma and comma + by, has_above = one.has_above, trailing_comment = one.trailing_comment, error_message = one.error_message, info_message = one.info_message }
-end
-
 -- The entries from i to j, or all, if what they are in was read at once.
 local function window(r, inside, i, j, o)
 	--: is(r, Reader); is(inside, Inside); is(i, Number); is(j, Number); is(o, Options)
@@ -426,7 +419,7 @@ local function window(r, inside, i, j, o)
 	local items, entries = {}, {}
 	--: is(items, List(Entry)); is(entries, List(Entry))
 	for k, one in ipairs(listed.items) do
-		local own = lo == 0 and one or moved(one, -lo)
+		local own = lo == 0 and one or language.copy_document_entry_with_shifted_byte_positions(one, -lo)
 		items[k] = own
 		if own.node_type ~= "comment" then entries[#entries + 1] = own end
 	end

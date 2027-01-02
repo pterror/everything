@@ -1,6 +1,7 @@
 -- Writes text with marks for formats that nest markup, such as Markdown and HTML. Marks can overlap in a Document, but not in these
 -- formats, so an overlapping mark is closed and opened again.
 local documents = require("documents.document")
+--: local results = require("results")
 local nested_text_marks = require("documents.nested_text_marks")
 
 -- What to write for a mark.
@@ -64,6 +65,29 @@ function M.serialize_nested_marks(create_nested_markup_writer, text, marks, get_
 	local markup_segments = {} --: is(markup_segments, List(String))
 	nested_text_marks.nest_marks(text, markup_ranges, get_range_of_markup, is_text_of_markup_replaced, create_nested_markup_writer(markup_segments, escape_text))
 	return table.concat(markup_segments)
+end
+
+-- Returns what messages call this type of mark or block.
+-- serialize(report_data_loss) returns a text, and calls report_data_loss for each thing that the text can't express.
+-- Returns the text, and what was lost first and why, or nil if nothing was.
+function M.serialize_and_return_first_data_loss(serialize)
+	--: is(serialize, Function({ DataLossCallback }, { String }))
+	--: returns(String, Optional(String))
+	local data_loss_message = nil
+	--: is(data_loss_message, Optional(String))
+	local function report_data_loss(lost_item, reason) data_loss_message = data_loss_message or lost_item .. ": " .. reason end
+	--: is(report_data_loss, DataLossCallback)
+	local text = serialize(report_data_loss)
+	return text, data_loss_message
+end
+
+-- A callback that a serializer reports each loss to, which adds it to data_losses.
+function M.create_data_loss_collecting_callback(data_losses)
+	--: is(data_losses, List(results.DataLoss))
+	--: returns(DataLossCallback)
+	local function collect_data_loss(lost_item, reason, content) data_losses[#data_losses + 1] = { lost_item_description = lost_item, identifying_content = content, reason = reason } end
+	--: is(collect_data_loss, DataLossCallback)
+	return collect_data_loss
 end
 
 return M

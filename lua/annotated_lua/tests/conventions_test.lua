@@ -10,6 +10,14 @@ local syntax = require("annotated_lua.syntax")
 local tests, failures = 0, 0
 local data = { provided = require("annotated_lua.luajit"), annotation_names = repository.annotation_names, module_roots = { { "lua/", "lua/" } }, unrestricted_files = {} }
 
+local function report_test_case_if_lines_differ(name, found, wanted)
+	local got, expected = table.concat(found, "\n"), table.concat(wanted, "\n")
+	if got ~= expected then
+		failures = failures + 1
+		outside.print("FAIL " .. name .. "\n  expected: " .. expected .. "\n  got: " .. got)
+	end
+end
+
 -- files: { path, source, is_others? }[]. lists: { types?, members? }: the text of the lists of exceptions. own?: conventions instead of the repository's
 -- wanted: what is reported, each "file:text" of the mistake and, after " / ", of its other place
 local function expect(name, files, lists, wanted, own)
@@ -32,11 +40,7 @@ local function expect(name, files, lists, wanted, own)
 		local function shown(place) return place.file .. ":" .. texts[place.file]:sub(place.from, place.to) end
 		found[index] = shown(one) .. (one.places and " / " .. shown(one.places[1]) or "")
 	end
-	local got, expected = table.concat(found, "\n"), table.concat(wanted, "\n")
-	if got ~= expected then
-		failures = failures + 1
-		outside.print("FAIL " .. name .. "\n  expected: " .. expected .. "\n  got: " .. got)
-	end
+	report_test_case_if_lines_differ(name, found, wanted)
 end
 
 local POINT = { "lua/a.lua", "--: Point = { x = Number, y = Number }\nreturn {}" }
@@ -121,11 +125,7 @@ local function expect_interfaces(name, sources, interface_list, load_list, wante
 	assert(not check.errors()[1], check.errors()[1] and check.errors()[1].message)
 	local declarations, found = check.convention_declarations(), {}
 	for index, one in ipairs((conventions.check(repository.conventions, { undeclared_interface = declarations.undeclared_interface, loaded_implementation = declarations.loaded_implementation }, read))) do found[index] = one.file .. ":" .. read(one.file):sub(one.from, one.to) end
-	local got, expected = table.concat(found, "\n"), table.concat(wanted, "\n")
-	if got ~= expected then
-		failures = failures + 1
-		outside.print("FAIL " .. name .. "\n  expected: " .. expected .. "\n  got: " .. got)
-	end
+	report_test_case_if_lines_differ(name, found, wanted)
 end
 local IMPLEMENTATION = "local clocks = require(\"clock\")\nlocal clock = { get_time = function() end } --: is(clock, clocks.Clock)\nreturn clock"
 local UNDECLARED = { ["lua/clock.lua"] = "--: Clock = { get_time = Function({}, {}) }\nreturn {}", ["lua/system_clock.lua"] = IMPLEMENTATION }

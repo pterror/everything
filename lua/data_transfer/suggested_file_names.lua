@@ -2,6 +2,7 @@
 --
 --   naming.of_bytes(name, address, type) -> a name that ends as the type wants it, or nil if nothing says one. name: what the other program calls it; address: where it is from
 --   naming.ending(type) -> ".png" and so on, or ""
+local percent_encoding = require("web.percent_encoding")
 local M = {}
 
 -- The usual one first.
@@ -34,7 +35,7 @@ end
 local function decoded(text)
 	--: is(text, String)
 	--: returns(String)
-	return (text:gsub("%%(%x%x)", function(code) return string.char(tonumber(code, 16) or 0) end))
+	return (percent_encoding.decode(text))
 end
 
 function M.of_bytes(name, address, type_)

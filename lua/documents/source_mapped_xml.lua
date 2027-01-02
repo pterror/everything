@@ -17,7 +17,8 @@ local M = {}
 --: SourceNode = OneOf(SourceText, SourceElement)
 
 local MAX_DEPTH = 200
-local function set_from_words(words)
+-- The words of a text that are separated by spaces, as a set.
+function M.create_word_set_from_space_separated_text(words)
 	--: is(words, String)
 	--: returns(Set(String))
 	local word_set = {}
@@ -25,6 +26,7 @@ local function set_from_words(words)
 	for word in words:gmatch("%S+") do word_set[word] = true end
 	return word_set
 end
+local set_from_words = M.create_word_set_from_space_separated_text
 -- The HTML standard, 13.1.2: elements without content, and those whose content isn't HTML.
 local VOID_ELEMENTS = set_from_words("area base br col embed hr img input link meta source track wbr param")
 local RAW_TEXT_ELEMENTS = set_from_words("script style textarea title xmp iframe noembed noframes")

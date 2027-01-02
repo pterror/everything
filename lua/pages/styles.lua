@@ -1,5 +1,6 @@
 -- Computes the style of each element of a page: the cascade (CSS Cascade 5) over the user agent's and the page's style sheets. Declarations
 -- that we don't support take part in the cascade, so that pages.unsupported_features can name those that would have won.
+local binary_search = require("binary_search")
 local css = require("pages.css")
 local user_agent_styles = require("pages.user_agent_styles")
 local media = require("pages.media")
@@ -130,12 +131,8 @@ function M.load(page, options)
 		local function get_location(byte)
 			--: is(byte, Number)
 			--: returns(SourceLocation)
-			local low_line, high_line = 1, #line_starts
-			while low_line < high_line do
-				local middle_line = math.ceil((low_line + high_line) / 2)
-				if (line_starts[middle_line] or 0) <= byte then low_line = middle_line else high_line = middle_line - 1 end
-			end
-			return { sheet_name = sheet_name, line = low_line, start_byte = byte }
+			-- The first line begins at byte 0, so there is always such a line.
+			return { sheet_name = sheet_name, line = binary_search.find_index_of_last_number_not_greater_than(line_starts, byte), start_byte = byte }
 		end
 		local function create_unsupported_feature(description, condition, start_byte)
 			--: is(description, String); is(condition, String); is(start_byte, Number)

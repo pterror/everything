@@ -344,12 +344,13 @@ local function parse_parts(part_texts, pause_if_slice_is_over)
 					local anchor, relationship_target = source_mapped_xml.find_attribute_by_local_name(child_element, "anchor"), target_by_relationship_id[source_mapped_xml.find_attribute_by_local_name(child_element, "id") or ""] or ""
 					if add_child_content then add_child_content(child_element) end
 					add_element_mark({ discriminator = "link", start_byte = start_byte, end_byte = text_builder.get_byte_length(), destination = relationship_target .. (anchor and "#" .. anchor or ""), title = source_mapped_xml.find_attribute_by_local_name(child_element, "tooltip") })
-				elseif child_element.name == "ins" or child_element.name == "moveTo" then
+				elseif child_element.name == "ins" or child_element.name == "moveTo" or child_element.name == "del" or child_element.name == "moveFrom" then
+					local is_insertion = child_element.name == "ins" or child_element.name == "moveTo"
 					if add_child_content then add_child_content(child_element) end
-					add_element_mark({ discriminator = "insertion", start_byte = start_byte, end_byte = text_builder.get_byte_length(), author_name = source_mapped_xml.find_attribute_by_local_name(child_element, "author"), suggested_at_unix_seconds = timestamps.parse(source_mapped_xml.find_attribute_by_local_name(child_element, "date") or "") })
-				elseif child_element.name == "del" or child_element.name == "moveFrom" then
-					if add_child_content then add_child_content(child_element) end
-					add_element_mark({ discriminator = "deletion", start_byte = start_byte, end_byte = text_builder.get_byte_length(), author_name = source_mapped_xml.find_attribute_by_local_name(child_element, "author"), suggested_at_unix_seconds = timestamps.parse(source_mapped_xml.find_attribute_by_local_name(child_element, "date") or "") })
+					local end_byte, author_name = text_builder.get_byte_length(), source_mapped_xml.find_attribute_by_local_name(child_element, "author")
+					local suggested_at = timestamps.parse(source_mapped_xml.find_attribute_by_local_name(child_element, "date") or "")
+					if is_insertion then add_element_mark({ discriminator = "insertion", start_byte = start_byte, end_byte = end_byte, author_name = author_name, suggested_at_unix_seconds = suggested_at })
+					else add_element_mark({ discriminator = "deletion", start_byte = start_byte, end_byte = end_byte, author_name = author_name, suggested_at_unix_seconds = suggested_at }) end
 				elseif child_element.name == "fldSimple" then
 					local field = { instruction = source_mapped_xml.find_attribute_by_local_name(child_element, "instr") or "", is_result = true, start_byte = start_byte, source_start_byte = child_element.start_byte, inner_start_byte = child_element.inner_start_byte }
 					--: is(field, ComplexField)
@@ -612,6 +613,13 @@ local function serialize_run_start(range, run_properties)
 	--: returns(String)
 	return "<w:r>" .. run_properties .. (range.text_element_name == "element" and "" or "<w:" .. range.text_element_name .. ' xml:space="preserve">')
 end
+-- Splits the run around the range, so that the text in the range gets the style added or removed and the text after it keeps its properties.
+local function append_text_run_style_change_edits(edits, range, inline_style, is_style_added)
+	--: is(edits, List(SourceEdit)); is(range, RunRange); is(inline_style, String); is(is_style_added, Boolean)
+	--: returns()
+	edits[#edits + 1] = { part_index = range.part_index, source_start_byte = range.source_start_byte, source_end_byte = range.source_start_byte, text = serialize_run_end(range) .. serialize_run_start(range, change_run_properties(range.run_properties, inline_style, is_style_added)), syntax_context = "run" }
+	edits[#edits + 1] = { part_index = range.part_index, source_start_byte = range.source_end_byte, source_end_byte = range.source_end_byte, text = serialize_run_end(range) .. serialize_run_start(range, range.run_properties), syntax_context = "run" }
+end
 
 local function find_free_number(part_texts, pattern)
 	--: is(part_texts, List(String)); is(pattern, String)
@@ -802,8 +810,7 @@ local function create_syntax()
 			--: is(edits, List(SourceEdit))
 			if not ranges or #ranges == 0 then return nil, "a part of this is calculated, or isn't text" end
 			for _, range in ipairs(ranges) do
-				edits[#edits + 1] = { part_index = range.part_index, source_start_byte = range.source_start_byte, source_end_byte = range.source_start_byte, text = serialize_run_end(range) .. serialize_run_start(range, change_run_properties(range.run_properties, inline_style, true)), syntax_context = "run" }
-				edits[#edits + 1] = { part_index = range.part_index, source_start_byte = range.source_end_byte, source_end_byte = range.source_end_byte, text = serialize_run_end(range) .. serialize_run_start(range, range.run_properties), syntax_context = "run" }
+				append_text_run_style_change_edits(edits, range, inline_style, true)
 			end
 			return edits, nil
 		elseif mark.discriminator == "link" then return create_run_wrapping_edits(part_texts, text_place, start_byte, end_byte, '<w:fldSimple w:instr=" HYPERLINK &quot;' .. escape_text(mark.destination:gsub('"', "%%22")) .. '&quot; ">', "</w:fldSimple>", false, "")
@@ -848,8 +855,7 @@ local function create_syntax()
 			if not ranges or #ranges == 0 then return nil, "a part of this is calculated, or isn't text" end
 			for _, range in ipairs(ranges) do
 				if range.run_properties == "" then return nil, "this look comes from the style of the paragraph" end
-				edits[#edits + 1] = { part_index = range.part_index, source_start_byte = range.source_start_byte, source_end_byte = range.source_start_byte, text = serialize_run_end(range) .. serialize_run_start(range, change_run_properties(range.run_properties, inline_style, false)), syntax_context = "run" }
-				edits[#edits + 1] = { part_index = range.part_index, source_start_byte = range.source_end_byte, source_end_byte = range.source_end_byte, text = serialize_run_end(range) .. serialize_run_start(range, range.run_properties), syntax_context = "run" }
+				append_text_run_style_change_edits(edits, range, inline_style, false)
 			end
 			return edits, nil
 		end
@@ -911,6 +917,15 @@ local function create_syntax()
 	end }
 	--: is(syntax, source_mapped_document.DocumentSyntax)
 	return syntax
+end
+
+-- The relationships that a .rels file of the package lists.
+local function list_package_relationship_xml_elements(relationships_xml)
+	--: is(relationships_xml, String)
+	--: returns(List(source_mapped_xml.SourceElement))
+	local document_node = source_mapped_xml.parse(relationships_xml, "XML")
+	local relationships_element = document_node and list_child_elements(document_node, nil)[1]
+	return relationships_element and list_child_elements(relationships_element, nil) or {}
 end
 
 function M.create_reader(dependencies, run_in_slices)
@@ -983,9 +998,7 @@ function M.create_reader(dependencies, run_in_slices)
 				if not archive.file_by_path[path_by_part_index[RELATIONSHIPS_PART] or ""] then return read_next(BODY_PART) end
 				operation_sequence.set_current_operation(archive.read(path_by_part_index[RELATIONSHIPS_PART] or "", function(reading_result)
 					if reading_result.discriminator ~= "done" then return callback(reading_result) end
-					local document_node = source_mapped_xml.parse(reading_result.value, "XML")
-					local relationships_element = document_node and list_child_elements(document_node, nil)[1]
-					for _, relationship in ipairs(relationships_element and list_child_elements(relationships_element, nil) or {}) do
+					for _, relationship in ipairs(list_package_relationship_xml_elements(reading_result.value)) do
 						local relationship_type, target = (source_mapped_xml.find_attribute_by_local_name(relationship, "Type") or ""):match("([^/]+)$"), source_mapped_xml.find_attribute_by_local_name(relationship, "Target") or ""
 						for part_index, name in pairs(PART_NAMES) do if name == relationship_type then path_by_part_index[part_index] = target:find("^/") and target:sub(2) or folder .. target end end
 					end
@@ -994,9 +1007,7 @@ function M.create_reader(dependencies, run_in_slices)
 			end
 			operation_sequence.set_current_operation(archive.read("_rels/.rels", function(reading_result)
 				if reading_result.discriminator ~= "done" then return callback(results.failed("it isn't a Word document")) end
-				local document_node = source_mapped_xml.parse(reading_result.value, "XML")
-				local relationships_element = document_node and list_child_elements(document_node, nil)[1]
-				for _, relationship in ipairs(relationships_element and list_child_elements(relationships_element, nil) or {}) do
+				for _, relationship in ipairs(list_package_relationship_xml_elements(reading_result.value)) do
 					if (source_mapped_xml.find_attribute_by_local_name(relationship, "Type") or ""):find("/officeDocument$") then return read_parts(((source_mapped_xml.find_attribute_by_local_name(relationship, "Target") or ""):gsub("^/", ""))) end
 				end
 				callback(results.failed("it isn't a Word document"))

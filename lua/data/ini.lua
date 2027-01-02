@@ -85,30 +85,12 @@ return function(o)
 			end
 		end
 		local begins = find(text, "%S") or 0
-		-- The comments right above the line at `from` belong to it, the others to what is above.
 		local function first_of(from)
 			--: is(from, Number)
 			--: returns(Number)
-			local first, attached = from, #waiting + 1
-			for i = #waiting, 1, -1 do
-				local one = waiting[i]
-				local _, breaks = sub(text, (one and one.to or 0) + 1, first):gsub("\n", "")
-				if not one or breaks > 1 then break end
-				first, attached = one.from, i
-			end
-			-- What a file begins with is about all of it, and stays if its first entry goes.
-			if first < begins then first, attached = from, #waiting + 1 end
-			for _ = 1, attached - 1 do
-				local one = table.remove(waiting, 1)
-				if one then now.comments[#now.comments + 1], said_to = one, max(said_to, one.to) end
-			end
+			local first, moved_end = tree.move_detached_comments_to_syntax_tree_node(text, waiting, from, begins, now)
+			said_to = max(said_to, moved_end)
 			return first
-		end
-		local function hand_out(over)
-			--: is(over, Node)
-			--: returns()
-			for _, one in ipairs(waiting) do over.comments[#over.comments + 1] = one end
-			waiting = {}
 		end
 		local at = sub(text, 1, 3) == "\239\187\191" and 4 or 1
 		while at <= #text do
@@ -129,7 +111,7 @@ return function(o)
 			if o.sections and first_char == "[" then
 				local first = first_of(p - 1)
 				end_section()
-				hand_out(top)
+				tree.move_comments_to_syntax_tree_node(top, waiting)
 				-- The last one in the line.
 				local closed = find(text, "%][^%]\n]*", p)
 				local node = tree.new("record", ends, ends)
@@ -146,7 +128,7 @@ return function(o)
 			end
 			-- A name and its value -----------------------------------------------------------------------
 			local first = first_of(p - 1)
-			hand_out(now)
+			tree.move_comments_to_syntax_tree_node(now, waiting)
 			local name_from = p
 			if o.is_shell then name_from = text:match("^export[ \t]+()", p) or p end
 			local equals = find(text, "[" .. o.separators .. "]", name_from)

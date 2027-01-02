@@ -13,6 +13,7 @@
 --   fields.unix_seconds(moment, here): here: the Zone where one is, for days and for the clock on the wall
 --   fields.seconds(text) -> of a duration such as "-PT15M", or nil. fields.duration(seconds) -> the text
 --   fields.zone(zone) -> the component VTIMEZONE of a Zone, or nil if nobody knows its rule
+local content_lines = require("net.content_lines")
 local days = require("times.days")
 local json = require("web.json")
 local repeats = require("times.recurrence")
@@ -179,6 +180,28 @@ local function copied(value)
 	for i, one in ipairs(items) do own[i] = copied(one) end
 	return { discriminator = "list", items = own }
 end
+-- format: net.content_lines', for all of the following.
+-- The component that a calendar or card text begins with, or nil if the text has none.
+function M.parse_calendar_or_card_text(format, text)
+	--: is(format, content_lines.ContentLineFormat); is(text, String)
+	--: returns(Optional(Component))
+	return schema.fields_from_json(content_lines.parse_components(format, text)[1])
+end
+
+-- component_type: "VCALENDAR" or "VCARD".
+function M.serialize_calendar_or_card_component(format, component, component_type)
+	--: is(format, content_lines.ContentLineFormat); is(component, Component); is(component_type, String)
+	--: returns(String)
+	return content_lines.format_component(format, { discriminator = "object", fields = component }, component_type)
+end
+
+-- A property whose value is a list of texts, such as CATEGORIES. Without texts the component has no such property.
+function M.set_or_remove_text_list_property(component, property_name, texts)
+	--: is(component, Component); is(property_name, String); is(texts, List(String))
+	--: returns()
+	M.set_property(component, property_name, #texts > 0 and M.property(M.list(texts), nil) or nil)
+end
+
 function M.copy(component)
 	--: is(component, Component)
 	--: returns(Component)

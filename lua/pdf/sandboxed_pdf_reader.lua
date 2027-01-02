@@ -19,6 +19,7 @@
 local child = require("sandboxed_process.child")
 local c_harfbuzz = require("c.harfbuzz")
 local encodings = require("unicode.encodings")
+local hash = require("web.hash")
 local harfbuzz = require("text.harfbuzz")
 local memories = require("bind.memory")
 local pdfium = require("c.pdfium")
@@ -211,9 +212,8 @@ local function work(sys)
 	end
 	asked.open = function(numbers, password)
 		if password:find("[^%x]") or #password % 2 ~= 0 then error("nobody asks that", 0) end
-		local given = {} --: is(given, List(String))
-		for i = 1, #password, 2 do given[#given + 1] = string.char(tonumber(password:sub(i, i + 1), 16) or 0) end
-		local own = load(numbers[1] or 0, #given > 0 and table.concat(given) or nil)
+		local given = hash.bytes_from_hex(password)
+		local own = load(numbers[1] or 0, given ~= "" and given or nil)
 		if not own then
 			local why = c.FPDF_GetLastError()
 			return { 0, why == c.FPDF_ERR_PASSWORD and PASSWORD or why == c.FPDF_ERR_FORMAT and NO_PDF or FAILED }

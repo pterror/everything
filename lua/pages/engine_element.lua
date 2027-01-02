@@ -233,12 +233,15 @@ local function draw_nothing() end
 --: is(draw_nothing, elements.DrawFunction)
 
 local FULL_SIZE_LAYOUT = layout_functions.create_padded_layout(0, 0)
-local function create_empty_item()
+-- For views whose only item is their single_element: what they are given as create_item_element and item_source.
+local function create_empty_drawing_element()
 	--: returns(elements.Element)
 	return { discriminator = "drawing", width = 0, height = 0, draw = draw_nothing, draw_arguments = {} }
 end
-local SINGLE_ITEM_SOURCE = { count_items = function() return 1 end, find_key_at = function() return "all" end, find_index_of = function() return 1, true end, get_name = function() return "" end }
---: is(SINGLE_ITEM_SOURCE, ui_control.ItemSource)
+M.create_empty_drawing_element = create_empty_drawing_element
+local SINGLE_EMPTY_ITEM_SOURCE = { count_items = function() return 1 end, find_key_at = function() return "all" end, find_index_of = function() return 1, true end, get_name = function() return "" end }
+--: is(SINGLE_EMPTY_ITEM_SOURCE, ui_control.ItemSource)
+M.SINGLE_EMPTY_ITEM_SOURCE = SINGLE_EMPTY_ITEM_SOURCE
 
 -- Returns nil if the engine isn't wanted or has no image yet. Then the native rendering has to be shown. Records in `changes` what it
 -- depends on.
@@ -316,7 +319,7 @@ function EngineElement:create_element()
 	end
 	local content = { discriminator = "group", children = children, layout_manager = layout_manager }
 	--: is(content, elements.GroupElement)
-	local scroll_view = { discriminator = "view", key = "engine", single_element = content, item_source = SINGLE_ITEM_SOURCE, create_item_element = create_empty_item, scrolling_layout = scrolling_layout }
+	local scroll_view = { discriminator = "view", key = "engine", single_element = content, item_source = SINGLE_EMPTY_ITEM_SOURCE, create_item_element = create_empty_drawing_element, scrolling_layout = scrolling_layout }
 	--: is(scroll_view, elements.ViewElement)
 	return { discriminator = "group", children = { scroll_view }, layout_manager = FULL_SIZE_LAYOUT, control = { role = "document", name = self.options.get_accessible_name(), is_focusable = true,
 		press = function(press_event) on_press(self, press_event.x, press_event.y, press_event) end, on_drag = function(drag_event) on_drag(self, drag_event.x, drag_event.y, drag_event) end,

@@ -167,6 +167,7 @@ end
 -- Where the rows of a file are, as far as that is known. marks: the byte where each block begins, from 0. count: of rows so far, also those with the names. at: from where on nobody has looked yet.
 -- piece: what was read last, from the byte from_byte on. parsed: the last blocks that somebody asked for, by number: whoever goes through all of them needs each twice.
 --: Held = { piece = { from_byte = Number, content = String }, parsed = Map(Number, List(Texts)), file = files.File, separator = String, marks = List(Number), count = Number, at = Number, is_whole = Boolean, trouble = Optional(results.ErrorResult), ensure = walked.Ensure }
+--: extends(Held, walked.FileReading)
 local function split(content, separator)
 	--: is(content, String); is(separator, String)
 	--: returns(Optional(List(Texts)), Optional(String))
@@ -336,17 +337,7 @@ local function make(tools, held, name, first, seen)
 		end))
 		return steps.operation
 	end
-	local ways = walked.new({ event_loop = tools, columns = columns, blocks = { size = BLOCK, read = read, count = function(told)
-		--: is(told, results.ResultCallback(Number))
-		tools.schedule(function()
-			held.ensure(function() return false end, function()
-				local trouble = held.trouble
-				if trouble then return told(trouble) end
-				told(results.success(math.max(0, held.count - skipped)))
-			end)
-		end, tools.now_ms())
-		return results.create_operation_sequence().operation
-	end, guess = function()
+	local ways = walked.new({ event_loop = tools, columns = columns, blocks = { size = BLOCK, read = read, count = walked.create_row_count_function_of_file(tools, held, skipped), guess = function()
 		if held.is_whole then return math.max(0, held.count - skipped), true end
 		local size = held.file.size_bytes
 		if not size or held.at == 0 then return held.count, false end

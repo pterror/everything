@@ -18,6 +18,7 @@ outside.library("writing.language_assistant")
 
 local seed, count = tonumber(outside.arguments[1]) or 1, tonumber(outside.arguments[2]) or 30
 local random = outside.random(seed)
+local create_memory_result_store_factory = require("annotated_lua.tests.memory_result_store_factory")
 local basis = outside.cache()
 local ROOT = "/a folder/with é"
 local ROOT_URI = "file:///a%20folder/with%20%C3%A9"
@@ -79,17 +80,7 @@ local function run_out()
 	while turn() do end
 end
 
-local function new_store()
-	local entries, store = {}, {}
-	for name, field in pairs(basis or {}) do
-		store[name] = field
-	end
-	store.get = function(key) return entries[key] end
-	store.has = function(key) return entries[key] ~= nil end
-	store.put = function(key, value) entries[key] = value end
-	store.finish = function() end
-	return store
-end
+local new_store = create_memory_result_store_factory(basis)
 -- The checker as a LanguageAssistant of these files, and its texts
 local function start(files)
 	local own, clock = {}, 0

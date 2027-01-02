@@ -4,6 +4,7 @@
 --     outside: unclear if it changes something. runner: a repositories.command_queue Runner. How: { is_change, network }. Whole: { code, output, said }
 --   whole_run.expect(runner, steps, call, how, fail, next): the same, but anything else than 0 is a failure, with all that it said
 --   whole_run.plain(text): without colors, which are for a terminal, and without lines at the end
+local ended_program_results = require("programs.ended_program_results")
 local results = require("results")
 local running = require("repositories.command_queue")
 local words = require("commands.argument_list")
@@ -33,18 +34,13 @@ function M.run(runner, steps, call, how, fail, next_)
 		on_output = function(bytes) output[#output + 1] = bytes end, on_stderr = function(bytes) said[#said + 1] = bytes end, on_exit = function(ending)
 			local code = ending.process_exit_code
 			if code then return next_({ code = code, output = table.concat(output), stderr_text = table.concat(said) }) end
-			if how.has_side_effects then return fail({ discriminator = "unclear", error_message = runner.program.name .. " was ended while it changed something" }) end
-			if ending.was_stopped then return fail({ discriminator = "stopped" }) end
-			fail({ discriminator = "not now", error_message = runner.program.name .. " was ended", retry_after_ms = nil })
+			ended_program_results.fail_for_program_ended_without_exit_code(runner.program.name, ending.was_stopped, how.has_side_effects, fail)
 		end })
 	if own then
 		local run = own
 		return steps.set_current_operation({ cancel = function() run:stop() end })
 	end
-	local reason = why or "it can't be started"
-	runner.event_loop.schedule(function()
-		if refusal == "not_now" then fail({ discriminator = "not now", error_message = reason, retry_after_ms = nil }) else fail(results.failed(reason)) end
-	end, runner.event_loop.now_ms())
+	ended_program_results.fail_later_for_program_that_did_not_start(runner.event_loop, why, refusal, fail)
 end
 
 function M.expect(runner, steps, call, how, fail, next_)

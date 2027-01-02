@@ -164,22 +164,17 @@ function M.properties_of(event, unix_of)
 	local all = { property.create_title_property(event.title), { discriminator = "time", name = "starts_at", unix_seconds = from }, { discriminator = "time", name = "ends_at", unix_seconds = to }, { discriminator = "yes or no", name = "is_busy", is_true = event.is_busy },
 		{ discriminator = "yes or no", name = "is_canceled", is_true = event.is_canceled } }
 	--: is(all, List(property.Property))
-	local function add(kind, text)
-		--: is(kind, String); is(text, String)
-		--: returns()
-		if text ~= "" then all[#all + 1] = { discriminator = "text", name = kind, text = text } end
-	end
-	add("place", event.place)
-	add("link", event.link)
-	add(property.names.note, event.notes)
-	for _, one in ipairs(event.labels) do add(property.names.tag, one) end
+	property.append_text_property_unless_empty(all, "place", event.place)
+	property.append_text_property_unless_empty(all, "link", event.link)
+	property.append_text_property_unless_empty(all, property.names.note, event.notes)
+	for _, one in ipairs(event.labels) do property.append_text_property_unless_empty(all, property.names.tag, one) end
 	local everybody, organizer = {}, event.organizer
 	--: is(everybody, List(Guest))
 	for i, one in ipairs(event.guests) do everybody[i] = one end
 	if organizer then everybody[#everybody + 1] = organizer end
 	for _, one in ipairs(everybody) do
-		add(property.names.person, one.name)
-		add(property.names.person, one.address)
+		property.append_text_property_unless_empty(all, property.names.person, one.name)
+		property.append_text_property_unless_empty(all, property.names.person, one.address)
 	end
 	return all
 end

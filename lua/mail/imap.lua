@@ -10,6 +10,7 @@
 -- What a mail can do depends on the server and on the mailbox: UIDPLUS (RFC 4315) to remove it, as without it a server would also remove what others
 -- have marked to be; MOVE (RFC 6851); and PERMANENTFLAGS for flags and labels. All are part of RFC 9051 but the last. Labels are its keywords, but for
 -- those that begin with "$", which programs use among themselves.
+local days = require("times.days")
 local json = require("web.json")
 local finding = require("mail.client_side_search")
 local mails = require("mail.mail")
@@ -88,7 +89,7 @@ local function seconds(date)
 	local day, month, year, hour, minute, second, sign, hours, minutes = date:match("(%d+)%-(%a+)%-(%d+) (%d+):(%d+):(%d+) ([+-])(%d%d)(%d%d)")
 	if not day or not month or not year or not hour or not minute or not second or not hours or not minutes then return 0 end
 	local off = ((tonumber(hours) or 0) * 3600 + (tonumber(minutes) or 0) * 60) * (sign == "-" and -1 or 1)
-	return http.unix_day_from_date(tonumber(year) or 1970, MONTHS[month:lower()] or 1, tonumber(day) or 1) * 86400 + (tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0) - off
+	return days.day_number_from_date(tonumber(year) or 1970, MONTHS[month:lower()] or 1, tonumber(day) or 1) * 86400 + (tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0) - off
 end
 
 local function persons(value)

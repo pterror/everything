@@ -245,17 +245,22 @@ function M.new(o)
 		local own = latest
 		for _, one in ipairs(copies) do if own and one.id == own.id then latest = nil lasting.note("last", nil) end end
 	end
+	local function merge_copies_newest_first(first_copies, second_copies)
+		--: is(first_copies, List(Copy)); is(second_copies, List(Copy))
+		--: returns(List(Copy))
+		local all = {} --: is(all, List(Copy))
+		for _, one in ipairs(first_copies) do all[#all + 1] = one end
+		for _, one in ipairs(second_copies) do all[#all + 1] = one end
+		table.sort(all, function(a, b) return a.copied_at_unix_seconds > b.copied_at_unix_seconds end)
+		return all
+	end
 	local function find(words, told)
 		--: is(words, String); is(told, Function({ List(Copy) }, {}))
 		--: returns()
 		memory.find(words, function(here)
 			if not disk then return told(here) end
 			disk.find(words, function(there)
-				local all = {} --: is(all, List(Copy))
-				for _, one in ipairs(here) do all[#all + 1] = one end
-				for _, one in ipairs(there) do all[#all + 1] = one end
-				table.sort(all, function(a, b) return a.copied_at_unix_seconds > b.copied_at_unix_seconds end)
-				told(all)
+				told(merge_copies_newest_first(here, there))
 			end)
 		end)
 	end
@@ -272,11 +277,7 @@ function M.new(o)
 		memory.on_shelf(function(here)
 			if not disk then return told(here) end
 			disk.on_shelf(function(there)
-				local all = {} --: is(all, List(Copy))
-				for _, one in ipairs(here) do all[#all + 1] = one end
-				for _, one in ipairs(there) do all[#all + 1] = one end
-				table.sort(all, function(a, b) return a.copied_at_unix_seconds > b.copied_at_unix_seconds end)
-				told(all)
+				told(merge_copies_newest_first(here, there))
 			end)
 		end)
 	end

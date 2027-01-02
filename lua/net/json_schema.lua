@@ -41,6 +41,14 @@ function M.number_from_json(value)
 end
 local NO_FIELDS = {}
 --: is(NO_FIELDS, Fields)
+-- The field of this name if the value is an object that has it, otherwise nil.
+function M.get_field_from_json_object(value, name)
+	--: is(value, Optional(json.Json)); is(name, String)
+	--: returns(Optional(json.Json))
+	local fields = M.fields_from_json(value)
+	return fields and fields[name]
+end
+
 local fields_from_json, items_of, text_of, number_of = M.fields_from_json, M.items_from_json, M.text_from_json, M.number_from_json
 
 -- Returns the names in alphabetical order, so that the same description always gives the same result.

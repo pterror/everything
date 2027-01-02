@@ -1,4 +1,5 @@
 -- Converts between points in time (Unix seconds) and local times in a time zone (clock values, see times.days).
+local binary_search = require("binary_search")
 local days = require("times.days")
 
 local M = {}
@@ -158,12 +159,7 @@ function M.parse_tzif(name, bytes)
 	local last_transition_unix_seconds = transition_unix_seconds[#transition_unix_seconds]
 	return { name = name, posix_tz_string = footer, get_offset_seconds = function(unix_seconds)
 		if get_later_offset_seconds and (not last_transition_unix_seconds or unix_seconds >= last_transition_unix_seconds) then return get_later_offset_seconds(unix_seconds) end
-		local low_index, high_index = 0, #transition_unix_seconds
-		while low_index < high_index do
-			local middle_index = math.ceil((low_index + high_index) / 2)
-			if (transition_unix_seconds[middle_index] or 0) <= unix_seconds then low_index = middle_index else high_index = middle_index - 1 end
-		end
-		return offsets[low_index] or initial_offset_seconds
+		return offsets[binary_search.find_index_of_last_number_not_greater_than(transition_unix_seconds, unix_seconds)] or initial_offset_seconds
 	end }
 end
 

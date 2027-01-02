@@ -6,25 +6,10 @@ local stretch = require("video.time_stretcher")
 local support = ...
 local eq, memory, c = support.eq, support.memory, support.libc
 
-local function fail(why) error(why, 0) end
-local sockets, _, pair = support.connections(fail)
-local idle, other_end = pair()
-local start, signal = support.locked(sockets, fail)
--- Those that were started; how: what starts them.
-local started, how = {}, start
-local open_film = films({ files = support.files, memory = memory, root = support.root, event_loop = sockets, now_ms = support.now_ms, start_process = function(work)
-	local process, why = how(work)
-	started[#started + 1] = process
-	return process, why
-end })
-
-local function wait_for(is_done, what)
-	local give_up = support.now_ms() + 60000
-	while not is_done() do
-		assert(other_end.fd and support.now_ms() < give_up, "nothing happens: " .. (what or ""))
-		idle:receive(16, 5)
-	end
-end
+local locked_process_harness = require("pdog_tests.locked_process_test_harness")(support)
+local sockets, signal, started, wait_for = locked_process_harness.socket_event_loop, locked_process_harness.signal_process, locked_process_harness.started_processes, locked_process_harness.wait_until
+local idle, start_locked_process = locked_process_harness.idle_socket, locked_process_harness.replaceable_start_process
+local open_film = films({ files = support.files, memory = memory, root = support.root, event_loop = sockets, now_ms = support.now_ms, start_process = locked_process_harness.start_process })
 
 -- What plays: `playing`, the last one. Its test says how far it is.
 local speaker = {}
@@ -449,7 +434,7 @@ T.what_keeps_dying = function()
 	player:seek(1)
 	see(player, 23)
 	-- Always: it's given up soon, and the clock goes on to the end.
-	how = function() return nil, "no more of these" end
+	locked_process_harness.replaceable_start_process = function() return nil, "no more of these" end
 	local count = #started
 	for _, process in ipairs(started) do signal(process, c.SIGKILL) end
 	player:seek(0.2)
@@ -461,7 +446,7 @@ T.what_keeps_dying = function()
 	eq(#started, count)
 	for i = 0, 16000, 100 do eq(speaker.playing.samples[i], 0) end
 	-- Going elsewhere tries again.
-	how = start
+	locked_process_harness.replaceable_start_process = start_locked_process
 	player:seek(0.5)
 	eq(player.error_message, nil)
 	see(player, 11)

@@ -5,9 +5,11 @@
 -- For an editor: lua/formatting/formatter.lua gives the edits of one text.
 local outside = ...
 local flat = require("annotated_lua.flat")
+local create_native_path_unchanged_file_writer = require("annotated_lua.saving_over_unchanged_files").create_native_path_unchanged_file_writer
 local settings = require("pdog.conventions").formatting
 local formatter = outside.library("formatting.formatter")
 local source_edits = outside.library("text.source_edits")
+local write_native_path_if_unchanged = create_native_path_unchanged_file_writer(source_edits, outside.programs, outside.sha256)
 local style = outside.library(settings.style)
 
 local writes, is_all, paths = settings.writes, false, {}
@@ -69,16 +71,6 @@ local function edits_of(source)
 	end
 end
 
-local disk
-local function put(path, known, text)
-	disk = disk or outside.programs().files
-	local own, why = disk.path_from_native_path(path)
-	if not own then
-		return nil, why or "it isn't there"
-	end
-	return source_edits.write_if_unchanged(disk, outside.sha256, own, known, text)
-end
-
 local changed, failures = 0, 0
 for index, path in ipairs(paths) do
 	local key = cache and cache.entry_key("formatted " .. path, hashes[index])
@@ -96,7 +88,7 @@ for index, path in ipairs(paths) do
 			if text ~= source then
 				local _, lines = source:sub(1, edits[1].from_byte):gsub("\n", "")
 				if writes then
-					good, why = put(path, hashes[index], text)
+					good, why = write_native_path_if_unchanged(path, hashes[index], text)
 				end
 				if good then
 					changed = changed + 1

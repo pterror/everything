@@ -130,10 +130,14 @@ function M.connect(dependencies, connector, formats, path, options)
 	for _, document_element in ipairs(formats.document_elements) do feed_types[#feed_types + 1] = document_element.type end
 	feed_types[#feed_types + 1] = JSON_FEED_TYPE
 	local result_type = create_record_type({ is = TEXT_TYPE }, { feed = { discriminator = "any_of", member_types = feed_types }, etag = TEXT_TYPE, modified = TEXT_TYPE, ttl = NUMBER_TYPE })
-	local service_description = { name = "feed", description = "", operations = { { name = "read", documentation = "", argument_data_type = { discriminator = "record", fields = argument_fields, additional_fields_type = nil }, result_data_type = result_type, effect = "read_only", has_partial_results = false, is_deprecated = false } }, named_types = {}, gaps = {} }
-	--: is(service_description, services.Service)
-	local http_service = { name = "", description = "", operations = { { name = "read", documentation = "", argument_data_type = { discriminator = "record", fields = argument_fields, additional_fields_type = nil }, result_data_type = ANY_TYPE, effect = "read_only", has_partial_results = false, is_deprecated = false } }, named_types = {}, gaps = {} }
-	--: is(http_service, services.Service)
+	-- A service with the one operation that reads a feed.
+	local function create_feed_reading_service(service_name, result_data_type)
+		--: is(service_name, String); is(result_data_type, Type)
+		--: returns(services.Service)
+		return { name = service_name, description = "", operations = { { name = "read", documentation = "", argument_data_type = { discriminator = "record", fields = argument_fields, additional_fields_type = nil }, result_data_type = result_data_type, effect = "read_only", has_partial_results = false, is_deprecated = false } }, named_types = {}, gaps = {} }
+	end
+	local service_description = create_feed_reading_service("feed", result_type)
+	local http_service = create_feed_reading_service("", ANY_TYPE)
 	local http_connection = routes.connect(dependencies, connector, http_service, { read = { method = "GET", path_template = path,
 		parameter_locations = { { argument_name = "etag", parameter_name = "If-None-Match", discriminator = "header", style = "simple", is_exploded = false }, { argument_name = "modified", parameter_name = "If-Modified-Since", discriminator = "header", style = "simple", is_exploded = false } },
 		response_descriptions = { { status = "2XX", media_type = "*/*", data_type = BYTES_TYPE, body_field_name = "body", header_locations = { { argument_name = "etag", parameter_name = "ETag", discriminator = "header", style = "simple", is_exploded = false }, { argument_name = "modified", parameter_name = "Last-Modified", discriminator = "header", style = "simple", is_exploded = false } } } },

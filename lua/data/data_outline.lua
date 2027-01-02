@@ -14,7 +14,7 @@
 --     change(what): the "name" or the "value" is typed; yes becomes no. make(kind): "text" or "number" of what is there. add(), move(by), find(text), next_mistake(). remove(), removing(): what that does, in
 --     words, or nil if there's nothing to remove
 --     describe(description): what can be in it is that from now on, or nil. show_unset(so): whether what isn't set is seen; what has_all always does
---     doc() -> the text as it's read now (data.language). entry_of(key). put(parts, after, kind): changes the text, and nobody is taken there. go_to(key): opens what it's in
+--     doc() -> the text as it's read now (data.language). language.find_document_entry_by_key(doc, key). put(parts, after, kind): changes the text, and nobody is taken there. go_to(key): opens what it's in
 --     close(): nobody looks at it any more, so what is still being looked for in the text ends
 --     mistakes() -> how many there are, or were before the last change until that is known, or nil if it was never known; wrong() -> what is wrong with the file as a whole, or nil
 local asking = require("ui.item_queries")
@@ -122,18 +122,6 @@ function M.new(o)
 		local whole = now.get_container_content(language.WHOLE, "")
 		local one = whole.entry(1)
 		return whole, whole.count == 1 and one and holds_others(one) and one or nil
-	end
-	-- Where the entry with this key is, or nil.
-	local function entry_of(key)
-		--: is(key, String)
-		--: returns(Optional(Entry))
-		local inside = doc.get_container_content(language.WHOLE, "")
-		while true do
-			local one = inside.item(inside.item_of(key) or 0)
-			if not one or one.key == key then return one end
-			if not holds_others(one) then return nil end
-			inside = doc.get_container_content(one.value_from, one.key)
-		end
 	end
 	-- everything: what is closed, too.
 	local function lay_out(everything)
@@ -343,7 +331,7 @@ function M.new(o)
 		end
 		if is_read and was then return was end
 		for key in pairs(to_open) do
-			local one = entry_of(key)
+			local one = language.find_document_entry_by_key(doc, key)
 			if one and holds_others(one) then opened[one.value_from] = true end
 		end
 		to_open = {}
@@ -367,7 +355,7 @@ function M.new(o)
 		local seen_before = o.is_derived and now_seen
 		if seen_before and is_begun then
 			for _, key in ipairs(seen_before.open) do to_open[key] = true end
-			for _, key in ipairs(o.opened or {}) do if not entry_of(key) then to_open[key] = true end end
+			for _, key in ipairs(o.opened or {}) do if not language.find_document_entry_by_key(doc, key) then to_open[key] = true end end
 		end
 		local by, then_, all = #s - (b - a), {}, edited
 		--: is(then_, Set(Number))
@@ -975,7 +963,7 @@ function M.new(o)
 		again()
 	end, entry_of = function(key)
 		up_to_date()
-		return entry_of(key)
+		return language.find_document_entry_by_key(doc, key)
 	end, put = function(all, after, kind)
 		--: is(all, List(edits.TextReplacement)); is(after, Number); is(kind, String)
 		local made, place = parts.with_line_ends(field.edited_text.content, all, after)
@@ -985,7 +973,7 @@ function M.new(o)
 	end, go_to = function(key)
 		--: is(key, String)
 		up_to_date()
-		local one = entry_of(key)
+		local one = language.find_document_entry_by_key(doc, key)
 		if not one then return end
 		reveal(one.start_byte)
 		choose(key)

@@ -18,6 +18,7 @@ local file_finding = require("files.file_search")
 local files = require("files.file")
 local gguf = require("model_weights.gguf")
 local json = require("web.json")
+local random_access_reader = require("executable_files.random_access_reader")
 local property = require("search.property")
 local results = require("results")
 local safetensors = require("model_weights.safetensors")
@@ -184,16 +185,10 @@ local function read(file, name, told, is_brief)
 		told(results.success(nil))
 		return steps.operation
 	end
-	local function part(at, count, give)
-		--: is(at, Number); is(count, Number); is(give, Function({ String }, {}))
-		--: returns()
-		if is_over then return end
-		steps.set_current_operation(file.read_part({ from_byte = at, byte_count = count }, function(got)
-			if got.discriminator == "done" then return give(got.value) end
-			is_over = true
-			told(got)
-		end))
-	end
+	local part = random_access_reader.create_file_part_request_function(file, steps, function() return is_over end, function(got)
+		is_over = true
+		told(got)
+	end)
 	local first = math.min(size, FIRST)
 	part(0, first, function(begins)
 		-- The readers ask for the beginning again.

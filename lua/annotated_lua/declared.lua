@@ -72,11 +72,14 @@ function M.start()
 				end
 			end
 		end
-		for interface_local, type_node in pairs(interfaces.tables) do
-			local one = { kind = "type", file = file, name = interface_local.name, from = interface_local.from, to = interface_local.to, members = {} }
+		local function add_declared_type(name_node, value)
+			local one = { kind = "type", file = file, name = name_node.name, from = name_node.from, to = name_node.to, members = {} }
 			own[one.name] = one
 			if is_ours then types[#types + 1] = one end
-			add_members(type_node, one.name, one.members)
+			add_members(value, one.name, one.members)
+		end
+		for interface_local, type_node in pairs(interfaces.tables) do
+			add_declared_type(interface_local, type_node)
 		end
 
 		-- In the order of the source, so an alias is known before what uses it.
@@ -103,10 +106,7 @@ function M.start()
 							local last = statement.func.body[#statement.func.body]
 							value = last and last.type == "Return" and last.values[1] or value
 						end
-						local one = { kind = "type", file = file, name = target.name, from = target.from, to = target.to, members = {} }
-						own[one.name] = one
-						if is_ours then types[#types + 1] = one end
-						add_members(value, one.name, one.members)
+						add_declared_type(target, value)
 					elseif not (statement.type == "CallStatement" and interfaces.annotation_calls[statement.call]) then
 						add_members(statement, "-")
 						local call = statement.type == "CallStatement" and statement.call

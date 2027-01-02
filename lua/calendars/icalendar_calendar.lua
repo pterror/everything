@@ -15,7 +15,7 @@ local hash = require("web.hash")
 local repeats = require("times.recurrence")
 local results = require("results")
 local rules = require("times.recurrence_rule_format")
-local schema = require("net.json_schema")
+--: local schema = require("net.json_schema")
 local zones = require("times.time_zones")
 
 local M = {}
@@ -98,7 +98,7 @@ function M.create_with_event_lookup(options)
 	local function read(own)
 		--: is(own, card.Card)
 		--: returns(Optional(Read))
-		local whole = schema.fields_from_json(content_lines.parse_components(format, own.text)[1])
+		local whole = fields.parse_calendar_or_card_text(format, own.text)
 		if not whole then return nil end
 		local moments = fields.moments(options.zones_of, whole)
 		local found = { card = own, whole = whole, uid = "", master = nil, start = nil, length = 0, rule = nil, extra = {}, left_out = {}, others = {}, moments = moments, problem = nil }
@@ -292,7 +292,7 @@ function M.create_with_event_lookup(options)
 		--: is(component, Component)
 		--: is(labels, List(String))
 		--: returns()
-		fields.set_property(component, "CATEGORIES", #labels > 0 and fields.property(fields.list(labels), nil) or nil)
+		fields.set_or_remove_text_list_property(component, "CATEGORIES", labels)
 	end
 	-- All but the time.
 	local function apply(component, changes)
@@ -354,15 +354,7 @@ function M.create_with_event_lookup(options)
 	local function text_of(whole)
 		--: is(whole, Component)
 		--: returns(String)
-		return content_lines.format_component(format, { discriminator = "object", fields = whole }, "VCALENDAR")
-	end
-	local function not_now(told, why)
-		--: is(told, Function({ results.ErrorResult }, {}))
-		--: is(why, String)
-		--: returns(Running)
-		local trouble = results.failed(why)
-		tools.schedule(function() told(trouble) end, tools.now_ms())
-		return { cancel = function() end }
+		return fields.serialize_calendar_or_card_component(format, whole, "VCALENDAR")
 	end
 
 	-- A key is that of the card, and in front which time it is, or this for what doesn't repeat, so that it can be moved.
@@ -497,19 +489,19 @@ function M.create_with_event_lookup(options)
 		local function change_all(which, changes, told, next_)
 			--: is(which, Read)
 			--: is(changes, EventChanges)
-			--: is(told, Function({ results.ErrorResult }, {}))
+			--: is(told, results.ResultCallback(calendars.Event))
 			--: is(next_, Function({ Component, Number }, { Running }))
 			--: returns(Running)
 			local whole_master, begins = which.master, which.start
-			if not whole_master or not begins then return not_now(told, "it doesn't repeat") end
+			if not whole_master or not begins then return results.deliver_later(tools, told, results.failed("it doesn't repeat")) end
 			local others, at, when = which.others, begins.clock, changes.when
 			local new = fields.copy(whole_master)
 			local moment = begins
 			if when then
 				local to, length, why = start_of(when)
-				if not to then return not_now(told, why or "") end
+				if not to then return results.deliver_later(tools, told, results.failed(why or "")) end
 				local all, shifted, problem = moved(which, to, length)
-				if not all then return not_now(told, problem or "") end
+				if not all then return results.deliver_later(tools, told, results.failed(problem or "")) end
 				new, others, at, moment = all, shifted, to.clock, to
 			end
 			apply(new, changes)
@@ -522,7 +514,7 @@ function M.create_with_event_lookup(options)
 			--: is(told, results.ResultCallback(card.Card))
 			--: returns(Running)
 			local whole = part_of(found, master, clock, true)
-			if not whole then return not_now(told, "it doesn't repeat") end
+			if not whole then return results.deliver_later(tools, told, results.failed("it doesn't repeat")) end
 			return replace(text_of(whole), told)
 		end
 		return { repeats = found.rule, extra_clocks = found.extra, left_out_clocks = found.left_out, change_all = function(changes, told)
@@ -531,7 +523,7 @@ function M.create_with_event_lookup(options)
 			if clock == first then return change_all(found, changes, told, function(whole, at) return replace(text_of(whole), tell(at, told)) end) end
 			local after = part_of(found, master, clock, false)
 			local later = after and read({ key = "", text = text_of(after) })
-			if not later then return not_now(told, "it can't be split") end
+			if not later then return results.deliver_later(tools, told, results.failed("it can't be split")) end
 			return change_all(later, changes, told, function(whole, at)
 				local uid, steps = new_uid(), results.create_operation_sequence()
 				with_uid(whole, uid)
@@ -551,7 +543,7 @@ function M.create_with_event_lookup(options)
 			local new, others = fields.copy(master), {}
 			--: is(others, Map(Number, Component))
 			local why = set_rule(new, rule, start)
-			if why then return not_now(told, why) end
+			if why then return results.deliver_later(tools, told, results.failed(why)) end
 			stamp(new, false, false)
 			-- Of those that were changed on their own, the ones that still come up.
 			for at, one in pairs(found.others) do if repeats.list_occurrence_clocks(rule, first, at, at + 1)[1] then others[at] = one end end
@@ -618,7 +610,7 @@ function M.create_with_event_lookup(options)
 			--: is(is_answer, Boolean)
 			--: is(told, results.ResultCallback(Event))
 			--: returns(Running)
-			if not replace then return not_now(told, "it's read-only") end
+			if not replace then return results.deliver_later(tools, told, results.failed("it's read-only")) end
 			local own = fields.copy(component)
 			local whole
 			if other or not is_single then
@@ -651,10 +643,10 @@ function M.create_with_event_lookup(options)
 			local to, new_length, why = moment, long, nil
 			if when then
 				local new, own_length, own_why = start_of(when)
-				if not new then return not_now(told, own_why or "") end
+				if not new then return results.deliver_later(tools, told, results.failed(own_why or "")) end
 				to, new_length, why = new, own_length, own_why
 			end
-			if why then return not_now(told, why) end
+			if why then return results.deliver_later(tools, told, results.failed(why)) end
 			return change_this(function(own)
 				if when then set_time(own, to, new_length) end
 				apply(own, changes)
@@ -743,7 +735,7 @@ function M.create_with_event_lookup(options)
 		--: is(event, calendars.NewEvent)
 		--: is(told, results.ResultCallback(Event))
 		local start, length, why = start_of(event.when)
-		if not start then return not_now(told, why or "") end
+		if not start then return results.deliver_later(tools, told, results.failed(why or "")) end
 		local own, whole, uid = {}, {}, new_uid()
 		--: is(own, Component); is(whole, Component)
 		fields.set_property(own, "UID", fields.property(uid, nil))
@@ -752,7 +744,7 @@ function M.create_with_event_lookup(options)
 		apply(own, { title = event.title, place = event.place, notes = event.notes, link = event.link, labels = event.labels, is_busy = event.is_busy, guests = event.guests, reminders = event.reminders })
 		local rule = event.repeats
 		local problem = rule and set_rule(own, rule, start)
-		if problem then return not_now(told, problem) end
+		if problem then return results.deliver_later(tools, told, results.failed(problem)) end
 		fields.set_property(whole, "VERSION", fields.property("2.0", nil))
 		fields.set_property(whole, "PRODID", fields.property("-//pdog//calendars//EN", nil))
 		fields.put_inner(whole, "VEVENT", { own })

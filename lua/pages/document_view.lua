@@ -25,6 +25,7 @@ local styles = require("pages.styles")
 local syntax = require("documents.syntax")
 local dom_tree = require("pages.dom_tree")
 local utf8 = require("unicode.utf8")
+local percent_encoding = require("web.percent_encoding")
 
 local M = {}
 
@@ -128,7 +129,7 @@ local function decode_data_url(url)
 	--: returns(Optional(String))
 	local metadata, data = url:match("^%s*[dD][aA][tT][aA]:([^,]*),(.*)$")
 	if not metadata or not data then return nil end
-	data = data:gsub("%%(%x%x)", function(hex_digits) return string.char(tonumber(hex_digits, 16) or 0) end)
+	data = percent_encoding.decode(data)
 	if metadata:lower():find(";%s*base64%s*$") then return hash.bytes_from_base64((data:gsub("%s+", ""))) end
 	return data
 end
@@ -1295,7 +1296,7 @@ function ViewedDocument:activate(activatable)
 	url = url:match("^%s*(.-)%s*$") or ""
 	if url:sub(1, 1) == "#" then
 		-- The HTML standard looks for the fragment as it's written, and then for the decoded one ("find a potential indicated element").
-		local leaf_key = self:find_leaf_key_of_element_id(url:sub(2)) or self:find_leaf_key_of_element_id((url:sub(2):gsub("%%(%x%x)", function(hex_digits) return string.char(tonumber(hex_digits, 16) or 0) end)))
+		local leaf_key = self:find_leaf_key_of_element_id(url:sub(2)) or self:find_leaf_key_of_element_id((percent_encoding.decode(url:sub(2))))
 		-- The elements can be part of a larger page, which contains the target.
 		if not leaf_key and self.source and self.source.discriminator == "tree" then self.options.open_link(url) end
 		return leaf_key

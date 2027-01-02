@@ -397,16 +397,7 @@ return function(options)
 			is_over = true
 			local all = {} --: is(all, List(rows.Row))
 			for _, own in pairs(known) do all[#all + 1] = own.row or row_of(own) end
-			local function part(from)
-				--: is(from, Number)
-				--: returns(results.Success(results.ListPage(rows.Row)))
-				local items = {} --: is(items, List(rows.Row))
-				for i = from, math.min(from + PART - 1, #all) do items[#items + 1] = all[i] end
-				local more = nil --: is(more, Optional(Function({ results.ResultCallback(results.ListPage(rows.Row)) }, { results.Operation })))
-				if from + PART <= #all then more = function(hear) return results.deliver_later(tools, hear, part(from + PART)) end end
-				return results.success_with_list_page(items, more, {})
-			end
-			told(part(1))
+			told(results.success_with_first_page_of_list(tools, all, PART, {}))
 		end)
 		return { cancel = function()
 			if is_over then return end

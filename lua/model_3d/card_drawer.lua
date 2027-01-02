@@ -264,15 +264,21 @@ return function(o)
 				if is_last then return end
 				if orders_in_flight < (own.costs.longest > solid.ON_CARD and 1 or MAX_ORDERS_IN_FLIGHT) then o.schedule(write_next_order, 0) else write_waiting_order = write_next_order end
 			end
+			-- The writer for the next order of this frame, or nil once the frame is over, which this also finds out.
+			local function get_command_writer_unless_frame_ended()
+				local now = o.card.writer()
+				if is_frame_finished then return nil end
+				if is_closed then finish_frame(nil, nil) return nil end
+				if not now or now ~= process then finish_frame(nil, "the GPU returned no frame") return nil end
+				if o.now_ms() - began > o.longest_ms() then finish_frame(nil, "rendering timed out") return nil end
+				return now
+			end
 			-- The rows of the small picture from `y` on, as many in an order as its time allows.
 			local function lessen(y)
 				--: is(y, Number)
 				--: returns()
-				local now = o.card.writer()
-				if is_frame_finished then return end
-				if is_closed then return finish_frame(nil, nil) end
-				if not now or now ~= process then return finish_frame(nil, "the GPU returned no frame") end
-				if o.now_ms() - began > o.longest_ms() then return finish_frame(nil, "rendering timed out") end
+				local now = get_command_writer_unless_frame_ended()
+				if not now then return end
 				local longest = own.costs.longest
 				local rows = min(h - y, floor(longest / max(1e-9, solid.shrink_cost(own.costs, by, w, 1))))
 				while rows >= 1 and solid.shrink_cost(own.costs, by, w, rows) > longest do rows = rows - 1 end
@@ -284,11 +290,8 @@ return function(o)
 			end
 			local function piece()
 				--: returns()
-				local now = o.card.writer()
-				if is_frame_finished then return end
-				if is_closed then return finish_frame(nil, nil) end
-				if not now or now ~= process then return finish_frame(nil, "the GPU returned no frame") end
-				if o.now_ms() - began > o.longest_ms() then return finish_frame(nil, "rendering timed out") end
+				local now = get_command_writer_unless_frame_ended()
+				if not now then return end
 				local longest = own.costs.longest
 				local most = longest > solid.ON_CARD and min(longest, following) or longest
 				local how = walk.fill(cost, most, BOXES, add)

@@ -268,22 +268,27 @@ end
 
 local PLAIN = { text = "json_validation.expect_text(%s)", number = "json_validation.expect_number(%s)", boolean = "json_validation.expect_boolean(%s)" }
 
--- Returns two functions, read(description, expression) and write(description, expression). They return a Lua expression that converts the
--- value of the given expression from JSON or to JSON. For types that need more than an expression, they generate a function and call it.
--- add(lines): Receives the lines of each generated function.
-local function new_lua(add)
-	local readers, writers, count = {}, {}, 0
-	local read, write
-
-	-- Returns the name of the generated function for a type. Generates it with body(description, name) if it doesn't exist yet.
-	local function function_for(made, prefix, one, body)
+-- A function_for(made, prefix, one, body) that returns the name of the generated function for a type, and generates it with body(description, name) if it doesn't exist yet. made: the
+-- names so far, by description. All names of one function_for are numbered in one sequence.
+local function create_generated_conversion_function_namer(name_separator)
+	local count = 0
+	return function(made, prefix, one, body)
 		if not made[one] then
 			count = count + 1
-			made[one] = prefix .. "." .. one.is .. count
+			made[one] = prefix .. name_separator .. one.is .. count
 			body(one, made[one])
 		end
 		return made[one]
 	end
+end
+
+-- Returns two functions, read(description, expression) and write(description, expression). They return a Lua expression that converts the
+-- value of the given expression from JSON or to JSON. For types that need more than an expression, they generate a function and call it.
+-- add(lines): Receives the lines of each generated function.
+local function new_lua(add)
+	local readers, writers = {}, {}
+	local read, write
+	local function_for = create_generated_conversion_function_namer(".")
 
 	local function read_record(lines, tabs, one)
 		local wanted, given = {}, {}
@@ -455,17 +460,9 @@ end
 
 -- The same as new_lua, for JavaScript. type_text(description): Returns the type for a JSDoc comment.
 local function new_js(add, type_text)
-	local readers, writers, count = {}, {}, 0
+	local readers, writers = {}, {}
 	local read, write
-
-	local function function_for(made, prefix, one, body)
-		if not made[one] then
-			count = count + 1
-			made[one] = prefix .. "_" .. one.is .. count
-			body(one, made[one])
-		end
-		return made[one]
-	end
+	local function_for = create_generated_conversion_function_namer("_")
 	-- Returns a JavaScript function that converts one item, for map(): the name of a function if possible, otherwise an arrow function.
 	local function each_with(make, one)
 		local text = make(one, "one")

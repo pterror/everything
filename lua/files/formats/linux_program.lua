@@ -5,6 +5,7 @@ local files = require("files.file")
 local embedded_parts = require("files.embedded_parts")
 local property = require("search.property")
 local results = require("results")
+local embedded_part_list = require("files.embedded_part_list")
 
 local ELF_MAGIC, SHT_NOBITS, MAX_NAME_TABLE_BYTES = "\127ELF", 8, 2 ^ 24
 
@@ -37,16 +38,9 @@ return function(event_loop)
 			-- e_phoff, e_shoff; then e_flags, e_ehsize, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx
 			local segment_table_offset, section_table_offset, counts_offset = read_number(header, 24 + word_size, word_size), read_number(header, 24 + 2 * word_size, word_size), 24 + 3 * word_size + 6
 			local segment_entry_size, segment_count, section_entry_size, section_count, name_section_index = read_number(header, counts_offset, 2), read_number(header, counts_offset + 2, 2), read_number(header, counts_offset + 4, 2), read_number(header, counts_offset + 6, 2), read_number(header, counts_offset + 8, 2)
-			local listing, end_offset = { parts = {}, problems = {}, data_losses_on_part_change = {} }, math.max(section_table_offset + section_entry_size * section_count, segment_table_offset + segment_entry_size * segment_count, #header) --: is(listing, embedded_parts.EmbeddedPartList)
-			local function add_part(from_byte, byte_count, properties)
-				--: is(from_byte, Number); is(byte_count, Number)
-				--: is(properties, List(property.Property))
-				--: returns()
-				if from_byte + byte_count <= size then listing.parts[#listing.parts + 1] = { from_byte = from_byte, byte_count = byte_count, properties = properties }
-				else listing.problems[#listing.problems + 1] = "it's truncated" end
-			end
+			local listing, end_offset = { parts = {}, problems = {}, data_losses_on_part_change = {} }, math.max(section_table_offset + section_entry_size * section_count, segment_table_offset + segment_entry_size * segment_count, #header) --: is(listing, embedded_part_list.EmbeddedPartList)
 			local function finish()
-				if end_offset < size then add_part(end_offset, size - end_offset, { create_text_property("kind", "appended") }) end
+				if end_offset < size then embedded_part_list.add_embedded_part_unless_truncated(listing, size, end_offset, size - end_offset, { create_text_property("kind", "appended") }) end
 				continuation(listing)
 			end
 			local function find_sections()
@@ -68,7 +62,7 @@ return function(event_loop)
 						for i = 1, section_count - 1 do
 							local from_byte, byte_count, section_type, name_offset = read_section_location(i)
 							if section_type ~= SHT_NOBITS and section_type ~= 0 then
-								add_part(from_byte, byte_count, { create_text_property("kind", "section"), create_text_property("name", names_result.value:match("^[^%z]*", name_offset + 1) or "") })
+								embedded_part_list.add_embedded_part_unless_truncated(listing, size, from_byte, byte_count, { create_text_property("kind", "section"), create_text_property("name", names_result.value:match("^[^%z]*", name_offset + 1) or "") })
 								end_offset = math.max(end_offset, from_byte + byte_count)
 							end
 						end

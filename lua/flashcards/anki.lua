@@ -11,6 +11,7 @@ local anki_connect = require("services.anki_connect")
 local decks = require("flashcards.deck")
 local documents = require("documents.document")
 local html = require("documents.html")
+local nested_markup = require("documents.nested_markup")
 local json = require("web.json")
 local outcomes = require("services.results_from_responses")
 local property = require("search.property")
@@ -32,12 +33,7 @@ local FRONT, BACK = "Front", "Back"
 local GRADES = { forgotten = 1, hard = 2, good = 3, easy = 4 } --: is(GRADES, Map(String, Number))
 local DAY = 86400
 
-local function field(value, name)
-	--: is(value, Optional(Json)); is(name, String)
-	--: returns(Optional(Json))
-	local fields = schema.fields_from_json(value)
-	return fields and fields[name]
-end
+local field = schema.get_field_from_json_object
 local function numbers(all)
 	--: is(all, List(Number))
 	--: returns(Json)
@@ -67,13 +63,21 @@ local function blocks_of(text)
 	html.add_page(reading, 1, text, false)
 	return reading.blocks
 end
-local function written(html_serializer, blocks)
-	--: is(html_serializer, html_serializers.HtmlSerializer); is(blocks, List(documents.DocumentBlock))
-	--: returns(String, Optional(String))
-	local why = nil
-	--: is(why, Optional(String))
-	local text = html_serializer.serialize_document_blocks_as_html(blocks, function(what, reason) why = why or what .. ": " .. reason end, 1)
-	return (text:gsub("%s+$", "")), why
+-- The two fields of a note in Anki as HTML, or nil and why something of them would be lost.
+local function serialize_flashcard_sides_as_html(html_serializer, question_blocks, answer_blocks)
+	--: is(html_serializer, html_serializers.HtmlSerializer); is(question_blocks, List(documents.DocumentBlock)); is(answer_blocks, List(documents.DocumentBlock))
+	--: returns(Optional(String), Optional(String), Optional(String))
+	local function serialize_side_as_html(blocks)
+		--: is(blocks, List(documents.DocumentBlock))
+		--: returns(String, Optional(String))
+		local html_text, data_loss_message = nested_markup.serialize_and_return_first_data_loss(function(report_data_loss) return html_serializer.serialize_document_blocks_as_html(blocks, report_data_loss, 1) end)
+		return (html_text:gsub("%s+$", "")), data_loss_message
+	end
+	local front, front_data_loss = serialize_side_as_html(question_blocks)
+	local back, back_data_loss = serialize_side_as_html(answer_blocks)
+	local data_loss_message = front_data_loss or back_data_loss
+	if data_loss_message then return nil, nil, data_loss_message end
+	return front, back, nil
 end
 local function in_quotes(text)
 	--: is(text, String)
@@ -202,9 +206,8 @@ function M.open(options)
 		if field(fields, FRONT) and field(fields, BACK) then
 			own.change = function(text, told)
 				local steps = results.create_operation_sequence()
-				local front, why = written(options.html_serializer, text.question)
-				local back, reason = written(options.html_serializer, text.answer)
-				if why or reason then return results.deliver_later(tools, told, results.failed(why or reason or "")) end
+				local front, back, data_loss_message = serialize_flashcard_sides_as_html(options.html_serializer, text.question, text.answer)
+				if not front or not back then return results.deliver_later(tools, told, results.failed(data_loss_message or "")) end
 				-- The second card of a note asks for the front.
 				if schema.number_from_json(field(info, "ord")) == 1 then front, back = back, front end
 				unless_changed(steps, told, function()
@@ -236,15 +239,7 @@ function M.open(options)
 		return list("", function(listed)
 			--: is(listed, results.Result(List(Card)))
 			if listed.discriminator ~= "done" then return told(listed) end
-			local all = {}
-			--: is(all, List(Card))
-			for _, one in ipairs(listed.value) do
-				local known = { { discriminator = "text", name = "question", text = documents.plain_text_from_blocks(one.question) }, { discriminator = "text", name = "answer", text = documents.plain_text_from_blocks(one.answer) } }
-				--: is(known, List(property.Property))
-				for _, own in ipairs(one.properties) do known[#known + 1] = own end
-				if property.matches_conditions(known, wanted) then all[#all + 1] = one end
-			end
-			told(results.success_with_list_page(all, nil))
+			told(results.success_with_list_page(decks.list_flashcards_matching_conditions(listed.value, wanted), nil))
 		end)
 	end, list_due = function(told)
 		return list(" (is:due OR is:new) -is:suspended -is:buried", function(listed)
@@ -266,9 +261,8 @@ function M.open(options)
 			if one.text:find("%s") or one.text == "" then return results.deliver_later(tools, told, results.failed(("%q can't be a tag in Anki: it has a space"):format(one.text))) end
 			tags[#tags + 1] = one.text
 		end
-		local front, why = written(options.html_serializer, card.question)
-		local back, reason = written(options.html_serializer, card.answer)
-		if why or reason then return results.deliver_later(tools, told, results.failed(why or reason or "")) end
+		local front, back, data_loss_message = serialize_flashcard_sides_as_html(options.html_serializer, card.question, card.answer)
+		if not front or not back then return results.deliver_later(tools, told, results.failed(data_loss_message or "")) end
 		local wanted = object({ deckName = options.name, modelName = options.note_type, fields = object({ [FRONT] = front, [BACK] = back }), tags = { discriminator = "list", items = tags } })
 		ask(steps, "createDeck", { deck = options.name }, true, told, function()
 			ask(steps, "addNote", { note = wanted }, true, told, function(added)

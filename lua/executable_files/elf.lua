@@ -9,6 +9,7 @@
 --
 -- A file from a stranger: counts are those of the headers' 16-bit fields at most, and the dynamic section and the notes are read up to limits.
 local windows = require("executable_files.random_access_reader")
+local hash = require("web.hash")
 
 local M = {}
 
@@ -134,7 +135,7 @@ function M.read(view)
 			local description_at = at + 12 + math.ceil(name_size / 4) * 4
 			if description_at + description_size > stop then break end
 			if type_ == 3 and name_size == 4 and view.part(at + 12, 4) == "GNU\0" and description_size <= 64 then
-				found.build_id = view.part(description_at, description_size):gsub(".", function(c) return ("%02x"):format(c:byte() or 0) end)
+				found.build_id = hash.hex_from_bytes(view.part(description_at, description_size))
 			end
 			at = description_at + math.ceil(description_size / 4) * 4
 		end

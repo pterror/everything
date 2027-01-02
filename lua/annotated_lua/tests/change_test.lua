@@ -33,6 +33,7 @@ require("annotated_lua.syntax")
 require("pdog.conventions")
 require("annotated_lua.vocabulary_check")
 require("pdog.vocabulary")
+local add_changed_file_differences = require("annotated_lua.tests.changed_file_differences")
 local cache = outside.cache()
 
 local LISTS = { ["data/conventions/repeated_types.txt"] = "", ["data/conventions/repeated_members.txt"] = "", ["data/conventions/undeclared_functions.txt"] = "", ["data/conventions/undeclared_interfaces.txt"] = "", ["data/conventions/loaded_implementations.txt"] = "", ["data/conventions/paths_following_vocabulary.txt"] = "" }
@@ -103,9 +104,7 @@ local function expect(name, sources, change, expected, says, how)
 	end
 	for path in pairs(after) do all[path] = true end
 	for path in pairs(expected) do all[path] = true end
-	for path in pairs(all) do
-		if after[path] ~= expected[path] then problems[#problems + 1] = path .. ":\n" .. (after[path] or "(unchanged)") .. "\n  expected:\n" .. (expected[path] or "(unchanged)") end
-	end
+	add_changed_file_differences(problems, all, after, expected)
 	for _, one in ipairs(says or {}) do
 		if not printed:find(one, 1, true) then problems[#problems + 1] = "not printed: " .. one end
 	end

@@ -11,6 +11,7 @@ local png_decoders = require("draw.png_decoder")
 local memories = require("bind.memory")
 local glyph_rasterizers = require("text.glyph_rasterizer")
 local pixel_images = require("draw.pixel_image")
+local affine = require("draw.affine")
 
 --: local Affine = harfbuzz.AffineTransform
 --: local Floats = memories.Floats
@@ -20,18 +21,6 @@ local pixel_images = require("draw.pixel_image")
 local floor, ceil, min, max, abs, sqrt, atan2, pi =
 	math.floor, math.ceil, math.min, math.max, math.abs, math.sqrt, math.atan2, math.pi
 local band, rshift, lshift, bor = bit.band, bit.rshift, bit.lshift, bit.bor
-
--- Returns the transform that applies `inner` first and then `outer`.
-local function compose_transforms(outer, inner)
-	--: is(outer, Affine)
-	--: is(inner, Affine)
-	--: returns(Affine)
-	return {
-		a = outer.a * inner.a + outer.c * inner.b, b = outer.b * inner.a + outer.d * inner.b,
-		c = outer.a * inner.c + outer.c * inner.d, d = outer.b * inner.c + outer.d * inner.d,
-		e = outer.a * inner.e + outer.c * inner.f + outer.e, f = outer.b * inner.e + outer.d * inner.f + outer.f,
-	}
-end
 
 local function invert_transform(transform)
 	--: is(transform, Affine)
@@ -380,7 +369,7 @@ return function(memory, glyph_rasterizer, png_decoder)
 		--: is(operation, harfbuzz.PaintOperation)
 		--: returns()
 		if operation.discriminator == "push_transform" then
-			self.transforms = { transform = compose_transforms(self.transforms.transform, operation.transform), below = self.transforms }
+			self.transforms = { transform = affine.multiply(self.transforms.transform, operation.transform), below = self.transforms }
 		elseif operation.discriminator == "pop_transform" then
 			self.transforms = self.transforms.below or self.transforms
 		elseif operation.discriminator == "push_clip_glyph" then

@@ -27,14 +27,7 @@ local function describe(blocks)
 end
 
 local tests = {}
-local function test(name, run)
-	tests[name] = function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() run(world) end, function(e) return type(e) == "table" and e or support.traceback(e) end)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
+local function test(name, run) tests[name] = neighbors.create_test_in_new_neighbors_world(support, run) end
 
 local DETAILS_START = "<details><summary>S</summary>\n\n"
 

@@ -117,7 +117,7 @@ end
 function AsciidocParser:add_strong_text(block_list, text)
 	--: is(block_list, List(Block)); is(text, String)
 	--: returns()
-	self:add_block(block_list, { discriminator = "paragraph", text = text, marks = { { discriminator = "style", start_byte = 0, end_byte = #text, text_style = "strong" } } })
+	self:add_block(block_list, line_based_markup.create_strong_text_paragraph(text))
 end
 function AsciidocParser:add_caption(block_list, metadata)
 	--: is(block_list, List(Block)); is(metadata, AsciidocBlockMetadata)
@@ -150,8 +150,7 @@ end
 function AsciidocParser:add_code(block_list, lines, first_line, last_line, language)
 	--: is(block_list, List(Block)); is(lines, MarkupLines); is(first_line, Number); is(last_line, Number); is(language, Optional(String))
 	--: returns()
-	while first_line <= last_line and (lines.line_texts[first_line] or "") == "" do first_line = first_line + 1 end
-	while last_line >= first_line and (lines.line_texts[last_line] or "") == "" do last_line = last_line - 1 end
+	first_line, last_line = line_based_markup.find_line_range_without_empty_edge_lines(lines, first_line, last_line)
 	if last_line < first_line then return end
 	local pause = self.session.pause_if_slice_is_over
 	local code_block = line_based_markup.create_code_block(lines, first_line, last_line, 0, language, self.text_source_maps, pause)

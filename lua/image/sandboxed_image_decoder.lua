@@ -22,6 +22,7 @@ local ffmpeg = require("c.ffmpeg")
 local heif_properties = require("image.heif_properties")
 local memories = require("bind.memory")
 local sandbox_child = require("sandboxed_process.child")
+local stream_codec_context = require("video.stream_codec_context")
 local video_track = require("video.track_decoder")
 
 -- The limit for a single allocation by FFmpeg, which is also the maximum of an int.
@@ -101,19 +102,12 @@ return function(sys)
 			local stream = track_index < f.AVFormatContext_nb_streams(format_context) and f.AVFormatContext_streams(format_context, track_index)
 			local codec_parameters = stream and f.AVStream_codecpar(stream)
 			if not stream or not codec_parameters then error("the file has changed", 0) end
-			local codec_id = f.AVCodecParameters_codec_id(codec_parameters)
-			local codec = f.avcodec_find_decoder(codec_id)
-			if not codec then error("the format " .. f.avcodec_get_name(codec_id) .. " isn't supported", 0) end
-			local context = f.avcodec_alloc_context3(codec)
-			if not context then error("there isn't enough memory", 0) end
-			local ok, reason = f.avcodec_parameters_to_context(context, codec_parameters)
-			check_result(ok, "it can't be decoded", reason)
+			local context, codec = stream_codec_context.create_codec_context_from_parameters(f, codec_parameters, check_result)
 			f.AVCodecContext_set_thread_count(context, thread_count)
 			f.AVCodecContext_set_max_pixels(context, MAX_PIXELS)
 			f.AVCodecContext_set_lowres(context, halving_count)
 			if is_strict then f.AVCodecContext_set_err_recognition(context, f.AV_EF_CRCCHECK + f.AV_EF_EXPLODE) end
-			local is_open
-			is_open, reason = f.avcodec_open2(context, codec)
+			local is_open, reason = f.avcodec_open2(context, codec)
 			check_result(is_open, "it can't be decoded", reason)
 			return context
 		end

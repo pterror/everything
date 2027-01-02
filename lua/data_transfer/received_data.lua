@@ -10,6 +10,7 @@
 local encodings = require("unicode.encodings")
 local link_files = require("files.internet_shortcuts")
 local selections = require("window.data_exchange")
+local percent_encoding = require("web.percent_encoding")
 
 local M = {}
 
@@ -91,7 +92,7 @@ function M.addresses(list)
 		-- file:///x, file://localhost/x and file:/x (RFC 8089). Any other host is another machine's.
 		local path = line:match("^file://localhost(/.*)$") or line:match("^file://(/.*)$") or line:match("^file:(/[^/].*)$")
 		if path then
-			paths[#paths + 1] = (path:gsub("%%(%x%x)", function(code) return string.char(tonumber(code, 16) or 0) end))
+			paths[#paths + 1] = (percent_encoding.decode(path))
 		elseif line:sub(1, 1) ~= "#" and line:find("^%a[%w+.-]*:") then
 			other = other or line
 		end

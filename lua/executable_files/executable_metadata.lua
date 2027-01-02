@@ -190,15 +190,10 @@ local function read(file, name, told)
 		told(results.success(nil))
 		return steps.operation
 	end
-	local function need(at, count, give)
-		--: is(at, Number); is(count, Number); is(give, Function({ String }, {}))
-		if is_over then return end
-		steps.set_current_operation(file.read_part({ from_byte = at, byte_count = count }, function(got)
-			if got.discriminator == "done" then return give(got.value) end
-			is_over = true
-			told(got)
-		end))
-	end
+	local need = windows.create_file_part_request_function(file, steps, function() return is_over end, function(got)
+		is_over = true
+		told(got)
+	end)
 	--: is(need, tensors.ByteRangeReader)
 	windows.run(size, need, function(view)
 		local begins = view.part(0, math.min(size, 64))

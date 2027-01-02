@@ -36,18 +36,7 @@ local DONE_KEYWORDS = { DONE = true, CANCELLED = true, CANCELED = true } --: is(
 local STYLE_BY_MARKER = { ["*"] = "strong", ["/"] = "emphasized", _ = "underlined", ["+"] = "struck" } --: is(STYLE_BY_MARKER, Map(String, documents.InlineStyle))
 local IMAGE_FILE_EXTENSIONS = { png = true, jpg = true, jpeg = true, gif = true, svg = true, webp = true, avif = true, bmp = true } --: is(IMAGE_FILE_EXTENSIONS, Set(String))
 
-local function slice_line(line, position)
-	--: is(line, SourceLine); is(position, Number)
-	--: returns(SourceLine)
-	return { text = line.text:sub(position), source_start_byte = line.source_start_byte + math.max(0, position - 1 - line.virtual_space_count), virtual_space_count = math.max(0, line.virtual_space_count - position + 1), source_end_byte = line.source_end_byte }
-end
-local function trim_line(line)
-	--: is(line, SourceLine)
-	--: returns(SourceLine)
-	local trimmed_line = slice_line(line, line.text:find("[^ \t]") or #line.text + 1)
-	trimmed_line.text = trimmed_line.text:match("^(.-)[ \t]*$") or ""
-	return trimmed_line
-end
+local slice_line, trim_line = markdown.slice_source_line_from_position, markdown.trim_source_line
 local function never_ends_paragraph()
 	--: returns(Boolean)
 	return false
@@ -357,8 +346,7 @@ local formula_rule = { trigger_characters = "\\$", parse = function(text, positi
 	end
 	if not matched_source or not end_position then return nil end
 	local formula_source = matched_source
-	inline_parser.add_inline_mark(function(start_byte, end_byte) return { discriminator = "formula", start_byte = start_byte, end_byte = end_byte, notation = "TeX", source = formula_source, is_display = is_display } end, position, end_position, end_position, end_position)
-	inline_parser.add_inline_text(formula_source, position, end_position, false, "formula")
+	markdown.add_tex_formula_to_inline_parser(inline_parser, formula_source, is_display, position, end_position)
 	return end_position
 end } --: is(formula_rule, InlineRule)
 
@@ -582,9 +570,7 @@ local function create_org_document_syntax(org_serializer)
 	local function serialize_without_losses(blocks)
 		--: is(blocks, List(Block))
 		--: returns(Optional(String), Optional(String))
-		local data_loss_message = nil
-		--: is(data_loss_message, Optional(String))
-		local text = org_serializer.serialize_blocks_as_org(blocks, function(lost_item, reason) data_loss_message = data_loss_message or lost_item .. ": " .. reason end)
+		local text, data_loss_message = nested_markup.serialize_and_return_first_data_loss(function(report_data_loss) return org_serializer.serialize_blocks_as_org(blocks, report_data_loss) end)
 		if data_loss_message then return nil, data_loss_message end
 		return text, nil
 	end
@@ -598,13 +584,9 @@ local function create_org_document_syntax(org_serializer)
 		return parsed_document, error_message
 	end, escape_text = function(text, place, source_segment) return serialize_new_text(text, place, source_segment.segment_context) end, escape_first_text = function(text, place) return serialize_new_text(text, place, "text") end, create_mark_edits = function(texts, block, place, mark, parsed_document)
 		if place.syntax_context == "fenced" then return nil, "a block of code has no marks in Org" end
-		local data_loss_message = nil
-		--: is(data_loss_message, Optional(String))
-		local mark_markup = serialize_mark(mark, block.text:sub(mark.start_byte + 1, mark.end_byte), block.text:sub(mark.start_byte, mark.start_byte), block.text:sub(mark.end_byte + 1, mark.end_byte + 1), function(lost_item, reason) data_loss_message = data_loss_message or lost_item .. ": " .. reason end)
-		if not mark_markup or data_loss_message then return nil, data_loss_message or "Org has nothing for this" end
-		local replacement = mark_markup.replacement
-		if replacement then return source_mapped_document.create_replacing_edits(texts, block, place, mark, parsed_document, mark_markup.opening .. replacement .. mark_markup.closing) end
-		return source_mapped_document.create_wrapping_edits(texts, block, place, mark, parsed_document, mark_markup.opening, mark_markup.closing)
+		return source_mapped_document.create_edits_for_serialized_mark(texts, block, place, mark, parsed_document, "Org", function(report_data_loss)
+			return serialize_mark(mark, block.text:sub(mark.start_byte + 1, mark.end_byte), block.text:sub(mark.start_byte, mark.start_byte), block.text:sub(mark.end_byte + 1, mark.end_byte + 1), report_data_loss)
+		end)
 	end, create_unmark_edits = function(texts, block, place, mark, parsed_document, keeps_text) return html.create_unmark_edits(texts, block, place, mark, parsed_document, keeps_text) end, serialize_blocks = function(_, blocks, previous_block_place)
 		local text, error_message = serialize_without_losses(blocks)
 		if not text then return nil, error_message end
@@ -633,11 +615,7 @@ function M.create_org_parser(org_serializer, event_loop)
 	--: is(org_serializer, org_interfaces.OrgSerializer); is(event_loop, results.EventLoop)
 	--: returns(org_interfaces.OrgParser)
 	local document_syntax = create_org_document_syntax(org_serializer)
-	return { parse_org_text = function(org_text, pause_if_slice_is_over)
-		local parsed_document, error_message = document_syntax.parse({ org_text }, pause_if_slice_is_over)
-		if not parsed_document then return nil, nil, error_message end
-		return source_mapped_document.create_document(event_loop, M.FORMAT, document_syntax, { content = org_text, part_texts = { org_text }, parsed_document = parsed_document, pack_parts = source_mapped_document.pack_text(event_loop), add_format_functions = function() end, is_text = true }), parsed_document, nil
-	end }
+	return { parse_org_text = source_mapped_document.create_parse_function_for_single_text_file(event_loop, M.FORMAT, document_syntax) }
 end
 
 function M.create_reader(org_parser, run_in_slices)
@@ -660,7 +638,7 @@ function M.create_writer(org_serializer, event_loop)
 		--: is(new_document, documents.NewDocument); is(callback, results.ResultCallback(results.WithDataLosses(String)))
 		local data_losses, title = {}, new_document.title
 		--: is(data_losses, List(results.DataLoss))
-		local text = org_serializer.serialize_blocks_as_org(new_document.blocks, function(lost_item, reason, content) data_losses[#data_losses + 1] = { lost_item_description = lost_item, identifying_content = content, reason = reason } end)
+		local text = org_serializer.serialize_blocks_as_org(new_document.blocks, nested_markup.create_data_loss_collecting_callback(data_losses))
 		if title then text = "#+title: " .. title:gsub("\n", " ") .. "\n\n" .. text end
 		return results.deliver_later(event_loop, callback, results.success_with_data_losses(text .. "\n", data_losses))
 	end }

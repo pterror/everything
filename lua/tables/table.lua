@@ -46,6 +46,7 @@
 --   tables.read(value, reads) -> what it's compared as, where a column reads as numbers or moments
 local property = require("search.property")
 local results = require("results")
+local days = require("times.days")
 
 local M = {}
 
@@ -271,28 +272,7 @@ function M.columns(names, has_letters)
 	return columns
 end
 
--- Days since 1970-01-01, and the way back (H. Hinnant, chrono-Compatible Low-Level Date Algorithms).
-function M.unix_days_from_date(year, month, day)
-	--: is(year, Number); is(month, Number); is(day, Number)
-	--: returns(Number)
-	if month <= 2 then year = year - 1 end
-	local era = math.floor(year / 400)
-	local of_era = year - era * 400
-	local of_year = math.floor((153 * (month + (month > 2 and -3 or 9)) + 2) / 5) + day - 1
-	return era * 146097 + of_era * 365 + math.floor(of_era / 4) - math.floor(of_era / 100) + of_year - 719468
-end
-function M.date_of(days)
-	--: is(days, Number)
-	--: returns(Number, Number, Number)
-	days = days + 719468
-	local era = math.floor(days / 146097)
-	local of_era = days - era * 146097
-	local year = math.floor((of_era - math.floor(of_era / 1460) + math.floor(of_era / 36524) - math.floor(of_era / 146096)) / 365)
-	local of_year = of_era - (365 * year + math.floor(year / 4) - math.floor(year / 100))
-	local shifted = math.floor((5 * of_year + 2) / 153)
-	local month = shifted < 10 and shifted + 3 or shifted - 9
-	return year + era * 400 + (month <= 2 and 1 or 0), month, of_year - math.floor((153 * shifted + 2) / 5) + 1
-end
+M.date_of = days.date_from_day_number
 
 -- "2024-01-31", with a time behind it or without, as a moment; nil if there is no such day or time.
 local function moment_of(text)
@@ -301,7 +281,7 @@ local function moment_of(text)
 	local year, month, day, rest = text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)(.*)$")
 	local y, m, d = tonumber(year or ""), tonumber(month or ""), tonumber(day or "")
 	if not y or not m or not d or not rest or m < 1 or m > 12 or d < 1 then return nil end
-	local _, real_month, real_day = M.date_of(M.unix_days_from_date(y, m, d))
+	local _, real_month, real_day = M.date_of(days.day_number_from_date(y, m, d))
 	if real_month ~= m or real_day ~= d then return nil end
 	local time = "00:00:00"
 	if rest ~= "" then
@@ -363,7 +343,7 @@ local function seconds_of(text)
 	--: is(text, String)
 	--: returns(Number)
 	local year, month, day, hour, minute, second = text:match("^(%d+)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)")
-	return M.unix_days_from_date(tonumber(year or "") or 1970, tonumber(month or "") or 1, tonumber(day or "") or 1) * 86400 + (tonumber(hour or "") or 0) * 3600 + (tonumber(minute or "") or 0) * 60 + (tonumber(second or "") or 0)
+	return days.day_number_from_date(tonumber(year or "") or 1970, tonumber(month or "") or 1, tonumber(day or "") or 1) * 86400 + (tonumber(hour or "") or 0) * 3600 + (tonumber(minute or "") or 0) * 60 + (tonumber(second or "") or 0)
 end
 
 function M.properties(columns, values, from_column)
@@ -588,7 +568,7 @@ local function moment_in(text)
 	--: returns(Optional(Value))
 	local year, month, day, rest = text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)(.*)$")
 	if not year or not month or not day or not rest then return nil end
-	local number = M.unix_days_from_date(tonumber(year) or 0, tonumber(month) or 0, tonumber(day) or 0)
+	local number = days.day_number_from_date(tonumber(year) or 0, tonumber(month) or 0, tonumber(day) or 0)
 	local again_year, again_month, again_day = M.date_of(number)
 	if ("%04d%02d%02d"):format(again_year, again_month, again_day) ~= year .. month .. day then return nil end
 	local hours, minutes, seconds = rest:match("^[T ](%d%d):(%d%d)$"), rest:match("^[T ]%d%d:(%d%d)$"), "00"

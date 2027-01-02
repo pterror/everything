@@ -32,11 +32,7 @@ local part = elements.create_part
 local INK = 0xff000000
 local glyphs = support.glyphs()
 
-local function eq(got, want, what)
-	--: is(what, Optional(String))
-	--: returns()
-	if got ~= want then error((what or "") .. ": expected " .. tostring(want) .. ", got " .. tostring(got), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 
 local styles = {}
 --: is(styles, Map(Number, layouts.TextStyle))
@@ -426,6 +422,17 @@ function T.swapping_the_sides()
 	own:close() eq(one.comparison, nil)
 end
 
+-- Selects at each caret position, three bytes back from it if is_wide.
+local function select_text_at_caret_positions(field, at, is_wide)
+	--: is(field, fields.Field)
+	--: is(at, List(Number))
+	--: is(is_wide, Boolean)
+	--: returns()
+	local all = {} --: is(all, List(texts.Selection))
+	for i, caret in ipairs(at) do all[i] = { anchor = is_wide and caret - 3 or caret, caret = caret, affinity = "down", preferred_x = nil } end
+	field.edited_text:select_ranges(all)
+end
+
 -- What an edit does never depends on what is folded, and nothing that it changed is hidden afterwards.
 function T.folds_change_no_edit()
 	--: returns()
@@ -450,9 +457,7 @@ function T.folds_change_no_edit()
 		edits_of = edits_of + 1
 		one:set_code_options({ line_comment_marker = "--", block_comment_markers = nil, default_indentation = nil })
 		if is_compared then one:compare_with(pieces.from_text(before), nil, nil) end
-		local all = {} --: is(all, List(texts.Selection))
-		for i, caret in ipairs(at) do all[i] = { anchor = is_wide and caret - 3 or caret, caret = caret, affinity = "down", preferred_x = nil } end
-		one.edited_text:select_ranges(all)
+		select_text_at_caret_positions(one, at, is_wide)
 		local ed = typing.prepare_editor(one, body)
 		ed:set_width(400) ed:set_visible_range(0, 3000)
 		if is_compared then assert(ed.virtualized_layout and #ed.virtualized_layout.rows > 1, "something is folded") end
@@ -499,9 +504,7 @@ function T.code_folds_change_no_edit()
 		one:set_code_options({ line_comment_marker = "--", block_comment_markers = nil, default_indentation = nil })
 		local folding = one.folding or error("it's code")
 		if is_folded then folding:fold_all() end
-		local all = {} --: is(all, List(texts.Selection))
-		for i, caret in ipairs(at) do all[i] = { anchor = is_wide and caret - 3 or caret, caret = caret, affinity = "down", preferred_x = nil } end
-		one.edited_text:select_ranges(all)
+		select_text_at_caret_positions(one, at, is_wide)
 		local ed = typing.prepare_editor(one, body)
 		ed:set_width(400) ed:set_visible_range(0, 3000)
 		command.run(ed, one, nil)

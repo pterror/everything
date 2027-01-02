@@ -5,7 +5,6 @@ local coroutine_tasks = require("coroutine_tasks")
 local data_file_entries = require("declared_state.data_file_entries")
 local entry_states = require("declared_state.declared_entry_state")
 local file_system_replaceable_text_file = require("files.file_system_replaceable_text_file")
-local git_versioned_text_files = require("declared_state.git_versioned_text_files")
 local hyprland_configuration = require("data.hyprland_configuration")
 local languages = require("data.languages")
 local merging_declared_state_engine = require("declared_state.merging_declared_state_engine")
@@ -26,17 +25,11 @@ local function find_format(file_name)
 		local language = hyprland_configuration.create_hyprland_configuration_language({ create_syntax_node = syntax_tree.new, finish_syntax_tree = syntax_tree.finish, create_language_from_specification = syntax_tree.language })
 		return assert(data_file_entries.find_data_file_format("hyprland", language))
 	end
-	local found = assert(languages.find_format_by_file_name(file_name))
-	return assert(data_file_entries.find_data_file_format(found.id, found.language))
+	return require("pdog_tests.data_file_format_lookup")(file_name)
 end
 
 -- git_program: nil for the real one.
-local function open_repository(world, directory_path, git_program)
-	return git_versioned_text_files.create_git_versioned_text_files({
-		git_program = git_program or assert(world.commands.open(world.need("git", "GIT"))), git_directory = world.commands.create_path_capability(directory_path, "write"), text_file_branch_name = "main",
-		version_author_name = "Ann", version_author_email_address = "ann@example.org", git_process_environment = {},
-	})
-end
+local open_repository = require("pdog_tests.git_text_file_repository_opener")
 local function create_repository(world)
 	local directory_path = world.directory().path
 	assert(support.run(5, support.program("GIT", "git"), "init", "--quiet", "--bare", directory_path))

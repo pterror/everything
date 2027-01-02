@@ -310,19 +310,6 @@ return function(options)
 			end
 		end
 
-		-- If the name is invalid, calls back with an error after this function has returned.
-		local function run_if_name_valid(name, callback, continuation)
-			--: is(name, String)
-			--: is(callback, Function({ results.ErrorResult }, {}))
-			--: is(continuation, Function({}, { Operation }))
-			--: returns(Operation)
-			local error_message = folders.find_name_error(name)
-			if not error_message then return continuation() end
-			local error_result = results.failed(error_message)
-			event_loop.schedule(function() callback(error_result) end, event_loop.now_ms())
-			return { cancel = function() end }
-		end
-
 		-- expected_status: From when the item was listed.
 		local function rename(path, expected_status, destination_folder, destination_name, callback, continuation)
 			--: is(path, String)
@@ -346,7 +333,7 @@ return function(options)
 			--: is(continuation, Function({ String, Status }, {}))
 			--: returns(Operation)
 			local folder_path = path:sub(1, #path - #name - 1)
-			return run_if_name_valid(new_name, callback, function() return rename(path, expected_status, { discriminator = "outermost", path = folder_path == "" and "/" or folder_path }, new_name, callback, continuation) end)
+			return folders.run_continuation_if_file_name_is_valid(event_loop, new_name, callback, function() return rename(path, expected_status, { discriminator = "outermost", path = folder_path == "" and "/" or folder_path }, new_name, callback, continuation) end)
 		end
 		local function move(path, expected_status, destination, callback, continuation)
 			--: is(path, String)
@@ -355,7 +342,7 @@ return function(options)
 			--: is(callback, Function({ results.ErrorResult }, {}))
 			--: is(continuation, Function({ String, Status }, {}))
 			--: returns(Operation)
-			return run_if_name_valid(destination.name, callback, function()
+			return folders.run_continuation_if_file_name_is_valid(event_loop, destination.name, callback, function()
 				local folder_reference = references_by_folder[destination.folder]
 				if not folder_reference then
 					event_loop.schedule(function() callback(results.failed("that folder isn't on a local disk")) end, event_loop.now_ms())
@@ -678,10 +665,10 @@ return function(options)
 						end)
 					end, callback)
 				end,
-				add_file = function(new_file, callback) return run_if_name_valid(new_file.name, callback, function() return files.write_in_chunks(create_new_file_opener(new_file.name), new_file.content, MAX_MESSAGE_BYTES, callback) end) end,
-				add_file_in_chunks = function(new_file, callback) return run_if_name_valid(new_file.name, callback, function() return create_new_file_opener(new_file.name)(callback) end) end,
+				add_file = function(new_file, callback) return folders.run_continuation_if_file_name_is_valid(event_loop, new_file.name, callback, function() return files.write_in_chunks(create_new_file_opener(new_file.name), new_file.content, MAX_MESSAGE_BYTES, callback) end) end,
+				add_file_in_chunks = function(new_file, callback) return folders.run_continuation_if_file_name_is_valid(event_loop, new_file.name, callback, function() return create_new_file_opener(new_file.name)(callback) end) end,
 				add_hard_link = function(new_hard_link, callback)
-					return run_if_name_valid(new_hard_link.name, callback, function()
+					return folders.run_continuation_if_file_name_is_valid(event_loop, new_hard_link.name, callback, function()
 						local known_file, new_path = known_files_by_file[new_hard_link.file], path_in_folder(folder_reference, new_hard_link.name)
 						if not known_file then return results.deliver_later(event_loop, callback, results.failed("that file isn't on a local disk")) end
 						run_task("add_hard_link", { known_file.path, disk_worker_tasks.value_from_status(known_file.status), folder_path, folder_status, new_hard_link.name }, true, callback, function(values)
@@ -692,7 +679,7 @@ return function(options)
 					end)
 				end,
 				add_folder = function(name, callback)
-					return run_if_name_valid(name, callback, function()
+					return folders.run_continuation_if_file_name_is_valid(event_loop, name, callback, function()
 						run_task("add_folder", { folder_path, folder_status, name }, true, callback, function(values)
 							local new_status = disk_worker_tasks.status_from_value(values[1])
 							if new_status then callback(results.success(M.create_subfolder_entry(path_in_folder(folder_reference, name), name, new_status))) end
@@ -701,7 +688,7 @@ return function(options)
 					end)
 				end,
 				add_link = function(new_link, callback)
-					return run_if_name_valid(new_link.name, callback, function()
+					return folders.run_continuation_if_file_name_is_valid(event_loop, new_link.name, callback, function()
 						run_task("add_link", { folder_path, folder_status, new_link.name, new_link.link_target }, true, callback, function(values)
 							local new_status = disk_worker_tasks.status_from_value(values[1])
 							if not new_status then return end

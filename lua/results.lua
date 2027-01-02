@@ -131,6 +131,22 @@ function M.success_with_list_page(items, list_more, data_losses)
 	local list_page = { items = items, data_losses = data_losses or {}, list_more = list_more } --: is(list_page, ListPage(T))
 	return { discriminator = "done", value = list_page }
 end
+-- The first page of a list that is all in memory. The other pages are delivered through the event loop as they are asked for.
+-- data_losses_of_first_page: the other pages have none.
+function M.success_with_first_page_of_list(event_loop, all_items, page_size, data_losses_of_first_page)
+	--: is(event_loop, EventLoop); is(all_items, List(T)); is(page_size, Number); is(data_losses_of_first_page, List(DataLoss))
+	--: returns(Success(ListPage(T)))
+	local function create_page(first_index, data_losses)
+		--: is(first_index, Number); is(data_losses, List(DataLoss))
+		--: returns(Success(ListPage(T)))
+		local items = {} --: is(items, List(T))
+		for i = first_index, math.min(first_index + page_size - 1, #all_items) do items[#items + 1] = all_items[i] end
+		local list_more = nil --: is(list_more, Optional(Function({ ResultCallback(ListPage(T)) }, { Operation })))
+		if first_index + page_size <= #all_items then list_more = function(callback) return M.deliver_later(event_loop, callback, create_page(first_index + page_size, {})) end end
+		return M.success_with_list_page(items, list_more, data_losses)
+	end
+	return create_page(1, data_losses_of_first_page)
+end
 function M.success_with_data_losses(value, data_losses)
 	--: is(data_losses, List(DataLoss))
 	--: is(value, T)

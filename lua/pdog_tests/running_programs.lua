@@ -3,7 +3,9 @@
 --   running_programs(support) -> programs(walled) -> commands, a place in the directory, done(program, call, how, input), finish(is_done), the directory. walled: shut in by bwrap
 --     open(commands, name, variable) -> the program
 --     each(tests) -> the same tests, each of which takes its directories away
+--     check_program_pipes_at_file_descriptors_3_and_4(walled): an error unless a program gets its input at file descriptor 3 and gives its output at 4
 local runner = require("linux.commands")
+local words = require("commands.argument_list")
 
 return function(support)
 	local directories = {}
@@ -57,5 +59,11 @@ return function(support)
 		end
 		return all
 	end
-	return programs, open, each
+	local function check_program_pipes_at_file_descriptors_3_and_4(walled)
+		local commands, place, done = programs(walled)
+		local got, _, ending = done(open(commands, "sh", "SH"), words.create_call("sh", {}, { words.create_raw_argument("-c"), words.create_raw_argument("read -r x <&3; echo \"got $x\" >&4; echo lost; exit 7") }), { process_working_directory = place, uses_separate_pipes = true }, "a line\n")
+		support.eq(got, "got a line\n")
+		support.eq(ending.process_exit_code, 7)
+	end
+	return programs, open, each, check_program_pipes_at_file_descriptors_3_and_4
 end

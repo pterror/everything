@@ -6,6 +6,7 @@
 --     a class it only sees that it is one
 --   gives(number, ...) -> nil, or what is wrong with what is returned
 local syntax = require("annotated_lua.syntax")
+local visit_child_syntax_nodes = require("annotated_lua.visit_child_syntax_nodes")
 
 local KINDS = { Number = "number", String = "string", Boolean = "boolean", LuaErrorMessage = "string" }
 local LEVELS, ITEMS = 3, 30
@@ -188,12 +189,7 @@ return function(sources)
 		local walk
 		-- number: of what the function around says that it returns, in `types`
 		local function walk_all(node, number)
-			for _, field in ipairs(syntax.children[node.type]) do
-				local value = node[field]
-				for _, item in ipairs(value and (value.type and { value } or value) or {}) do
-					walk(item, number)
-				end
-			end
+			visit_child_syntax_nodes(node, function(child) walk(child, number) end)
 		end
 		local at_top = {}
 		function walk(node, number)

@@ -20,16 +20,9 @@ end
 
 function IMPLS.in_our_store(world)
 	local path = world.directory().path .. "/things"
-	local open = require("object_store.open_store")({ start_worker_process = support.companions(world.sockets), memory = support.memory, library = support.sqlite, schedule = world.sockets.schedule, files = support.files,
-		random_bytes = world.tools.random_bytes, now_unix_seconds = world.tools.now_unix_seconds, now_ms = world.tools.now_ms, log = function() end })
+	local open = support.create_object_store_opener_for_world(world)
 	local function start()
-		local keeper = assert(open(path))
-		world.finally(keeper.close)
-		-- As a program does it that shares its store: it looks before whatever it does.
-		local tools = { now_ms = world.tools.now_ms, schedule = function(f, at) world.tools.schedule(function()
-			keeper.detect_external_changes()
-			f()
-		end, at) end }
+		local keeper, tools = support.open_store_shared_with_other_programs(world, open, path)
 		return require("collections.store_collection")({ tools = tools, store = keeper.user_store, kind = "file", content_field = "content",
 			tag_field = "tagged", tag_kind = "tag", fields = { artist = "text", [ODD] = "text", year = "number", at = "time", good = "yes or no", mood = "text", blue = "text" } })
 	end

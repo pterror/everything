@@ -12,7 +12,7 @@ lua/actions/usage_tracker.lua ActionUsage: weight
 lua/actions/usage_tracker.lua ContextUsage: clock
 lua/agent_sessions/claude_code.lua Options: tools known model_name
 lua/agent_sessions/claude_code.lua From: id up_to
-lua/agent_sessions/claude_code.lua Sent: told is_over
+lua/agent_sessions/running_session.lua UnansweredSentMessage: told is_over
 lua/agent_sessions/claude_code.lua -: entry live
 lua/agent_sessions/claude_jsonl.lua Told: discriminator entry
 lua/agent_sessions/claude_jsonl.lua Begins: discriminator tool_id entry
@@ -23,7 +23,6 @@ lua/agent_sessions/claude_saved_sessions.lua Use: input output
 lua/agent_sessions/codex.lua Options: tools known model_name
 lua/agent_sessions/codex.lua From: up_to
 lua/agent_sessions/codex.lua Thread: id live turn entries last
-lua/agent_sessions/codex.lua Sent: told is_over
 lua/agent_sessions/codex.lua Early: name given
 lua/agent_sessions/codex_saved_sessions.lua Options: tools known folder
 lua/agent_sessions/codex_saved_sessions.lua Outcome: how result files
@@ -1682,8 +1681,8 @@ lua/files/archive_writer.lua ArchiveWriterOptions: dependencies libarchive
 lua/files/archive_writer.lua ArchiveFormat: format_id format_label
 lua/files/archive_writer.lua PackedItemHeader: discriminator path changed_at_unix_seconds size_bytes is_program link_target
 lua/files/archive_writer.lua PackedItem: path entry
-lua/files/embedded_parts.lua EmbeddedPart: from_byte byte_count properties
-lua/files/embedded_parts.lua EmbeddedPartList: parts problems
+lua/files/embedded_part_list.lua EmbeddedPart: from_byte byte_count properties
+lua/files/embedded_part_list.lua EmbeddedPartList: parts problems
 lua/files/embedded_parts.lua EmbeddedPartsFormatOptions: event_loop name is_recognized
 lua/files/embedded_parts.lua EmbeddedFileOrigin: from_byte byte_count
 lua/files/read_ahead.lua ReadAhead: callback result
@@ -3520,7 +3519,8 @@ lua/tables/csv.lua Field: from to
 lua/tables/csv.lua Line: from to fields
 lua/tables/csv.lua Edits: parts called
 lua/tables/csv.lua Reading: at lines
-lua/tables/csv.lua Held: piece file separator marks count at is_whole trouble ensure from_byte content
+lua/tables/sequential_table.lua FileReading: ensure trouble count
+lua/tables/csv.lua Held: piece file separator marks at is_whole from_byte content
 lua/tables/csv.lua Said: as
 lua/tables/csv.lua Seen: has_names reads
 lua/tables/csv.lua Work: cells is_removed before
@@ -3585,7 +3585,7 @@ lua/tables/xlsx.lua Book: styles file shared parts
 lua/tables/xlsx.lua Cell: column from to look value is_shared shared
 lua/tables/xlsx.lua Line: from inner to number is_single is_hidden points is_high_fixed
 lua/tables/xlsx.lua Mark: piece at
-lua/tables/xlsx.lua Held: pieces marks last count before after is_whole trouble ensure
+lua/tables/xlsx.lua Held: pieces marks last before after is_whole
 lua/tables/xlsx.lua Work: was new
 lua/tasks/vtodo_task_list.lua TaskListDependencies: now_unix_seconds random_bytes
 lua/tasks/vtodo_task_list.lua Options: dependencies format zones_of local_time_zone name poll_ms

@@ -9,6 +9,7 @@ local message = require("sandboxed_process.message")
 local pixel_images = require("draw.pixel_image")
 local processes = require("sandboxed_process.process")
 local values = require("web.json_validation")
+local hash = require("web.hash")
 
 local M = {}
 
@@ -76,7 +77,7 @@ local INVALID_ANSWER = "its reader answered wrongly"
 local function hex(text)
 	--: is(text, String)
 	--: returns(String)
-	return (text:gsub(".", function(character) return ("%02x"):format(character:byte() or 0) end))
+	return (hash.hex_from_bytes(text))
 end
 
 local function new_font(options, process, file, face_count)

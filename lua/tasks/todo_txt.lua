@@ -24,13 +24,7 @@ local function day_of(text)
 	--: is(text, Optional(String))
 	--: returns(Optional(days.Day))
 	local year, month, day = (text or ""):match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
-	local own = { year = tonumber(year or "") or 0, month = tonumber(month or "") or 0, day = tonumber(day or "") or 0 } --: is(own, days.Day)
-	return days.is_valid_day(own) and own or nil
-end
-local function written(day)
-	--: is(day, days.Day)
-	--: returns(String)
-	return ("%04d-%02d-%02d"):format(day.year, day.month, day.day)
+	return days.create_day_if_date_exists(year, month, day)
 end
 
 local DATE = "(%d%d%d%d%-%d%d%-%d%d) (.*)$"
@@ -124,7 +118,7 @@ local function apply(own, changes)
 	if due then
 		if due.discriminator ~= "day" then return "a todo.txt only supports days, not times" end
 		if not days.is_valid_day(due.day) then return "there is no such day" end
-		own.due = written(due.day)
+		own.due = days.format_day_as_iso_8601_date(due.day)
 	end
 	return nil
 end
@@ -135,15 +129,7 @@ local function todo_txt(options)
 	local tools, file = options.tools, text_file.open(options.folder, options.name)
 	local function today()
 		--: returns(String)
-		return written((days.date_and_time_from_clock(math.floor(tools.now_unix_seconds()))))
-	end
-	local function no(told, why)
-		--: is(told, Function({ results.ErrorResult }, {}))
-		--: is(why, String)
-		--: returns(Running)
-		local trouble = results.failed(why)
-		tools.schedule(function() told(trouble) end, tools.now_ms())
-		return { cancel = function() end }
+		return days.format_day_as_iso_8601_date((days.date_and_time_from_clock(math.floor(tools.now_unix_seconds()))))
 	end
 	-- This line, and no other: new: nil: it goes.
 	local function put(line, new, told)
@@ -167,7 +153,7 @@ local function todo_txt(options)
 		--: returns(Running)
 		local own = read(line)
 		local why = edit(own)
-		if why then return no(told, why) end
+		if why then return results.deliver_later(tools, told, results.failed(why)) end
 		local new = write(own)
 		return put(line, new, function(result) if result.discriminator == "done" then told(results.success(make(new))) else told(result) end end)
 	end
@@ -220,9 +206,9 @@ local function todo_txt(options)
 		end)
 	end, add_task = function(task, told)
 		local own = { is_done = false, done_on = nil, letter = nil, made_on = today(), text = "", due = nil } --: is(own, Line)
-		if task.comes_back_after then return no(told, "tasks in a todo.txt can't repeat") end
+		if task.comes_back_after then return results.deliver_later(tools, told, results.failed("tasks in a todo.txt can't repeat")) end
 		local why = apply(own, { title = task.title, notes = task.notes, due = task.due, priority = task.priority, labels = task.labels })
-		if why then return no(told, why) end
+		if why then return results.deliver_later(tools, told, results.failed(why)) end
 		local line = write(own)
 		return file.edit_text(function(text) return text .. ((text == "" or text:find("\n$")) and "" or "\n") .. line .. "\n", nil end, function(result) if result.discriminator == "done" then told(results.success(make(line))) else told(result) end end)
 	end, remove_with_all_tasks = file.remove }

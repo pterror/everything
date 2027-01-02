@@ -16,7 +16,7 @@ local fields = require("icalendar_vcard.fields")
 local kept = require("calendars.icalendar_calendar")
 local mails = require("mail.mail")
 local results = require("results")
-local schema = require("net.json_schema")
+--: local schema = require("net.json_schema")
 
 local M = {}
 
@@ -66,7 +66,7 @@ local function whole_of(format, text)
 	--: is(format, content_lines.ContentLineFormat)
 	--: is(text, String)
 	--: returns(Optional(Component))
-	return schema.fields_from_json(content_lines.parse_components(format, text)[1])
+	return fields.parse_calendar_or_card_text(format, text)
 end
 local function id_of(event)
 	--: is(event, Component)
@@ -86,7 +86,7 @@ function M.of(options, sender)
 	local function text_of(whole)
 		--: is(whole, Component)
 		--: returns(String)
-		return content_lines.format_component(format, { discriminator = "object", fields = whole }, "VCALENDAR")
+		return fields.serialize_calendar_or_card_component(format, whole, "VCALENDAR")
 	end
 	-- The card with this event, and what is in it; nil: there is none.
 	local function find(steps, uid, fail, next_)
@@ -299,8 +299,7 @@ function M.of(options, sender)
 		local whole = whole_of(format, event.icalendar or "")
 		if #to == 0 or not whole then
 			local trouble = results.failed(#to == 0 and "nobody is invited" or "it isn't kept as something that can be sent")
-			options.dependencies.schedule(function() told(trouble) end, options.dependencies.now_ms())
-			return { cancel = function() end }
+			return results.deliver_later(options.dependencies, told, trouble)
 		end
 		if event.is_canceled then
 			-- Of what repeats, maybe only some times.

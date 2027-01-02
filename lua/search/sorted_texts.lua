@@ -1,4 +1,6 @@
 -- A sorted set of texts that finds those with a given prefix without checking the others, such as the paths below a folder.
+local binary_search = require("binary_search")
+
 local M = {}
 
 -- insert_all(texts): Inserts many texts and sorts only once.
@@ -18,12 +20,7 @@ function M.create_sorted_texts()
 	local function find_index(text)
 		--: is(text, String)
 		--: returns(Number)
-		local low_index, high_index = 1, #sorted + 1
-		while low_index < high_index do
-			local middle_index = math.floor((low_index + high_index) / 2)
-			if (sorted[middle_index] or "") < text then low_index = middle_index + 1 else high_index = middle_index end
-		end
-		return low_index
+		return binary_search.find_index_of_first_text_not_less_than(sorted, text)
 	end
 	local sorted_texts = { insert = function(text)
 		local index = find_index(text)

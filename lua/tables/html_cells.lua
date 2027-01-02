@@ -2,6 +2,7 @@
 --
 --   copied_page.read(text) -> Cells, or nil if it isn't just one table. A cell that covers several has its value in the first of them, the others are empty
 --     rows: as long as each other. typed: those that are as if somebody had typed them, by row and column; the others have the type that is meant, such as "007" from a spreadsheet as a text
+local days = require("times.days")
 local json = require("web.json")
 local tables = require("tables.table")
 local tags = require("documents.source_mapped_xml")
@@ -83,7 +84,7 @@ local function date_of(said, shown)
 	-- Before March 1900, spreadsheets disagree.
 	if not number or not (number >= 61 and number < 2958466) then return nil end
 	local seconds = math.floor(number * 86400 + 0.5)
-	local year, month, day = tables.date_of(tables.unix_days_from_date(1899, 12, 30) + math.floor(seconds / 86400))
+	local year, month, day = days.date_from_day_number(days.day_number_from_date(1899, 12, 30) + math.floor(seconds / 86400))
 	local has = {} --: is(has, Map(Number, Boolean))
 	for digits in shown:gmatch("%d+") do has[tonumber(digits) or 0] = true end
 	if not (has[year] or has[year % 100]) or not has[day] or not (has[month] or shown:find("[^%d%s%p]")) then return nil end

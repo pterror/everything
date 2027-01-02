@@ -1,4 +1,5 @@
 -- An HTTP/1.1 client (RFC 9110, 9112) that opens one connection per request and delivers the response in pieces as it arrives.
+local days = require("times.days")
 local streams = require("net.streams")
 
 local M = {}
@@ -41,15 +42,6 @@ function M.percent_encode(text, allowed_characters)
 	end))
 end
 
-function M.percent_decode(text)
-	--: is(text, String)
-	--: returns(String)
-	return (text:gsub("%%(%x%x)", function(digits)
-		--: is(digits, String)
-		return string.char(tonumber(digits, 16) or 0)
-	end))
-end
-
 -- Returns the targets of a Link header by relation (RFC 8288), such as { next = "/items?page=2" }. The first link of a relation counts.
 function M.parse_link_header(header_value)
 	--: is(header_value, String)
@@ -68,21 +60,13 @@ end
 local MONTHS = { Jan = 1, Feb = 2, Mar = 3, Apr = 4, May = 5, Jun = 6, Jul = 7, Aug = 8, Sep = 9, Oct = 10, Nov = 11, Dec = 12 }
 --: is(MONTHS, Map(String, Number))
 
--- Returns the number of days from 1970-01-01 to a date of the Gregorian calendar.
-function M.unix_day_from_date(year, month, day)
-	--: is(year, Number); is(month, Number); is(day, Number)
-	--: returns(Number)
-	if month <= 2 then year = year - 1 month = month + 12 end
-	return math.floor(365.25 * year) - math.floor(year / 100) + math.floor(year / 400) + math.floor(30.6001 * (month + 1)) + day - 719591
-end
-
 -- Reads a date such as "Sat, 03 Jan 2026 10:00:00 GMT". Returns nil for the two obsolete formats of RFC 9110, section 5.6.7.
 function M.unix_seconds_from_http_date(date)
 	--: is(date, String)
 	--: returns(Optional(Number))
 	local day, month, year, hour, minute, second = date:match("(%d%d) (%a%a%a) (%d%d%d%d) (%d%d):(%d%d):(%d%d) GMT")
 	if not day or not month or not year or not hour or not minute or not second then return nil end
-	local unix_day = M.unix_day_from_date(tonumber(year) or 1970, MONTHS[month] or 1, tonumber(day) or 1)
+	local unix_day = days.day_number_from_date(tonumber(year) or 1970, MONTHS[month] or 1, tonumber(day) or 1)
 	return unix_day * 86400 + (tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0)
 end
 

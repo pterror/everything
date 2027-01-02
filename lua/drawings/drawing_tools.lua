@@ -96,6 +96,13 @@ local USAGE_HINT_BY_TOOL_ID = { draw_select = "Click to select, drag to move, do
 local REMOVAL_KEYS = { delete = true, backspace = true, ["shift+delete"] = true } --: is(REMOVAL_KEYS, Set(String))
 
 -- Returns the second point as it is moved while Shift is held.
+-- The edit that gives an item another size where it is.
+local function create_item_resize_edit(item_id, rectangle, width, height)
+	--: is(item_id, String); is(rectangle, boards.RotatedRectangle); is(width, Number); is(height, Number)
+	--: returns(boards.Edit)
+	return { discriminator = "place", id = item_id, rectangle = { x = rectangle.x, y = rectangle.y, width = width, height = height, turned_radians = rectangle.turned_radians } }
+end
+
 local function constrain_point(draft_kind, start, stop)
 	--: is(draft_kind, DraftKind); is(start, Point); is(stop, Point)
 	--: returns(Point)
@@ -272,7 +279,7 @@ function M.new(options)
 				local text_size = item.style.text_size
 				if text_size and not content.is_wrapped then
 					local width, height = options.measure_text(new_text, text_size)
-					edits[#edits + 1] = { discriminator = "place", id = item.id, rectangle = { x = rectangle.x, y = rectangle.y, width = width, height = height, turned_radians = rectangle.turned_radians } }
+					edits[#edits + 1] = create_item_resize_edit(item.id, rectangle, width, height)
 				end
 			elseif content.discriminator == "group" then new_content = { discriminator = "group", text = new_text }
 			elseif content.discriminator == "shape" then new_content = { discriminator = "shape", shape = content.shape, text = new_text ~= "" and new_text or nil, outline_mirroring = content.outline_mirroring }
@@ -318,7 +325,7 @@ function M.new(options)
 			local text_content = content.discriminator == "text" and content or nil
 			if text_size and text_content and not text_content.is_wrapped then
 				local width, height = options.measure_text(text_content.text, text_size)
-				edits[#edits + 1] = { discriminator = "place", id = item.id, rectangle = { x = rectangle.x, y = rectangle.y, width = width, height = height, turned_radians = rectangle.turned_radians } }
+				edits[#edits + 1] = create_item_resize_edit(item.id, rectangle, width, height)
 			end
 		end
 		if #edits > 0 then options.apply_edits(edits, edit_label) end

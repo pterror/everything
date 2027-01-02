@@ -148,16 +148,9 @@ function IMPLS.our_store(world)
 		world.tools.schedule(function() end, ends)
 		world.run(function() return world.tools.now_ms() >= ends end, function() return "a moment" end)
 	end)
-	local open = require("object_store.open_store")({ start_worker_process = support.companions(world.sockets), memory = support.memory, library = support.sqlite, schedule = world.sockets.schedule, files = support.files,
-		random_bytes = world.tools.random_bytes, now_unix_seconds = world.tools.now_unix_seconds, now_ms = world.tools.now_ms, log = function() end })
+	local open = support.create_object_store_opener_for_world(world)
 	local function start()
-		local keeper = assert(open(path))
-		world.finally(keeper.close)
-		-- As a program does it that shares its store: it looks before whatever it does.
-		local tools = { now_ms = world.tools.now_ms, schedule = function(f, at) world.tools.schedule(function()
-			keeper.detect_external_changes()
-			f()
-		end, at) end }
+		local keeper, tools = support.open_store_shared_with_other_programs(world, open, path)
 		return store_notebook.open({ markdown_parser = markup_parsers_and_serializers.create_markdown_parser(html_serializer, tools, store_notebook.STORED_NOTES_MARKDOWN_SYNTAX), markdown_serializer = markup_parsers_and_serializers.create_markdown_serializer(html_serializer, store_notebook.STORED_NOTES_MARKDOWN_SYNTAX), tools = tools, clock = clock(), name = "made up", store = keeper.user_store }), keeper
 	end
 	local own = { has_tasks = true, has_task_dates = true, has_headings_to_link = true, has_same_titles = true, parts_stay = true }
@@ -377,6 +370,8 @@ function CHECKS.properties(world, own, eq)
 	end
 end
 
+local function replace_text_in_notebook_page(world, own_page, find, new) return world.value(function(told) return own_page.document.create_changed_document({ { discriminator = "replace text", block = text_block(own_page, find), start_byte = 0, end_byte = #find, replacement_text = new } }, told) end).value end
+
 function CHECKS.nothing_is_lost(world, own, eq)
 	local book, other = own.notebook, own.again()
 	add(world, book, "One", { paragraph("first") })
@@ -404,18 +399,17 @@ function CHECKS.joining(world, own, eq)
 	local book = own.notebook
 	add(world, book, "Both", { paragraph("one two three"), paragraph("last") })
 	local page = page_of(world, book, "Both")
-	local function edit(own_page, find, new) return world.value(function(told) return own_page.document.create_changed_document({ { discriminator = "replace text", block = text_block(own_page, find), start_byte = 0, end_byte = #find, replacement_text = new } }, told) end).value end
-	local mine = edit(page, "one", "1")
+	local mine = replace_text_in_notebook_page(world, page, "one", "1")
 	local other = own.again()
 	local theirs = page_of(world, other, "Both")
-	change(world, other, { { discriminator = "new content", page = theirs, document = edit(theirs, "last", "the end") } })
+	change(world, other, { { discriminator = "new content", page = theirs, document = replace_text_in_notebook_page(world, theirs, "last", "the end") } })
 	eq(world.ask(function(told) return book.change({ { discriminator = "new content", page = page, document = mine } }, told) end).discriminator, "failed", "not unless it's asked for")
 	local changed = change(world, book, { { discriminator = "new content", page = page, document = mine, should_merge = true } })
 	eq((only(read(world, changed.notes[1])):gsub("\n+", "/")), "1 two three/the end", "both")
 	-- The same place.
 	page, theirs = page_of(world, book, "Both"), page_of(world, other, "Both")
-	mine = edit(page, "1 two", "one or two")
-	change(world, other, { { discriminator = "new content", page = theirs, document = edit(theirs, "1 two", "nothing") } })
+	mine = replace_text_in_notebook_page(world, page, "1 two", "one or two")
+	change(world, other, { { discriminator = "new content", page = theirs, document = replace_text_in_notebook_page(world, theirs, "1 two", "nothing") } })
 	local before = own.raw()
 	local result = world.ask(function(told) return book.change({ { discriminator = "new content", page = page, document = mine, should_merge = true } }, told) end)
 	eq(result.discriminator, "failed", "both changed that")
@@ -637,6 +631,10 @@ end
 IMPLS_OF.canvases = IMPLS.obsidian
 
 local ID = "63f1c2f0-1111-4111-8111-1111111111"
+local function describe_task_title_labels_priority_and_due(task)
+	return task.title .. "|" .. table.concat(task.labels, "|") .. "|" .. task.priority .. "|" .. task.due.unix_seconds
+end
+
 function CHECKS_OF.logseq(world, own, eq)
 	own.put("pages/Fruit.md", "alias:: Obst, All fruit\ntags:: food, [[of trees, too]]\nrating:: 3\n\n- They grow.\n")
 	own.put("pages/a___b%3F.md", "- one\n  id:: " .. ID .. "01\n  color:: [[Fruit]]\n\t- LATER [#B] pick **pears** #Fruit #[[of trees, too]]\n\t  DEADLINE: <2026-12-26 Sat 10:30 .+1w>\n\t  :LOGBOOK:\n\t  CLOCK: [2026-12-26 Sat 12:00:00]\n\t  :END:\n\t\t- below\n- DONE it\n")
@@ -649,7 +647,7 @@ function CHECKS_OF.logseq(world, own, eq)
 	eq(plain(ab):gsub("%s+$", ""), "one\npick pears #Fruit #[[of trees, too]]\nbelow\nit", "what is hidden is hidden")
 	eq(ab.sayings[1].properties[1].name .. " " .. values(ab.sayings[1], "color"), "id [[Fruit]]", "sayings")
 	local task = ab.tasks[1].task
-	eq(task.title .. "|" .. table.concat(task.labels, "|") .. "|" .. task.priority .. "|" .. task.due.unix_seconds, "pick pears|Fruit|of trees, too|normal|" .. (days.clock_from_date_and_time({ year = 2026, month = 12, day = 26 }, 10, 30, 0) - 3600), "a task")
+	eq(describe_task_title_labels_priority_and_due(task), "pick pears|Fruit|of trees, too|normal|" .. (days.clock_from_date_and_time({ year = 2026, month = 12, day = 26 }, 10, 30, 0) - 3600), "a task")
 	assert(task.is_recurring and not task.finish and ab.tasks[2].task.is_done, "it comes back, and nobody here can say when")
 	local page = page_of(world, book, "Dec 24th, 2026")
 	local goals = {}
@@ -689,7 +687,7 @@ function CHECKS_OF.org(world, own, eq)
 	local fruit = page_of(world, book, "Fruit")
 	eq(values(fruit.note, "tag") .. " " .. values(fruit.note, "alias") .. " " .. values(fruit.note, "rating") .. " " .. values(fruit.note, "author"), "food,garden,work All fruit,Obst 3 Ann Example", "properties")
 	local task = fruit.tasks[1].task
-	eq(task.title .. "|" .. table.concat(task.labels, "|") .. "|" .. task.priority .. "|" .. task.due.unix_seconds, "Pick pears [1/2]|work|high|" .. (days.clock_from_date_and_time({ year = 2026, month = 12, day = 26 }, 10, 30, 0) - 3600), "a task")
+	eq(describe_task_title_labels_priority_and_due(task), "Pick pears [1/2]|work|high|" .. (days.clock_from_date_and_time({ year = 2026, month = 12, day = 26 }, 10, 30, 0) - 3600), "a task")
 	assert(task.is_recurring and not task.finish and fruit.tasks[2].task.is_done, "it comes back")
 	eq(fruit.tasks[2].task.done_at_unix_seconds, days.clock_from_date_and_time({ year = 2026, month = 12, day = 25 }, 9, 0, 0) - 3600, "when it was done")
 	eq(values(fruit.sayings[1], "tag") .. " " .. values(fruit.sayings[1], "effort"), "work 0:30", "what is said about a heading")
@@ -772,8 +770,7 @@ function CHECKS_OF.notion(world, own, eq)
 	eq(page.links[2].to.address, "https://example.org", "an address")
 	eq(values(page.note, "When") .. values(page.note, "Count") .. values(page.note, "Done"), "2026-12-263true", "what it says")
 	eq(values(called(world, book, "Spans"), "When"), "", "a span is no day")
-	local function edit(own_page, find, new) return world.value(function(told) return own_page.document.create_changed_document({ { discriminator = "replace text", block = text_block(own_page, find), start_byte = 0, end_byte = #find, replacement_text = new } }, told) end).value end
-	change(world, book, { { discriminator = "new content", page = page, document = edit(page, "Last", "The *end*, <b>") } })
+	change(world, book, { { discriminator = "new content", page = page, document = replace_text_in_notebook_page(world, page, "Last", "The *end*, <b>") } })
 	eq(there.pages["00000002-1111-4111-8111-000000000002"].text, (text:gsub("Last%.$", "The \\*end\\*, \\<b>.")), "only this was changed")
 	eq(plain(page_of(world, book, "Main")):match("The .*$"):gsub("%s+$", ""), "The *end*, <b>.", "and it's read so")
 	-- What a column takes.
@@ -799,8 +796,8 @@ function CHECKS_OF.notion(world, own, eq)
 	-- Somebody writes between looking and writing: in the middle nothing is changed, and behind it stays.
 	for _, theirs in ipairs({ "Mind <that>", "added" }) do
 		page = page_of(world, book, "Main")
-		local mine, first = edit(page, "The *end*", "My *end*"), own.connection.call
-		if theirs == "added" then mine = edit(page, "The *end*", "Our *end*") end
+		local mine, first = replace_text_in_notebook_page(world, page, "The *end*", "My *end*"), own.connection.call
+		if theirs == "added" then mine = replace_text_in_notebook_page(world, page, "The *end*", "Our *end*") end
 		own.connection.call = function(name, arguments, hearing)
 			if name == "change_markdown" then
 				own.connection.call = first

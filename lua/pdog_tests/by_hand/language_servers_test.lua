@@ -11,15 +11,6 @@ local words = require("commands.argument_list")
 local ROOT = assert(support.files.realpath(support.root))
 
 local tests = {}
-local function with_world(test)
-	return function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() test(world, support.eq) end, function(e) return type(e) == "table" and e or support.traceback(e) end)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
-
 -- The app around a text, as far as this needs it. programs: the paths of what is installed, by name
 local function app(world, programs)
 	local own = { said = {}, opened = {}, settings = { enabled = true, clangd = true, typescript = true, nixd = true, pdog_lua = true, max_server_memory_mebibytes = 4096 } }
@@ -75,7 +66,7 @@ local function count_running(world, folder)
 	return count
 end
 
-tests.the_type_checker_of_this_repository = with_world(function(world, eq)
+tests.the_type_checker_of_this_repository = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local own = app(world, { bwrap = world.need("bwrap", "BWRAP") })
 	-- Others of this checkout can run, too, such as in the person's editor.
 	local before = count_running(world, ROOT)
@@ -110,7 +101,7 @@ end)
 local LUAJIT = support.architecture == "aarch64" and { "/bin/ld-musl-aarch64.so.1", "/bin/luajit-aarch64-bin" } or { "/bin/ld-musl-x86_64.so.1", "/bin/luajit-bin" }
 local BAD = { ends = "Bad ended unexpectedly", ["ends later"] = "Bad ended", silent = "Bad doesn't respond", mute = "Bad doesn't respond", deaf = "Bad doesn't respond", garbage = "Bad sent something invalid", invalid = "Bad", endless = "Bad", refuses = "Bad reported error -32603", odd = "" }
 for how, said in pairs(BAD) do
-	tests["one_that_misbehaves_disturbs_nothing: " .. how] = with_world(function(world, eq)
+	tests["one_that_misbehaves_disturbs_nothing: " .. how] = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 		local own, commands = world.directory(), world.shut_in_commands()
 		own.write("a.txt", "one two\n")
 		local program = assert(commands.open(ROOT .. LUAJIT[1]))
@@ -156,7 +147,7 @@ local OTHERS = {
 	NIXD = { program = "nixd", open = "a.nix", files = { ["flake.nix"] = "{ outputs = _: { }; }\n", ["a.nix"] = "let\n  twice = n: n * 2;\n  unused = 3;\nin { x = twice 2; y = missing; z = twice 3; }\n" }, before = "x = ", word = "twice", definition = "a.nix", uses = 2, problem = "missing" },
 }
 for variable, case in pairs(OTHERS) do
-	tests["one_of_others: " .. case.program] = with_world(function(world, eq)
+	tests["one_of_others: " .. case.program] = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 		local is_there, path = pcall(support.program, variable)
 		if not is_there then return end
 		local own, folder = app(world, { bwrap = world.need("bwrap", "BWRAP"), [case.program] = path }), world.directory()
@@ -205,7 +196,7 @@ for variable, case in pairs(OTHERS) do
 	end)
 end
 
-tests.why_there_is_no_help = with_world(function(world, eq)
+tests.why_there_is_no_help = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local folder = world.directory()
 	folder.write("a.c", "int a;\n")
 	local function said(programs)

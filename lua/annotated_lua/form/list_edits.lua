@@ -17,6 +17,8 @@ local function line_start(source, at)
 	return at
 end
 M.line_start = line_start
+-- The last byte of the line that has this byte, with its line end
+function M.line_end(source, at) return source:find("\n", at, true) or #source end
 local function width_of(text) return #text:gsub("\t", "    ") end
 
 -- The bytes that go with items first to last, so that the separators still fit

@@ -4,6 +4,7 @@
 -- private use code points. Script_Extensions isn't used: as in ICU and Pango, a Common or Inherited character takes the script of its
 -- neighbors, whatever its extensions are.
 local data = require("unicode.script_data")
+local code_point_properties = require("unicode.code_point_properties")
 local bidi_brackets = require("unicode.bidi_brackets_data")
 local utf8 = require("unicode.utf8")
 
@@ -13,40 +14,14 @@ local M = {}
 --: ScriptRun = { first_code_point_index = Number, last_code_point_index = Number, script_tag = Optional(String) }
 --: extends(ScriptRun, utf8.CodePointRange)
 
-local floor = math.floor
 local starts, values, tags = data.starts, data.values, data.tags
-local range_count = #starts
 
 local tag_indices = {} --: is(tag_indices, Map(String, Number))
 for index, tag in ipairs(tags) do tag_indices[tag] = index end
 local COMMON, INHERITED, UNKNOWN = assert(tag_indices.Zyyy), assert(tag_indices.Zinh), assert(tag_indices.Zzzz)
 
 -- These functions represent a script by its index in `tags`.
-local function find_script(code_point)
-	--: is(code_point, Number)
-	--: returns(Number)
-	local low, high = 1, range_count
-	while low < high do
-		local middle = floor((low + high + 1) / 2)
-		local start = starts[middle]
-		if start and start <= code_point then low = middle else high = middle - 1 end
-	end
-	return values[low] or UNKNOWN
-end
-
-local script_cache = {} --: is(script_cache, Map(Number, Number))
-for code_point = 0, 255 do script_cache[code_point] = find_script(code_point) end
-
-local function get_script(code_point)
-	--: is(code_point, Number)
-	--: returns(Number)
-	local script = script_cache[code_point]
-	if not script then
-		script = find_script(code_point)
-		script_cache[code_point] = script
-	end
-	return script
-end
+local get_script = code_point_properties.create_code_point_property_value_lookup(starts, values, UNKNOWN)
 
 function M.get_script_tag(code_point)
 	--: is(code_point, Number)

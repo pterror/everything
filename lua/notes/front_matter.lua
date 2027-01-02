@@ -134,13 +134,7 @@ function M.links(content)
 	return all
 end
 
-local function same(a, b)
-	--: is(a, property.Property); is(b, property.Property)
-	--: returns(Boolean)
-	if a.discriminator == "text" and b.discriminator == "text" then return a.text == b.text elseif a.discriminator == "number" and b.discriminator == "number" then return a.number == b.number
-	elseif a.discriminator == "time" and b.discriminator == "time" then return a.unix_seconds == b.unix_seconds elseif a.discriminator == "yes or no" and b.discriminator == "yes or no" then return a.is_true == b.is_true else return false end
-end
-M.same = same
+M.same = property.have_same_property_value
 
 -- As short as it can be and still be read as the same.
 local function scalar(one, is_in_brackets)
@@ -178,7 +172,7 @@ function M.change(content, taken, put, rules)
 	for _, one in ipairs(taken) do
 		local all, found = now(one.name), nil
 		--: is(found, Optional(Number))
-		for i, own in ipairs(all) do if not found and same(own, one) then found = i end end
+		for i, own in ipairs(all) do if not found and property.have_same_property_value(own, one) then found = i end end
 		if not found then return nil, "it has no such " .. one.name end
 		table.remove(all, found)
 	end

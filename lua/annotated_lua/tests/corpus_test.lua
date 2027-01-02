@@ -2,6 +2,7 @@
 -- and on them with annotations put in. Prints the sources where they differ.
 local outside = ...
 local syntax = require("annotated_lua.syntax")
+local visit_child_syntax_nodes = require("annotated_lua.visit_child_syntax_nodes")
 local tree = require("annotated_lua.tests.tree")
 local compare = require("annotated_lua.tests.compare")(outside)
 local kind_names = syntax.kind_names
@@ -127,12 +128,7 @@ for index = 1, mutants / 10 do
 		if node.orelse then
 			visit_block(node.orelse, vararg)
 		end
-		for _, field in ipairs(syntax.children[node.type]) do
-			local value = node[field]
-			for _, child in ipairs(value and (value.type and { value } or value) or {}) do
-				visit(child, vararg)
-			end
-		end
+		visit_child_syntax_nodes(node, function(child) visit(child, vararg) end)
 	end
 	visit(chunk, true)
 	local starts = {}

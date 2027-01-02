@@ -24,16 +24,7 @@ local function setting_of(w)
 	return { viewport_width = w, viewport_height = 600, screen_width = 1920, screen_height = 1080, device_pixel_ratio = 1, prefers_dark = false, default_font_size = 16, get_zero_width_ratio = function(families) return families[1] == "monospace" and 0.602 or 0.5 end }
 end
 
-local function random_from(seed)
-	--: is(seed, Number)
-	--: returns(Function({ Number }, { Number }))
-	local state = seed % 2147483646 + 1
-	return function(most)
-		--: is(most, Number)
-		state = state * 48271 % 2147483647
-		return state % most + 1
-	end
-end
+local random_from = require("pdog_tests.seeded_random_integers")
 
 local function words_of(text)
 	--: is(text, String)

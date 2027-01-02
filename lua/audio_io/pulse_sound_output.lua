@@ -338,7 +338,7 @@ local function open_connection(output)
 		end,
 		on_disconnected = function(reason) on_connection_lost(output, reason) end,
 	})
-	if not new_connection.end_reason then output.connection = new_connection end
+	if not new_connection.server_socket.is_sound_server_connection_ended() then output.connection = new_connection end
 end
 
 -- Does what depends on time and not on the server's messages.

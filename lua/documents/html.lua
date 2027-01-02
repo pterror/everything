@@ -27,14 +27,7 @@ local STYLE_BY_ELEMENT_NAME = { em = "emphasized", i = "emphasized", strong = "s
 --: is(STYLE_BY_ELEMENT_NAME, Map(String, documents.InlineStyle))
 local ELEMENT_NAME_BY_STYLE = { emphasized = "em", strong = "strong", struck = "s", underlined = "u", raised = "sup", lowered = "sub", highlighted = "mark" }
 --: is(ELEMENT_NAME_BY_STYLE, Map(String, String))
-local function set_from_words(words)
-	--: is(words, String)
-	--: returns(Set(String))
-	local word_set = {}
-	--: is(word_set, Set(String))
-	for word in words:gmatch("%S+") do word_set[word] = true end
-	return word_set
-end
+local set_from_words = source_mapped_xml.create_word_set_from_space_separated_text
 local CODE_ELEMENTS = set_from_words("code kbd samp tt")
 local HIDDEN_ELEMENTS = set_from_words("script style template head title noscript")
 local TRANSPARENT_ELEMENTS = set_from_words("html body div section article main center form fieldset hgroup search address")
@@ -701,9 +694,7 @@ function M.create_html_document_syntax(html_serializer)
 	local function serialize_without_losses(blocks, first_footnote_number)
 		--: is(blocks, List(Block)); is(first_footnote_number, Number)
 		--: returns(Optional(String), Optional(String))
-		local data_loss_message = nil
-		--: is(data_loss_message, Optional(String))
-		local text = html_serializer.serialize_document_blocks_as_html(blocks, function(lost_item, reason) data_loss_message = data_loss_message or lost_item .. ": " .. reason end, first_footnote_number)
+		local text, data_loss_message = nested_markup.serialize_and_return_first_data_loss(function(report_data_loss) return html_serializer.serialize_document_blocks_as_html(blocks, report_data_loss, first_footnote_number) end)
 		if data_loss_message then return nil, data_loss_message end
 		return text, nil
 	end
@@ -778,7 +769,7 @@ function M.create_writer(html_serializer, event_loop)
 		--: is(callback, results.ResultCallback(results.WithDataLosses(String)))
 		local data_losses = {}
 		--: is(data_losses, List(results.DataLoss))
-		local text = html_serializer.serialize_document_blocks_as_html(new_document.blocks, function(lost_item, reason, content) data_losses[#data_losses + 1] = { lost_item_description = lost_item, identifying_content = content, reason = reason } end, 1)
+		local text = html_serializer.serialize_document_blocks_as_html(new_document.blocks, nested_markup.create_data_loss_collecting_callback(data_losses), 1)
 		return results.deliver_later(event_loop, callback, results.success_with_data_losses("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>" .. source_mapped_xml.escape_text(new_document.title or "") .. "</title>\n</head>\n<body>\n" .. text .. "</body>\n</html>\n", data_losses))
 	end }
 end

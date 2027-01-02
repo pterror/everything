@@ -7,6 +7,7 @@ local problems = require("dbus.call_errors")
 local socket_event_loops = require("linux.socket_event_loop")
 local values = require("dbus.variant_values")
 local wire = require("dbus.marshaling")
+local percent_encoding = require("web.percent_encoding")
 
 local BUS, BUS_PATH = "org.freedesktop.DBus", "/org/freedesktop/DBus"
 local CALL, RETURN, ERROR, SIGNAL = 1, 2, 3, 4
@@ -579,7 +580,7 @@ function M.create_unix_socket_dbus_connection(dependencies)
 			local keys = {}
 			--: is(keys, Map(String, String))
 			for key, value in (rest or ""):gmatch("([^,=]+)=([^,]*)") do
-				keys[key] = value:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16) or 0) end)
+				keys[key] = percent_encoding.decode(value)
 			end
 			local place = keys.path or keys.abstract
 			local why

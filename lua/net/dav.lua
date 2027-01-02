@@ -7,7 +7,6 @@
 -- The argument "href" is a path as the server writes it, with escapes; http.percent_encode(path, "/") creates one. Properties are
 -- identified by their name if the RFCs define them, otherwise by "{namespace}name".
 local dtd = require("net.dtd")
-local http = require("net.http")
 local json = require("web.json")
 local routes = require("net.routes")
 local schema = require("net.json_schema")
@@ -16,6 +15,7 @@ local streams = require("net.streams")
 local types = require("net.service_types")
 local xml = require("net.xml")
 local xml_values = require("net.xml_values")
+local percent_encoding = require("web.percent_encoding")
 
 local M = {}
 
@@ -218,7 +218,7 @@ function M.connect(dependencies, connector, dav_service, options)
 		local decoded_arguments, href = {}, arguments.href
 		--: is(decoded_arguments, services.Arguments)
 		for key, argument in pairs(arguments) do decoded_arguments[key] = argument end
-		if type(href) == "string" then decoded_arguments.href = http.percent_decode(href:gsub("^%a+://[^/]*", "")) end
+		if type(href) == "string" then decoded_arguments.href = percent_encoding.decode(href:gsub("^%a+://[^/]*", "")) end
 		return connection.call(name, decoded_arguments, handlers)
 	end }
 end

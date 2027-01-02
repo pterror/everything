@@ -108,6 +108,16 @@ return function(random)
 		end
 		return shown.k
 	end
+	-- A name and an annotation for each parameter type, and the parameters in the scope of the function's body.
+	local function declare_generated_function_parameters(params, body_scope)
+		local names, notes = {}, {}
+		for index, param in ipairs(params) do
+			names[index] = fresh("p")
+			notes[index] = "is(" .. names[index] .. ", " .. text(param) .. ")"
+			record(body_scope, { name = names[index], type = param, let = true })
+		end
+		return names, notes
+	end
 
 	-- The declared types that this file can name.
 	local function named_types()
@@ -939,12 +949,7 @@ return function(random)
 		end
 		local name = fresh("f")
 		local inner = { scope = { unpack(ctx.scope) }, loops = 0, depth = ctx.depth + 1, results = results }
-		local names, notes = {}, {}
-		for index, param in ipairs(params) do
-			names[index] = fresh("p")
-			notes[index] = "is(" .. names[index] .. ", " .. text(param) .. ")"
-			record(inner.scope, { name = names[index], type = param, let = true })
-		end
+		local names, notes = declare_generated_function_parameters(params, inner.scope)
 		use("local function")
 		local written = #results > 0 and chance(0.7)
 		inner.hinted = written
@@ -1381,12 +1386,7 @@ return function(random)
 		for _, var in ipairs(first or {}) do
 			record(inner.scope, var)
 		end
-		local names, notes = {}, {}
-		for index, param in ipairs(params) do
-			names[index] = fresh("p")
-			notes[index] = "is(" .. names[index] .. ", " .. text(param) .. ")"
-			record(inner.scope, { name = names[index], type = param, let = true })
-		end
+		local names, notes = declare_generated_function_parameters(params, inner.scope)
 		local is_stated = chance(0.5)
 		if is_stated then
 			use("returns")

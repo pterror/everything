@@ -6,6 +6,7 @@ local embedded_parts = require("files.embedded_parts")
 local property = require("search.property")
 local results = require("results")
 local utf8 = require("unicode.utf8")
+local embedded_part_list = require("files.embedded_part_list")
 
 -- "Resource Types" of learn.microsoft.com
 local RESOURCE_TYPE_NAMES = { [1] = "cursor", [2] = "bitmap", [3] = "icon", [4] = "menu", [5] = "dialog", [6] = "strings", [7] = "font directory", [8] = "font", [9] = "accelerators", [10] = "data", [11] = "messages", [12] = "cursor group",
@@ -125,14 +126,7 @@ return function(event_loop)
 			if part_result.discriminator ~= "done" then return fail(part_result) end
 			local header = get_pe_header(part_result.value)
 			if header == "" then return fail(results.failed("it isn't a Windows program")) end
-			local listing = { parts = {}, problems = {}, data_losses_on_part_change = {} } --: is(listing, embedded_parts.EmbeddedPartList)
-			local function add_part(from_byte, byte_count, properties)
-				--: is(from_byte, Number); is(byte_count, Number)
-				--: is(properties, List(property.Property))
-				--: returns()
-				if from_byte + byte_count <= size then listing.parts[#listing.parts + 1] = { from_byte = from_byte, byte_count = byte_count, properties = properties }
-				else listing.problems[#listing.problems + 1] = "it's truncated" end
-			end
+			local listing = { parts = {}, problems = {}, data_losses_on_part_change = {} } --: is(listing, embedded_part_list.EmbeddedPartList)
 			-- The COFF header has 20 bytes after the signature, which has four. 0x20b: 64-bit, where the optional header is longer.
 			local section_count, optional_header_byte_count = read_number(header, 6, 2), read_number(header, 20, 2)
 			local data_directories_offset = 24 + (read_number(header, 24, 2) == 0x20b and 112 or 96)
@@ -144,24 +138,24 @@ return function(event_loop)
 				local virtual_address, byte_count, from_byte = read_number(header, position + 12, 4), read_number(header, position + 16, 4), read_number(header, position + 20, 4)
 				if byte_count > 0 and from_byte > 0 then
 					sections[#sections + 1] = { virtual_address = virtual_address, from_byte = from_byte, section_byte_count = byte_count }
-					add_part(from_byte, byte_count, { create_text_property("kind", "section"), create_text_property("name", header:sub(position + 1, position + 8):match("^[^%z]*") or "") })
+					embedded_part_list.add_embedded_part_unless_truncated(listing, size, from_byte, byte_count, { create_text_property("kind", "section"), create_text_property("name", header:sub(position + 1, position + 8):match("^[^%z]*") or "") })
 					end_offset = math.max(end_offset, from_byte + byte_count)
 				end
 			end
 			-- Only the signatures have a file offset instead of a virtual address.
 			local signature_offset, signature_byte_count = data_directory_count > 4 and read_number(header, data_directories_offset + 32, 4) or 0, data_directory_count > 4 and read_number(header, data_directories_offset + 36, 4) or 0
 			if signature_offset > 0 and signature_byte_count > 0 then
-				add_part(signature_offset, signature_byte_count, { create_text_property("kind", "signature") })
+				embedded_part_list.add_embedded_part_unless_truncated(listing, size, signature_offset, signature_byte_count, { create_text_property("kind", "signature") })
 				listing.data_losses_on_part_change[1] = { lost_item_description = "its signature", reason = "it only applies to the current content" }
 			end
 			local appended_end_offset = signature_byte_count > 0 and signature_offset >= end_offset and signature_offset or size
-			if appended_end_offset > end_offset then add_part(end_offset, appended_end_offset - end_offset, { create_text_property("kind", "appended") }) end
-			if signature_byte_count > 0 and signature_offset + signature_byte_count < size and signature_offset >= end_offset then add_part(signature_offset + signature_byte_count, size - signature_offset - signature_byte_count, { create_text_property("kind", "appended") }) end
+			if appended_end_offset > end_offset then embedded_part_list.add_embedded_part_unless_truncated(listing, size, end_offset, appended_end_offset - end_offset, { create_text_property("kind", "appended") }) end
+			if signature_byte_count > 0 and signature_offset + signature_byte_count < size and signature_offset >= end_offset then embedded_part_list.add_embedded_part_unless_truncated(listing, size, signature_offset + signature_byte_count, size - signature_offset - signature_byte_count, { create_text_property("kind", "appended") }) end
 			local resources_address, resources_byte_count = data_directory_count > 2 and read_number(header, data_directories_offset + 16, 4) or 0, data_directory_count > 2 and read_number(header, data_directories_offset + 20, 4) or 0
 			for _, section in ipairs(sections) do
 				if resources_byte_count > 0 and resources_address >= section.virtual_address and resources_address < section.virtual_address + section.section_byte_count then
 					local offset_in_section = resources_address - section.virtual_address
-					return find_resources(operation_sequence, file, section.from_byte + offset_in_section, math.min(section.section_byte_count - offset_in_section, MAX_RESOURCE_TABLE_BYTES), sections, add_part, function(error_result, error_message)
+					return find_resources(operation_sequence, file, section.from_byte + offset_in_section, math.min(section.section_byte_count - offset_in_section, MAX_RESOURCE_TABLE_BYTES), sections, function(from_byte, byte_count, properties) embedded_part_list.add_embedded_part_unless_truncated(listing, size, from_byte, byte_count, properties) end, function(error_result, error_message)
 						if error_result then return fail(error_result) end
 						listing.problems[#listing.problems + 1] = error_message
 						continuation(listing)

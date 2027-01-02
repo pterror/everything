@@ -32,7 +32,7 @@ local talking = require("persistent_processes.message_client")
 --: From = { goes_on_with = Optional(kept.FromBefore), up_to = Optional(String), before_it = Optional(running.ListEntries), session_title = Optional(String) }
 -- turn: which one runs. entries: what was told of it, by the id of the item. deltas: numbers of the messages with pieces of an item, by its id
 --: Thread = { id = String, live = running.Live, turn = Optional(String), entries = Map(String, sessions.Entry), last = Optional(sessions.Entry), deltas = Map(String, List(Number)), turn_number = Optional(Number), usage_number = Optional(Number) }
---: Sent = { told = results.ResultCallback(sessions.Entry), is_over = Boolean }
+--: local Sent = running.UnansweredSentMessage
 --: Early = { name = String, given = Fields, early_message = kept_programs.KeptMessage }
 
 local fields_of, items_of, text_of, number_of = schema.fields_from_json, schema.items_from_json, schema.text_from_json, schema.number_from_json
@@ -508,14 +508,9 @@ return function(options)
 			how_it_is = ending and "ended" or "lost"
 			local reason = kept.why_ended(ending)
 			for _, one in pairs(threads) do one.live.end_it(reason) end
-			local all = sent
+			local sent_messages = sent
 			sent = {}
-			for _, one in pairs(all) do
-				if not one.is_over then
-					one.is_over = true
-					one.told({ discriminator = "unclear", error_message = "the program ended before it said whether it got that" })
-				end
-			end
+			running.report_sent_messages_as_unclear(sent_messages)
 			is_there = ending ~= nil
 			begin_if_it_can()
 			beginning.ends_early(ending)

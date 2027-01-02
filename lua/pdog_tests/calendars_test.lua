@@ -9,6 +9,7 @@ local results = require("results")
 local rules = require("times.recurrence_rule_format")
 local zones = require("times.time_zones")
 local support = ...
+local check_that_search_reports_unreadable_entry = require("pdog_tests.unreadable_entry_search_check")(support)
 local eq = support.eq
 
 local format
@@ -235,12 +236,7 @@ function tests.what_cannot_be_read_is_told()
 	add(world, own, calendars.new("Whole", at(MONDAY)))
 	own.put("broken", "nonsense\r\n")
 	local findable = calendars.findable(own.calendar, MARCH, function(clock) return clock end)
-	for _, words in ipairs({ "whole", "nothing like it" }) do
-		local found = world.value(function(told) return findable.find_items(property.conditions_from_search_text(words), told) end)
-		eq(#found.items, words == "whole" and 1 or 0)
-		eq(#found.data_losses, 1)
-		assert(found.data_losses[1].lost_item_description:find("broken", 1, true), found.data_losses[1].lost_item_description)
-	end
+	check_that_search_reports_unreadable_entry(world, findable, "broken")
 	-- In one file it can't be known what is missing, and to write it anew would take that away for good.
 	own = IMPLS.in_a_file(world)
 	add(world, own, calendars.new("Whole", at(MONDAY)))

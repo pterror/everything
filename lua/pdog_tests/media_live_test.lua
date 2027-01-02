@@ -6,9 +6,7 @@ local painting = require("media.rendering")
 local support = ...
 local memory, eq = support.memory, support.eq
 
-local function painter(world) return require("media.lua_renderer")(world.tools, memory, nil) end
-local function mixer(world) return require("media.lua_mixer")(world.tools, memory) end
-local function near(got, wanted, most, what) assert(got and math.abs(got - wanted) <= most, ("%s: %s and not %s"):format(what or "it is", tostring(got), wanted)) end
+local painter, mixer, near = require("pdog_tests.media_test_helpers")(support)
 local WIDTH, HEIGHT = 40, 20
 
 -- A picture that's red at the top left and green elsewhere; a tone of 500 Hz and half of 1. For so many seconds.

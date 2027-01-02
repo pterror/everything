@@ -35,15 +35,6 @@ end
 
 local tests = {}
 
-local function with_world(test)
-	return function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() test(world, support.eq) end, function(e) return type(e) == "table" and e or support.traceback(e) end)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
-
 -- A made-up server that says everything as late as it may (lua/pdog_tests/late_language_server.lua).
 local function late_server(world, how, probe)
 	return language_server(world, LUAJIT[1], function() return { LUAJIT[2], ROOT .. "/lua/pdog_tests/late_language_server.lua", how, probe } end, { txt = "plaintext" }, 10000, ROOT)
@@ -54,7 +45,7 @@ local function spots(problems)
 	return table.concat(all, " ")
 end
 for name, how in pairs({ that_tells = "tells", that_tells_versions = "tells versions", that_is_asked = "is asked" }) do
-	tests["problems_are_never_those_of_another_version_from_a_server_" .. name] = with_world(function(world, eq)
+	tests["problems_are_never_those_of_another_version_from_a_server_" .. name] = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 		local own = late_server(world, how)
 		local text = open(world, own, "a.txt", "wrong and wrong")
 		eq(spots(problems_of(world, text)), "0 10", "the first version")
@@ -79,7 +70,7 @@ for name, how in pairs({ that_tells = "tells", that_tells_versions = "tells vers
 	end)
 end
 
-tests.answers_about_another_version_are_not_told = with_world(function(world, eq)
+tests.answers_about_another_version_are_not_told = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local own = late_server(world, "tells versions")
 	local content = "slow and wrong"
 	local other = open(world, own, "other.txt", "it is wrong")
@@ -111,7 +102,7 @@ tests.answers_about_another_version_are_not_told = with_world(function(world, eq
 	eq(#world.value(function(told) return text.rename({ byte_offset = 3, new_name = "right" }, told) end), 2, "renaming")
 end)
 
-tests.a_language_server_gets_only_what_it_is_given = with_world(function(world, eq)
+tests.a_language_server_gets_only_what_it_is_given = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local other = world.directory()
 	other.write("secret.txt", "not yours")
 	local own = late_server(world, "tells", other.path .. "/secret.txt")

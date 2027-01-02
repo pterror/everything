@@ -23,8 +23,8 @@ local function day_of(text)
 	--: is(text, String)
 	--: returns(days.Day)
 	local year, month, day = text:match("^(%d%d%d%d)%-?(%d%d)%-?(%d%d)")
-	local own = { year = tonumber(year) or 0, month = tonumber(month) or 0, day = tonumber(day) or 0 } --: is(own, days.Day)
-	if not days.is_valid_day(own) then error(("%q isn't a day"):format(text), 0) end
+	local own = days.create_day_if_date_exists(year, month, day)
+	if not own then error(("%q isn't a day"):format(text), 0) end
 	return own
 end
 local function amount_of(currency, text, is_out)

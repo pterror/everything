@@ -40,6 +40,8 @@ local create_duplicated_code_finder = require("annotated_lua.duplicated_code_fin
 local list_files = require("annotated_lua.listed")
 local new_names = require("annotated_lua.names")
 local syntax = require("annotated_lua.syntax")
+local visit_child_syntax_nodes = require("annotated_lua.visit_child_syntax_nodes")
+local third_party_and_generated_files = require("annotated_lua.third_party_and_generated_files")
 local name_search_scoring = outside.library("code_lookup.name_search_scoring")
 local name_synonym_groups = outside.library("code_lookup.name_synonym_groups")
 -- The language assistant loads these, and after `cache` nothing more of the checker can be loaded.
@@ -97,18 +99,6 @@ local function resolve_lua_names(path, chunk)
 	load_name_checker()
 	return (check_lua_names(path, chunk))
 end
-local function is_generated_source(source)
-	for _, pattern in ipairs(repository.generated_file_patterns) do
-		if source:find(pattern) then return true end
-	end
-	return false
-end
-local function is_third_party_path(path)
-	for _, folder in ipairs(repository.foreign) do
-		if path:sub(1, #folder + 1) == folder .. "/" then return true end
-	end
-	return false
-end
 local commands = create_code_lookup_commands({
 	list_lua_file_paths = list_lua_file_paths,
 	read_repository_file = read_repository_file,
@@ -120,7 +110,7 @@ local commands = create_code_lookup_commands({
 		table.sort(folder_names)
 		return folder_names
 	end,
-	declaration_reader = create_source_declaration_reader({ parse_lua_source = syntax.parse, syntax_node_children = syntax.children }),
+	declaration_reader = create_source_declaration_reader({ parse_lua_source = syntax.parse, visit_child_syntax_nodes = visit_child_syntax_nodes }),
 	declaration_reader_version = outside.sha256(outside.read(outside.directory .. "source_declaration_reader.lua")),
 	function_type_matcher = create_function_type_matcher({ parse_lua_source = syntax.parse }),
 	score_name_match = name_search_scoring.create_name_match_scorer(name_synonym_groups),
@@ -130,7 +120,7 @@ local commands = create_code_lookup_commands({
 		return resolve_in_files(path, module_name)
 	end,
 	duplicated_code_finder = create_duplicated_code_finder({ parse_lua_source = syntax.parse, syntax_node_children = syntax.children, resolve_lua_names = resolve_lua_names }),
-	is_generated_source = is_generated_source, is_third_party_path = is_third_party_path,
+	is_generated_source = function(source) return third_party_and_generated_files.is_generated_source(repository, source) end, is_third_party_path = function(path) return third_party_and_generated_files.is_third_party_path(repository, path) end,
 	is_language_name = function(name)
 		return repository.annotation_names[name] ~= nil or outside.inside.globals[name] ~= nil
 	end,

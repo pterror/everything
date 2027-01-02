@@ -11,6 +11,8 @@
 -- A file from a stranger: at most MOST bytes are fetched for one file, in blocks of BLOCK, and one part has at most MOST_PART.
 local tensors = require("model_weights.tensor")
 
+local files = require("files.file")
+local results = require("results")
 local M = {}
 
 --: View = {
@@ -26,6 +28,20 @@ M.CUT = "the file is truncated"
 local LARGE = ("its headers are spread over more than %d MiB"):format(MOST / 2 ^ 20)
 
 local floor = math.floor
+
+-- Returns a function that reads a part of the file and calls give with its bytes, as one step of the operation sequence. Nothing is read
+-- once is_reading_over() is true. A read that doesn't succeed is passed to handle_read_failure.
+function M.create_file_part_request_function(file, operation_sequence, is_reading_over, handle_read_failure)
+	--: is(file, files.File); is(operation_sequence, results.OperationSequence); is(is_reading_over, Function({}, { Boolean })); is(handle_read_failure, Function({ results.ErrorResult }, {}))
+	--: returns(tensors.ByteRangeReader)
+	return function(at, count, give)
+		if is_reading_over() then return end
+		operation_sequence.set_current_operation(file.read_part({ from_byte = at, byte_count = count }, function(read_result)
+			if read_result.discriminator == "done" then return give(read_result.value) end
+			handle_read_failure(read_result)
+		end))
+	end
+end
 
 function M.run(size, need, body, fail)
 	--: is(size, Number); is(need, tensors.ByteRangeReader); is(body, Function({ View }, {})); is(fail, Function({ String }, {}))

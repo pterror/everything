@@ -41,11 +41,7 @@ local function in_memory(tools, from, rows, shape)
 		at[row.key] = i
 		for k, value in ipairs(row.values) do row.values[k] = short(value) end
 	end
-	local blocks = { size = math.max(1, #rows), guess = function() return #rows, true end, find_row_index = function(key) return at[key] end, count = function(told) return results.deliver_later(tools, told, results.success(#rows)) end, read = function(i, told)
-		--: is(i, Number); is(told, results.ResultCallback(Optional(List(tables.Row))))
-		if i > 1 then return results.deliver_later(tools, told, results.success(nil)) end
-		return results.deliver_later(tools, told, results.success(rows))
-	end } --: is(blocks, walked.Blocks)
+	local blocks = walked.create_blocks_of_rows_in_memory(tools, rows, at)
 	local own = walked.new({ event_loop = tools, columns = columns, blocks = blocks })
 	local known = shape
 	return { name = from.name, columns = columns, kinds = {}, removes = false, read_rows = own.read_rows, count_rows = own.count_rows, read_shape = known and function(told) return results.deliver_later(tools, told, results.success(known)) end or nil }

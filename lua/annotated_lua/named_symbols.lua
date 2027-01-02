@@ -20,29 +20,19 @@ local new_names = require("annotated_lua.names")
 local repository = require("pdog.conventions")
 local syntax = require("annotated_lua.syntax")
 local typed = require("annotated_lua.typed")
+local third_party_and_generated_files = require("annotated_lua.third_party_and_generated_files")
 
 -- The checker keeps the types of all files that it has read, so it's replaced after this many files to limit memory use.
 local FILES_PER_CHECKER = 40
 
 local function is_fixed(path, source)
-	for _, folder in ipairs(repository.foreign) do
-		if path:sub(1, #folder + 1) == folder .. "/" then return true end
-	end
-	for _, pattern in ipairs(repository.generated_file_patterns) do
-		if source:find(pattern) then return true end
-	end
-	return repository.named_by_others[path] ~= nil
+	return third_party_and_generated_files.is_third_party_path(repository, path) or third_party_and_generated_files.is_generated_source(repository, source)
+		or repository.named_by_others[path] ~= nil
 end
 
 local function is_derived(path, source)
-	if repository.named_by_others[path] then return false end
-	for _, folder in ipairs(repository.foreign) do
-		if path:sub(1, #folder + 1) == folder .. "/" then return false end
-	end
-	for _, pattern in ipairs(repository.generated_file_patterns) do
-		if source:find(pattern) then return true end
-	end
-	return false
+	return not repository.named_by_others[path] and not third_party_and_generated_files.is_third_party_path(repository, path)
+		and third_party_and_generated_files.is_generated_source(repository, source)
 end
 
 -- roles[Id]: what each declared local is.

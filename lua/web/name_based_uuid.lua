@@ -10,7 +10,7 @@ function M.create_name_based_uuid(namespace_uuid, name)
 	--: is(namespace_uuid, String); is(name, String)
 	--: returns(Optional(String))
 	if not namespace_uuid:find("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") then return nil end
-	local namespace_bytes = namespace_uuid:gsub("-", ""):gsub("%x%x", function(byte_digits) return string.char(tonumber(byte_digits, 16) or 0) end)
+	local namespace_bytes = hash.bytes_from_hex((namespace_uuid:gsub("-", "")))
 	local digits = hash.hex_from_bytes(hash.sha1(namespace_bytes .. name))
 	local variant_digit = ("%x"):format(8 + (tonumber(digits:sub(17, 17), 16) or 0) % 4)
 	return digits:sub(1, 8) .. "-" .. digits:sub(9, 12) .. "-5" .. digits:sub(14, 16) .. "-" .. variant_digit .. digits:sub(18, 20) .. "-" .. digits:sub(21, 32)

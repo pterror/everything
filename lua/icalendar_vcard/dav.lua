@@ -12,6 +12,7 @@ local days = require("times.days")
 local dav = require("services.dav")
 local http = require("net.http")
 local outcomes = require("services.results_from_responses")
+local percent_encoding = require("web.percent_encoding")
 local results = require("results")
 local services = require("net.service")
 
@@ -36,7 +37,7 @@ end
 local function path_of(own)
 	--: is(own, String)
 	--: returns(String)
-	return http.percent_decode((own:gsub("^%a[%w+.-]*://[^/]*", "")))
+	return percent_encoding.decode((own:gsub("^%a[%w+.-]*://[^/]*", "")))
 end
 
 local function utc(unix_seconds)

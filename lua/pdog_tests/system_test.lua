@@ -350,10 +350,7 @@ end
 -- As a program without a window has it: its clock, its random bytes, and a device that comes in while it waits.
 function T.things_are_handed_out_without_a_window()
 	local said = {}
-	local sys = require("linux.system").create_computer({ create_dbus_bus = require("pdog.startup.dbus").create_dbus_bus, create_polled_dbus_connector = require("pdog.startup.dbus").create_polled_dbus_connector,
-		create_shared_gpu_image_pool = require("linux.shared_gpu_image_pool").create_shared_gpu_image_pool,
-		create_socket_event_loop = require("pdog.startup.socket_event_loop_implementation").create_socket_event_loop, create_image_encoder = require("pdog.startup.image_encoders").create_image_encoder, c = support.libc, harfbuzz_library = support.harfbuzz, memory = support.memory, pixel_row_blender = support.pixel_row_blender, architecture = support.architecture, getenv = function() end,
-		root = support.root, app_id = "org.example.Test", log = function(message) said[#said + 1] = message end })
+	local sys = support.create_linux_computer_without_window(function(message) said[#said + 1] = message end)
 	local handing = assert(sys.web_server:host_site({ file_byte_range_codec = require("files.file_codec").Range(require("web.codec").DATA_ONLY_ENDPOINT), file_json_codec = require("files.file_codec").File(require("web.codec").DATA_ONLY_ENDPOINT), site_name = "test", port = 0, create_shared_objects = function() return {} end, page_build_id = "1",
 		get_base_urls = function(port) return { "http://localhost:" .. port } end,
 		get_content = function(path) return path == "/" and { media_type = "text/plain", body = "Come in" } or nil end }))

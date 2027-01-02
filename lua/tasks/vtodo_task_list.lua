@@ -11,7 +11,7 @@ local hash = require("web.hash")
 local repeats = require("times.recurrence")
 local results = require("results")
 local rules = require("times.recurrence_rule_format")
-local schema = require("net.json_schema")
+--: local schema = require("net.json_schema")
 local tasks = require("tasks.task")
 local zones = require("times.time_zones")
 
@@ -37,7 +37,7 @@ function M.task_list(options)
 	local function read(own)
 		--: is(own, card.Card)
 		--: returns(Optional(Read))
-		local whole = schema.fields_from_json(content_lines.parse_components(format, own.text)[1])
+		local whole = fields.parse_calendar_or_card_text(format, own.text)
 		local todo = whole and fields.list_components(whole, "VTODO")[1]
 		if not whole or not todo then return nil end
 		local part_of = ""
@@ -91,7 +91,7 @@ function M.task_list(options)
 		local title, notes, due, priority, labels = changes.title, changes.notes, changes.due, changes.priority, changes.labels
 		if title then fields.put_text(own, "SUMMARY", title) end
 		if notes then fields.put_text(own, "DESCRIPTION", notes) end
-		if labels then fields.set_property(own, "CATEGORIES", #labels > 0 and fields.property(fields.list(labels), nil) or nil) end
+		if labels then fields.set_or_remove_text_list_property(own, "CATEGORIES", labels) end
 		if changes.is_without_priority then fields.set_property(own, "PRIORITY", nil) end
 		-- RFC 5545, section 3.8.1.9: 1 to 4, 5, and 6 to 9.
 		if priority then fields.set_property(own, "PRIORITY", fields.property(priority == "high" and 1 or priority == "normal" and 5 or 9, nil)) end
@@ -143,15 +143,7 @@ function M.task_list(options)
 	local function text_of(whole)
 		--: is(whole, Component)
 		--: returns(String)
-		return content_lines.format_component(format, { discriminator = "object", fields = whole }, "VCALENDAR")
-	end
-	local function no(told, why)
-		--: is(told, Function({ results.ErrorResult }, {}))
-		--: is(why, String)
-		--: returns(Running)
-		local trouble = results.failed(why)
-		tools.schedule(function() told(trouble) end, tools.now_ms())
-		return { cancel = function() end }
+		return fields.serialize_calendar_or_card_component(format, whole, "VCALENDAR")
 	end
 
 	local make, add
@@ -171,11 +163,11 @@ function M.task_list(options)
 			--: is(edit, Function({ Component, Component }, { Optional(String) }))
 			--: is(told, results.ResultCallback(Task))
 			--: returns(Running)
-			if not replace then return no(told, "it's read-only") end
+			if not replace then return results.deliver_later(tools, told, results.failed("it's read-only")) end
 			local new_whole = fields.copy(whole)
 			local new = fields.list_components(new_whole, "VTODO")[1] or {}
 			local why = edit(new_whole, new)
-			if why then return no(told, why) end
+			if why then return results.deliver_later(tools, told, results.failed(why)) end
 			stamp(new)
 			return replace(text_of(new_whole), function(result)
 				if result.discriminator ~= "done" then return told(result) end
@@ -228,7 +220,7 @@ function M.task_list(options)
 		--: is(part_of, String)
 		--: is(told, results.ResultCallback(Task))
 		--: returns(Running)
-		if not cards_add then return no(told, "it's read-only") end
+		if not cards_add then return results.deliver_later(tools, told, results.failed("it's read-only")) end
 		local own, whole, uid, comes_back = {}, {}, hash.hex_from_bytes(tools.random_bytes(16)), task.comes_back_after
 		--: is(own, Component); is(whole, Component)
 		fields.set_property(whole, "VERSION", fields.property("2.0", nil))
@@ -238,11 +230,11 @@ function M.task_list(options)
 		fields.set_property(own, "CREATED", fields.find_property(own, "DTSTAMP"))
 		fields.set_property(own, "STATUS", fields.property("NEEDS-ACTION", nil))
 		local why = apply(whole, own, { title = task.title, notes = task.notes, due = task.due, priority = task.priority, labels = task.labels })
-		if why then return no(told, why) end
+		if why then return results.deliver_later(tools, told, results.failed(why)) end
 		if comes_back then
 			local due = fields.find_property(own, "DUE")
-			if not due then return no(told, "it repeats, so it needs a time") end
-			if comes_back.every < 1 or comes_back.every % 1 ~= 0 then return no(told, "it can't repeat after " .. comes_back.every) end
+			if not due then return results.deliver_later(tools, told, results.failed("it repeats, so it needs a time")) end
+			if comes_back.every < 1 or comes_back.every % 1 ~= 0 then return results.deliver_later(tools, told, results.failed("it can't repeat after " .. comes_back.every)) end
 			fields.set_property(own, "RRULE", fields.property_from_rule_parts(rules.parts_from_rule(repeats.create_rule(comes_back.unit, comes_back.every), function() return "" end)))
 			-- What repeats needs it (RFC 5545, section 3.8.2.4).
 			fields.set_property(own, "DTSTART", due)

@@ -6,6 +6,7 @@ local document_view = require("pages.document_view")
 local documents = require("documents.document")
 local fonts = require("pages.fonts")
 local html_serializer = require("pdog.startup.html_serializer")
+local describe_document_blocks = require("pdog_tests.document_block_descriptions")
 local neighbors = require("pdog_tests.neighbors")
 local sliced_computations = require("pdog.startup.sliced_computations")
 local support = ...
@@ -13,46 +14,16 @@ local samples = require("pdog_tests.document_samples")(support)
 local eq = support.eq
 
 local tests = {}
-local function test(name, run)
-	tests[name] = function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() run(world) end, function(e) return type(e) == "table" and e or support.traceback(e) end)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
+local function test(name, run) tests[name] = neighbors.create_test_in_new_neighbors_world(support, run) end
 
 local function read(world, format_id, content)
 	local entry = document_readers.create_document_readers(html_serializer.create_html_serializer(), world.tools)[format_id]
 	return world.ask(function(callback) return entry.reader_for_document_format.read_document({ content = content, format = entry.document_format }, callback) end)
 end
 
-local function describe_blocks(blocks, indentation)
-	local lines = {}
-	for _, block in ipairs(blocks) do
-		local text_block = documents.text_block_from_block(block)
-		local line = indentation .. block.discriminator .. (block.level or "") .. (block.language and " " .. block.language or "") .. (block.group_role and " " .. block.group_role or "") .. (block.is_ordered and " numbered" or "")
-		if text_block then
-			line = line .. " " .. ("%q"):format(text_block.text)
-			for _, mark in ipairs(text_block.marks) do line = line .. " " .. (mark.text_style or mark.discriminator) .. "(" .. text_block.text:sub(mark.start_byte + 1, mark.end_byte) .. (mark.destination and " " .. mark.destination or "") .. ")" end
-			lines[#lines + 1] = line
-		elseif block.discriminator == "list" then
-			lines[#lines + 1] = line
-			for _, item in ipairs(block.items) do lines[#lines + 1] = indentation .. " item" .. (item.is_checked ~= nil and " " .. tostring(item.is_checked) or "") .. "\n" .. describe_blocks(item.blocks, indentation .. "  ") end
-		elseif block.discriminator == "table" then
-			lines[#lines + 1] = line
-			for _, row in ipairs(block.rows) do for _, cell in ipairs(row) do lines[#lines + 1] = indentation .. (cell.is_header and " head" or " cell") .. (cell.column_span > 1 and " " .. cell.column_span .. " wide" or "") .. "\n" .. describe_blocks(cell.blocks, indentation .. "  ") end end
-		else
-			local child_blocks = documents.list_child_blocks(block)
-			lines[#lines + 1] = line .. (#child_blocks > 0 and "\n" .. describe_blocks(child_blocks, indentation .. "  ") or "")
-		end
-	end
-	return table.concat(lines, "\n")
-end
-
 local function describe_document(result)
 	if result.discriminator ~= "done" then return result.discriminator .. " " .. tostring(result.error_message) end
-	local lines = { "title " .. tostring(result.value.value.title), describe_blocks(result.value.value.blocks, "") }
+	local lines = { "title " .. tostring(result.value.value.title), describe_document_blocks(result.value.value.blocks, "") }
 	for _, loss in ipairs(result.value.data_losses) do lines[#lines + 1] = "loss " .. loss.lost_item_description .. ": " .. loss.reason end
 	return table.concat(lines, "\n")
 end

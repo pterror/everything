@@ -11,11 +11,13 @@
 -- What isn't known here, and stays: "attachment:", footnotes, clocks, columns, and the lines at "#+TODO:" that say which words make a task.
 local day_names = require("notes.day_names")
 local days = require("times.days")
+local checkbox_tasks = require("notes.checkbox_tasks")
 local documents = require("documents.document")
 local folders = require("folders.folder")
 local hash = require("web.hash")
 local in_folder = require("notes.note_folder")
 local keepings = require("notes.notebook_backend")
+local org_task_syntax = require("notes.org_task_syntax")
 local kept = require("notes.notebook_implementation")
 local notebooks = require("notes.notebook")
 local noted = require("notes.markdown")
@@ -48,16 +50,11 @@ M.HABITS = { daily_folder = "daily", daily_name = "YYYY-MM-DD", inbox = "inbox.o
 local folded = keepings.folded
 -- What Org says about a file in lines of their own; all else is in the drawer of the file.
 local KEYWORDS = { author = true, date = true, description = true, subtitle = true, language = true, email = true, category = true } --: is(KEYWORDS, Set(String))
-local PRIORITIES = { A = "high", B = "normal", C = "low" } --: is(PRIORITIES, Map(String, tasks.Priority))
-local LETTERS = { high = "A", normal = "B", low = "C" } --: is(LETTERS, Map(String, String))
-local WEEKDAYS = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }
+local PRIORITIES = org_task_syntax.TASK_PRIORITY_BY_ORG_LETTER
+local LETTERS = org_task_syntax.ORG_LETTER_BY_TASK_PRIORITY
 local ALIASES = "roam_aliases"
 
-local function break_of(content)
-	--: is(content, String)
-	--: returns(String)
-	return content:find("\r\n", 1, true) and "\r\n" or "\n"
-end
+local break_of = keepings.detect_line_break
 -- A name and a value of a line that begins there, whose name matches.
 local function drawer_at(content, at)
 	--: is(content, String); is(at, Number)
@@ -188,11 +185,6 @@ local function value_of(lines, name)
 	return nil
 end
 
-local function same(a, b)
-	--: is(a, property.Property); is(b, property.Property)
-	--: returns(Boolean)
-	if a.discriminator == "text" and b.discriminator == "text" then return a.text == b.text elseif a.discriminator == "number" and b.discriminator == "number" then return a.number == b.number else return false end
-end
 local function is_tag(text)
 	--: is(text, String)
 	--: returns(Boolean)
@@ -209,7 +201,7 @@ local function changed(name, before, taken, put)
 		if one.name ~= name then continue end
 		local found = nil
 		--: is(found, Optional(Number))
-		for i, own in ipairs(all) do if not found and same(own, one) then found = i end end
+		for i, own in ipairs(all) do if not found and property.have_same_property_value(own, one) then found = i end end
 		if not found then return nil, "it has no such " .. name end
 		table.remove(all, found)
 		place = place or found
@@ -312,11 +304,7 @@ local function stamp(word, line)
 	local hour, minute = rest:match("(%d%d?):(%d%d)")
 	return own, tonumber(hour or ""), tonumber(minute or ""), rest
 end
-local function stamped(day, hour, minute)
-	--: is(day, days.Day); is(hour, Optional(Number)); is(minute, Optional(Number))
-	--: returns(String)
-	return ("%04d-%02d-%02d %s%s"):format(day.year, day.month, day.day, WEEKDAYS[days.weekday_from_day_number(days.day_number_from_day(day))] or "", hour and minute and (" %02d:%02d"):format(hour, minute) or "")
-end
+local stamped = org_task_syntax.format_org_timestamp
 -- The line below a heading with one of these dates another; nil takes it away.
 local function planned(content, own, word, said)
 	--: is(content, String); is(own, Headed); is(word, String); is(said, Optional(String))
@@ -635,12 +623,7 @@ function M.notation(options)
 			if not names then return nil, no_days end
 			title, folder = names.write(day), habits.daily_folder
 		end
-		local number = 0
-		while not title do
-			local own = number == 0 and "Untitled" or "Untitled " .. number
-			if not is_taken(index, own, "") then title = own end
-			number = number + 1
-		end
+		title = title or keepings.find_unused_untitled_note_title(function(candidate) return is_taken(index, candidate, "") end)
 		local problem = problem_of_title(title)
 		if problem then return nil, problem end
 		if is_taken(index, title, "") then return nil, "there is already a note with this title" end
@@ -767,7 +750,8 @@ function M.notation(options)
 			local changes = doing.changes
 			local title, notes, due, labels, priority = changes.title, changes.notes, changes.due, changes.labels, changes.priority
 			if notes and notes ~= "" then return nil, "in Org, the text below a task serves as its notes" end
-			if title and (title:find("[\r\n]") or not title:find("%S")) then return nil, "a task has to be a single line of text" end
+			local title_problem = title and checkbox_tasks.find_task_title_problem(title)
+			if title_problem then return nil, title_problem end
 			for _, one in ipairs(labels or {}) do if not is_tag(one) then return nil, ("%q can't be a tag in Org"):format(one) end end
 			if due then
 				local day, hour, minute = nil, nil, nil

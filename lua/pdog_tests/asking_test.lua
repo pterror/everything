@@ -1,12 +1,11 @@
 -- Questions whose answers come at once, later or never (ui.item_queries), and that what waits for them keeps its order.
 local askings = require("ui.item_queries")
 local controls = require("ui.control")
+local handed = require("pdog_tests.handed")
+local support = ... or error("lua/pdog_tests/run.lua runs this", 0)
+--: is(support, handed.Support)
 
-local function eq(got, want, what)
-	--: is(what, Optional(String))
-	--: returns()
-	if got ~= want then error((what or "") .. ": expected " .. tostring(want) .. ", got " .. tostring(got), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 
 local T = {}
 
@@ -16,16 +15,7 @@ local KEYS = { "a", "b", "c", "d", "e" }
 --: Late = { asking = askings.ItemQueryQueue, asked = askings.ItemQueries, come = Function({}, { Boolean }) }
 local function late()
 	--: returns(Late)
-	local source = {
-		count_items = function() return #KEYS end, find_key_at = function(i) return KEYS[i] end,
-		find_index_of = function(key)
-			for i, one in ipairs(KEYS) do
-				if one == key then return i, true end
-			end
-			return 1, false
-		end,
-		get_name = function(key) return key end,
-	}
+	local source = support.create_text_list_item_source(KEYS)
 	--: is(source, controls.ItemSource)
 	local now, held, asking = askings.create_immediate_queries(source), {}, askings.new()
 	--: is(held, List(Function({}, {})))

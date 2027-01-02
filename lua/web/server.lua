@@ -506,6 +506,19 @@ local function path_without_prefix(self, request)
 	return path:sub(1, #path_prefix + 1) == path_prefix .. "/" and path:sub(#path_prefix + 1) or path
 end
 
+-- Returns the body compressed and adds the header that says so, if it is worth compressing and the request accepts it.
+local function gzip_json_response_body_if_request_accepts_it(self, request, response, headers, body)
+	--: is(self, HttpConnection)
+	--: is(request, http.HttpRequest)
+	--: is(response, resource_server.HttpResponse)
+	--: is(headers, List(HttpHeader))
+	--: is(body, String)
+	--: returns(String)
+	if #body < MIN_COMPRESSED_BYTES or response.response_content_type ~= "application/json" or not http.accepts_encoding(request, "gzip") then return body end
+	headers[#headers + 1] = { "Content-Encoding", "gzip" }
+	return self.hosted_site.gzip(body)
+end
+
 -- is_cacheable: Let the browser store the response, and answer with a 304 if it already has the current one.
 local function send_resource_response(self, request, response, is_cacheable)
 	--: is(self, HttpConnection)
@@ -517,10 +530,7 @@ local function send_resource_response(self, request, response, is_cacheable)
 	--: is(headers, List(HttpHeader))
 	if response.retry_after_seconds then headers[2] = { "Retry-After", ("%d"):format(response.retry_after_seconds) } end
 	if not is_cacheable then
-		if #body >= MIN_COMPRESSED_BYTES and response.response_content_type == "application/json" and http.accepts_encoding(request, "gzip") then
-			headers[#headers + 1] = { "Content-Encoding", "gzip" }
-			body = self.hosted_site.gzip(body)
-		end
+		body = gzip_json_response_body_if_request_accepts_it(self, request, response, headers, body)
 		return send_response(self, response.status, headers, body, nil, nil, nil, DATA_SECURITY_HEADERS)
 	end
 	local cache_policy = response.is_response_immutable or REVALIDATED_CACHE_CONTROL
@@ -530,10 +540,7 @@ local function send_resource_response(self, request, response, is_cacheable)
 	-- The browser keeps the stored values of headers that a 304 omits (RFC 9111, section 3.2).
 	if request.headers["if-none-match"] == entity_tag then return send_response(self, 304, headers, "", nil, cache_policy, nil, {}) end
 	headers[#headers + 1] = { "Vary", "Accept-Encoding" }
-	if #body >= MIN_COMPRESSED_BYTES and response.response_content_type == "application/json" and http.accepts_encoding(request, "gzip") then
-		headers[#headers + 1] = { "Content-Encoding", "gzip" }
-		body = self.hosted_site.gzip(body)
-	end
+	body = gzip_json_response_body_if_request_accepts_it(self, request, response, headers, body)
 	send_response(self, response.status, headers, body, nil, cache_policy, nil, DATA_SECURITY_HEADERS)
 end
 

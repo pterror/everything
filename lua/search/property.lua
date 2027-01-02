@@ -60,6 +60,23 @@ function M.create_person_property(name)
 	return { discriminator = "text", name = M.names.person, text = name }
 end
 
+-- Whether both are of the same kind and have the same value. Names aren't compared. A text that hasn't been loaded is equal to nothing.
+function M.have_same_property_value(first, second)
+	--: is(first, Property); is(second, Property)
+	--: returns(Boolean)
+	if first.discriminator == "text" and second.discriminator == "text" then return first.text == second.text
+	elseif first.discriminator == "number" and second.discriminator == "number" then return first.number == second.number
+	elseif first.discriminator == "time" and second.discriminator == "time" then return first.unix_seconds == second.unix_seconds
+	elseif first.discriminator == "yes or no" and second.discriminator == "yes or no" then return first.is_true == second.is_true
+	else return false end
+end
+
+function M.append_text_property_unless_empty(properties, name, text)
+	--: is(properties, List(Property)); is(name, String); is(text, String)
+	--: returns()
+	if text ~= "" then properties[#properties + 1] = { discriminator = "text", name = name, text = text } end
+end
+
 -- Returns the conditions for a search text that the user typed: each word has to occur in some text property.
 function M.conditions_from_search_text(text)
 	--: is(text, String)
@@ -209,5 +226,12 @@ M.property_interface_function_effects = {
 	[UnreadText.read] = { changes_nothing_observable = true },
 }
 --: is(M.property_interface_function_effects, Map(InterfaceMember, results.InterfaceFunctionEffects))
+
+-- Whether two properties have the same name, kind and value.
+function M.is_same_property(this_property, other_property)
+	--: is(this_property, Property); is(other_property, Property)
+	--: returns(Boolean)
+	return this_property.name == other_property.name and M.have_same_property_value(this_property, other_property)
+end
 
 return M

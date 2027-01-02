@@ -3,6 +3,7 @@
 --
 -- What lines are understood: "Jan  3 10:00:00 HOST PROGRAM[5]: TEXT" (RFC 3164), the same with a time as RFC 3339 has it, and RFC 5424. Few files say how bad something is ("<11>" at the
 -- beginning): then severity is nil. Where there is no year, it's the last one in which that isn't later than what follows, or than the last change of the file. What doesn't begin like an entry belongs to the entry before.
+local days = require("times.days")
 local files = require("files.file")
 local folders = require("folders.folder")
 local http = require("net.http")
@@ -96,7 +97,7 @@ return function(options)
 			for _ = 1, 10 do
 				local moment = zone.seconds({ year = year, month = m, day = d, hour = tonumber(hour) or 0, minute = tonumber(minute) or 0, second = tonumber(second) or 0 })
 				-- Clocks are set, and lines from computers in other time zones can be hours ahead, so a little later is still before.
-				if moment <= following + DAY and not (m == 2 and d == 29 and http.unix_day_from_date(year, 3, 1) - http.unix_day_from_date(year, 2, 1) == 28) then
+				if moment <= following + DAY and not (m == 2 and d == 29 and days.day_number_from_date(year, 3, 1) - days.day_number_from_date(year, 2, 1) == 28) then
 					at = moment
 					break
 				end

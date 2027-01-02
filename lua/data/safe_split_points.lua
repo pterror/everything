@@ -15,16 +15,12 @@ local M = {}
 --: Held = { kind = String, cuts = List(Cut) }
 --: Line = { from = Number, name = String }
 
+local language = require("data.language")
+
 local byte, find, match, sub = string.byte, string.find, string.match, string.sub
 -- What one is to have at least, and what an entry has to have so that it's cut itself.
 local LEAST, LONG = 8192, 16384
 local NEWLINE = 10
-
-local function step_of(name)
-	--: is(name, String)
-	--: returns(String)
-	return "/" .. name:gsub("~", "~0"):gsub("/", "~1")
-end
 
 -- The line with the last thing before the byte p (from 1), with the spaces it begins with; "" if there's none.
 local function line_before(text, p)
@@ -152,7 +148,7 @@ local function yaml_held(text, begin, from, stop, col, first_path, is_free, paus
 		while byte(text, start - 1) == 32 do start = start - 1 end
 		local further = inner - start
 		if byte(text, inner) == 35 or further <= col and not (further == col and find(text, "^%-[ \r\n]", inner)) or find(line_before(text, to + 1), "^[ \t]*#") then return nil end
-		return yaml_held(text, one.from, start, to, further, "/0" .. step_of(one.name), is_free, pause)
+		return yaml_held(text, one.from, start, to, further, "/0/" .. language.escape_name_for_document_entry_key(one.name), is_free, pause)
 	end)
 	local top = cuts[1]
 	if not top or #cuts < 2 then return nil end
@@ -318,7 +314,7 @@ function M.toml(text, names_of, pause)
 		local next_ = lines[i + 1]
 		local stop = next_ and next_.from - 1 or #text
 		if find(line_before(text, stop + 1), "^[ \t]*#") then return nil end
-		local inner = joined(text, own, stop, "/0" .. step_of(line.name), is_free, no_inner)
+		local inner = joined(text, own, stop, "/0/" .. language.escape_name_for_document_entry_key(line.name), is_free, no_inner)
 		return #inner > 1 and { kind = "list", cuts = inner } or nil
 	end)
 	if first.from > 1 then table.insert(cuts, 1, { from = 0, to = first.from - 1, path = "/0", count = nil, inner = nil }) end

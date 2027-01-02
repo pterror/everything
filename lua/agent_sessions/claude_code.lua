@@ -30,7 +30,7 @@ local talking = require("persistent_processes.message_client")
 -- id: of the session that runs then. up_to: the message until which it begins with the other one, nil: all of it. earlier: its entries, which only who starts it has at hand
 --: From = { id = String, up_to = Optional(String), goes_on_with = Optional(kept.FromBefore), before_it = Optional(running.ListEntries) }
 --: extends(Options, kept.AgentBasics); extends(From, kept.BeginsFrom)
---: Sent = { told = results.ResultCallback(sessions.Entry), is_over = Boolean }
+--: local Sent = running.UnansweredSentMessage
 -- What a client asked the program, by the id of the question
 --: SaidControl = { control_kind = String, of_message = Optional(String), control_number = Number }
 
@@ -517,14 +517,9 @@ return function(options)
 			local reason = kept.why_ended(ending)
 			for _, side in pairs(delegated) do side.end_it(reason) end
 			main.end_it(reason)
-			local all = sent
+			local sent_messages = sent
 			sent = {}
-			for _, one in pairs(all) do
-				if not one.is_over then
-					one.is_over = true
-					one.told({ discriminator = "unclear", error_message = "the program ended before it said whether it got that" })
-				end
-			end
+			running.report_sent_messages_as_unclear(sent_messages)
 			is_there = ending ~= nil
 			begin_if_it_can()
 			beginning.ends_early(ending)

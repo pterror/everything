@@ -22,7 +22,7 @@ local M = {}
 -- folder: nil for the outermost
 --: Followed = { folder = Optional(folders.Subfolder), running = Running }
 
-local CHANGED = "it has changed since it was loaded"
+local CHANGED = keepings.NOTE_CHANGED_SINCE_LOADED_MESSAGE
 -- The time of a file can stay the same if it's changed again this soon.
 local TOO_NEW_SECONDS = 2
 local TRIES = 1000

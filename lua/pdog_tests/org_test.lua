@@ -1,4 +1,5 @@
 -- Org (lua/documents/org.lua). Whether Emacs reads what was written as it's meant isn't tried here.
+local describe_document_blocks = require("pdog_tests.document_block_descriptions")
 local documents = require("documents.document")
 local neighbors = require("pdog_tests.neighbors")
 local org = require("documents.org")
@@ -7,14 +8,7 @@ local support = ...
 local eq = support.eq
 
 local tests = {}
-local function test(name, run)
-	tests[name] = function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() run(world) end, function(e) return type(e) == "table" and e or support.traceback(e) end)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
+local function test(name, run) tests[name] = neighbors.create_test_in_new_neighbors_world(support, run) end
 
 local SAMPLE = [=[
 #+title: Made up
@@ -61,26 +55,6 @@ Last words.
 ]=]
 
 local function open(world, content) return (assert(markup_parsers_and_serializers.create_org_parser(world.tools).parse_org_text(content))) end
-local function shown(blocks, depth)
-	local out = {}
-	for _, block in ipairs(blocks) do
-		local own = documents.text_block_from_block(block)
-		local line = depth .. block.discriminator .. (block.level or "") .. (block.language and " " .. block.language or "")
-		if own then
-			line = line .. " " .. ("%q"):format(own.text)
-			for _, mark in ipairs(own.marks) do line = line .. " " .. (mark.text_style or mark.discriminator) .. "(" .. own.text:sub(mark.start_byte + 1, mark.end_byte) .. (mark.destination and " " .. mark.destination or "") .. ")" end
-			out[#out + 1] = line
-		elseif block.discriminator == "list" then
-			out[#out + 1] = line .. (block.is_ordered and " numbered" or "")
-			for _, item in ipairs(block.items) do out[#out + 1] = depth .. " item" .. (item.is_checked ~= nil and " " .. tostring(item.is_checked) or "") .. "\n" .. shown(item.blocks, depth .. "  ") end
-		elseif block.discriminator == "table" then
-			out[#out + 1] = line
-			for _, row in ipairs(block.rows) do for _, cell in ipairs(row) do out[#out + 1] = depth .. (cell.is_header and " head" or " cell") .. "\n" .. shown(cell.blocks, depth .. "  ") end end
-		else out[#out + 1] = line .. (#documents.list_child_blocks(block) > 0 and "\n" .. shown(documents.list_child_blocks(block), depth .. "  ") or "") end
-	end
-	return table.concat(out, "\n")
-end
-
 local SHOWN = [=[
 heading1 "First part" strong(part)
 paragraph "Some wo/rd, strong both and co*de, x=y and a link. A second line, https://example.org/a. a_b 2*3*4 gone \
@@ -124,14 +98,14 @@ paragraph "Last words."]=]
 test("reads", function(world)
 	local document = open(world, SAMPLE)
 	eq(document.title .. document.author_names[1], "Made upAnn Example", "who and what")
-	eq(shown(document.blocks, ""), SHOWN, "blocks")
+	eq(describe_document_blocks(document.blocks, ""), SHOWN, "blocks")
 end)
 
 test("writes_what_reads_the_same", function(world)
 	local lost = {}
 	local text = markup_parsers_and_serializers.create_org_serializer().serialize_blocks_as_org(open(world, SAMPLE).blocks, function(what) lost[#lost + 1] = what end)
 	eq(table.concat(lost, ", "), "", "nothing is lost")
-	eq(shown(open(world, text).blocks, ""):gsub("list\n item\n  paragraph \"other", " item\n  paragraph \"other"), SHOWN:gsub("list\n item\n  paragraph \"other", " item\n  paragraph \"other"), "read again")
+	eq(describe_document_blocks(open(world, text).blocks, ""):gsub("list\n item\n  paragraph \"other", " item\n  paragraph \"other"), SHOWN:gsub("list\n item\n  paragraph \"other", " item\n  paragraph \"other"), "read again")
 end)
 
 local ODD = { "*a* /b/ _c_ +d+ =e= ~f~", "* star", "- item", "1. number", "# comment", "#+title: x", ": fixed", "| a |", "[[x]] and [[y][z]]", "https://example.org/x", "\\(x\\) $x$ \\[y\\]", "\\\\", "<<x>>", ":ID: x", "-----", "TODO x :tag:", "a\\", "\195\164 \226\130\172" }

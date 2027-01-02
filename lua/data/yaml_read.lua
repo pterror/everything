@@ -423,9 +423,7 @@ flow = function(r, p, col)
 		--: is(last, Number); is(why, Optional(String))
 		--: returns(Node, Number)
 		r.depth = r.depth - 1
-		node.entry.value_to, node.entry.end_byte, node.entry.full_end_byte, node.entry.error_message = last, last, last, why
-		for _, one in ipairs(node.comments) do r.comments[#r.comments + 1] = one end
-		return node, last + 1
+		return tree.finish_bracketed_syntax_tree_node(node, last, why, r.comments)
 	end
 	local missing = "Missing closing " .. (is_list and "]" or "}") .. "."
 	if r.depth > MOST_DEPTH then return ended(region_end(r, p, col), "Nested too deep.") end

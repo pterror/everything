@@ -6,6 +6,7 @@
 local documents = require("documents.document")
 local percent = require("web.percent_encoding")
 local results = require("results")
+--: local nested_markup = require("documents.nested_markup")
 
 local M = {}
 
@@ -692,6 +693,34 @@ function M.resolve_fragment(part_index, destination)
 	return part_index, percent.decode(name)
 end
 -- Creates the PackParts of a format whose content is its only part.
+-- serialize_mark(report_data_loss): the markup for the mark in the format of the document. format_name: for the message if the format has none.
+function M.create_edits_for_serialized_mark(parts, block, place, mark, parsed_document, format_name, serialize_mark)
+	--: is(parts, List(String)); is(block, documents.TextBlock); is(place, TextPlace); is(mark, documents.InlineMark); is(parsed_document, ParsedDocument); is(format_name, String)
+	--: is(serialize_mark, Function({ nested_markup.DataLossCallback }, { Optional(nested_markup.MarkMarkup) }))
+	--: returns(Optional(List(SourceEdit)), Optional(String))
+	local data_loss_message = nil
+	--: is(data_loss_message, Optional(String))
+	local function report_data_loss(lost_item, reason) data_loss_message = data_loss_message or lost_item .. ": " .. reason end
+	--: is(report_data_loss, nested_markup.DataLossCallback)
+	local mark_markup = serialize_mark(report_data_loss)
+	if not mark_markup or data_loss_message then return nil, data_loss_message or format_name .. " has nothing for this" end
+	local replacement = mark_markup.replacement
+	if replacement then return M.create_replacing_edits(parts, block, place, mark, parsed_document, mark_markup.opening .. replacement .. mark_markup.closing) end
+	return M.create_wrapping_edits(parts, block, place, mark, parsed_document, mark_markup.opening, mark_markup.closing)
+end
+
+-- The function that a parser of a format with one text file hands out, which returns the document with its ParsedDocument, or nil, nil and why the text can't be read.
+function M.create_parse_function_for_single_text_file(event_loop, format, document_syntax)
+	--: is(event_loop, results.EventLoop); is(format, documents.DocumentFormat); is(document_syntax, DocumentSyntax)
+	--: returns(Function({ String, Optional(Function({}, {})) }, { Optional(documents.Document), Optional(ParsedDocument), Optional(String) }))
+	return function(text, pause_if_slice_is_over)
+		--: is(text, String); is(pause_if_slice_is_over, Optional(Function({}, {})))
+		local parsed_document, error_message = document_syntax.parse({ text }, pause_if_slice_is_over)
+		if not parsed_document then return nil, nil, error_message end
+		return M.create_document(event_loop, format, document_syntax, { content = text, part_texts = { text }, parsed_document = parsed_document, pack_parts = M.pack_text(event_loop), add_format_functions = function() end, is_text = true }), parsed_document, nil
+	end
+end
+
 function M.pack_text(event_loop)
 	--: is(event_loop, results.EventLoop)
 	--: returns(PackParts)

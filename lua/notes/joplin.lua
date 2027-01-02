@@ -38,7 +38,7 @@ local M = {}
 local MOST = 100
 local FIELDS = "id,parent_id,title,body,author,source_url,is_todo,todo_due,todo_completed,updated_time,deleted_time,is_conflict,markup_language,encryption_applied"
 local WITHOUT_BODY = FIELDS:gsub("body,", "")
-local CHANGED, GONE = "it has changed since it was loaded", "it no longer exists"
+local CHANGED, GONE = keepings.NOTE_CHANGED_SINCE_LOADED_MESSAGE, keepings.NOTE_NO_LONGER_EXISTS_MESSAGE
 -- How often, and how long after each other, it's asked what was changed.
 local TIMES, AGAIN_MS = 100, 20
 -- One changed twice between looking before and after was changed by somebody else, too.
