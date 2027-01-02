@@ -1,6 +1,6 @@
 -- A Type (net.service_types) as a JSON Schema for other programs, of draft 7: https://json-schema.org/draft-07 is what Taplo reads (Even Better TOML in VS Code).
 --
---   schema_of(type, title) -> the schema
+--   schema_of(type, title, comment) -> the schema. comment: for its $comment, which programs ignore, or nil
 local json = require("web.json")
 local types = require("net.service_types")
 
@@ -51,9 +51,9 @@ local function of(type_)
 	return out
 end
 
-return function(type_, title)
-	--: is(type_, Type); is(title, String)
+return function(type_, title, comment)
+	--: is(type_, Type); is(title, String); is(comment, Optional(String))
 	local out = of(type_)
-	out["$schema"], out.title = "http://json-schema.org/draft-07/schema#", title
+	out["$schema"], out["$comment"], out.title = "http://json-schema.org/draft-07/schema#", comment, title
 	return object(out)
 end

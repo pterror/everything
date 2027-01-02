@@ -4,6 +4,7 @@
 --
 -- HEAP_REPORT_FOLDER: when the running app is notified (linux.notify_running_instance) and this folder has a file `request`, the app removes that file, writes
 --   `report` and does nothing else. What is in the request: a detail of heap_report.lua. Nothing runs in between, so the app's idle work stays as it is.
+--   A report also has how long the app worked between two waits for events since the previous report, when it can't react or draw.
 -- APP_ROOT: the repository, or a copy of it, whose app is started. Default: this one
 --: local platform_interface = require("computer.platform_interface")
 local test_root = arg[0]:match("^(.*)/lua/pdog_tests/memory_usage/[^/]*$")
@@ -12,6 +13,28 @@ local report_folder = assert(os.getenv("HEAP_REPORT_FOLDER"), "HEAP_REPORT_FOLDE
 -- Loaded first, because lua/sandbox.lua restricts what later files can use.
 local write_heap_report = dofile(test_root .. "/lua/pdog_tests/memory_usage/heap_report.lua")
 dofile(app_root .. "/lua/sandbox.lua").modules(app_root .. "/lua/").install()
+
+-- When a window finished waiting for events the last time, and how long the app worked after each wait.
+local wait_end_ms, work_durations_ms = nil, {}
+-- The same work in processor time, which other programs on a busy computer don't make longer.
+local wait_end_processor_seconds, longest_work_processor_ms, count_above_16_processor_ms, count_above_50_processor_ms = 0, 0, 0, 0
+local function write_work_durations(report_path)
+	table.sort(work_durations_ms)
+	local total_ms, count, count_above_16_ms, count_above_50_ms = 0, #work_durations_ms, 0, 0
+	for _, duration_ms in ipairs(work_durations_ms) do
+		total_ms = total_ms + duration_ms
+		if duration_ms > 16 then count_above_16_ms = count_above_16_ms + 1 end
+		if duration_ms > 50 then count_above_50_ms = count_above_50_ms + 1 end
+	end
+	local report = assert(io.open(report_path, "ab"))
+	for name, value in pairs({ count = count, total_ms = total_ms, percentile_99_ms = work_durations_ms[math.ceil(count * 0.99)] or 0, longest_ms = work_durations_ms[count] or 0, count_above_16_ms = count_above_16_ms, count_above_50_ms = count_above_50_ms,
+		longest_processor_ms = longest_work_processor_ms, count_above_16_processor_ms = count_above_16_processor_ms, count_above_50_processor_ms = count_above_50_processor_ms }) do
+		report:write("work_between_waits_", name, "\t", ("%.3f"):format(value), "\n")
+	end
+	report:close()
+	wait_end_ms, work_durations_ms = nil, {}
+	longest_work_processor_ms, count_above_16_processor_ms, count_above_50_processor_ms = 0, 0, 0
+end
 
 -- Returns whether a report was requested.
 local function write_requested_heap_report()
@@ -26,7 +49,7 @@ local function write_requested_heap_report()
 		local error_file = assert(io.open(unfinished_report_path, "wb"))
 		error_file:write("error\t", tostring(error_message), "\n")
 		error_file:close()
-	end
+	else write_work_durations(unfinished_report_path) end
 	os.rename(unfinished_report_path, report_folder .. "/report")
 	return true
 end
@@ -39,6 +62,26 @@ local function create_computer_with_heap_reports(computer_options)
 		return acquire_single_instance(program_name, function()
 			if not write_requested_heap_report() then on_started_again() end
 		end)
+	end
+	local open_window, now_ms = computer.open_window, computer.now_ms
+	computer.open_window = function(...)
+		local window, error_message = open_window(...)
+		if window then
+			local poll = window.poll
+			window.poll = function(polled_window, max_wait_ms)
+				if wait_end_ms then
+					work_durations_ms[#work_durations_ms + 1] = now_ms() - wait_end_ms
+					local work_processor_ms = (os.clock() - wait_end_processor_seconds) * 1000
+					longest_work_processor_ms = math.max(longest_work_processor_ms, work_processor_ms)
+					if work_processor_ms > 16 then count_above_16_processor_ms = count_above_16_processor_ms + 1 end
+					if work_processor_ms > 50 then count_above_50_processor_ms = count_above_50_processor_ms + 1 end
+				end
+				local events = poll(polled_window, max_wait_ms)
+				wait_end_ms, wait_end_processor_seconds = now_ms(), os.clock()
+				return events
+			end
+		end
+		return window, error_message
 	end
 	return computer
 end

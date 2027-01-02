@@ -490,8 +490,8 @@ lua/wayland/sway.lua SwayOptions: send_request process_id log
 lua/wayland/sway.lua TiledContainer: id
 lua/worker_process.lua DiskFolders: get_folder close
 lua/worker_process.lua WorkerContext: memory files random_bytes now_ms now_unix_seconds wait schedule create_disk_folders
-lua/computer/platform_interface.lua Computer: now_ms now_unix_seconds random_bytes memory schedule create_idle_garbage_collector collect_garbage_for_ms set_frequent_garbage_collection getenv locale home_folder_path files replace_file replace_file_without_sync get_storage_properties open_index open_database libarchive fonts glyphs open_window find_window_role_error get_desktop_window_service pick_color network set_windows_hidden create_disk_folders image_encoder read_image open_video wait_for_events set_termination_deferred start_image_converter get_available_capacity find_free_disk_bytes get_max_watched_folders find_power_supply model_gpu_process list_desktop_windows read_3d_model set_3d_model_limits
-lua/computer/idle_garbage_collection.lua IdleGarbageCollection: create_idle_garbage_collector collect_garbage_for_ms set_frequent_garbage_collection
+lua/computer/platform_interface.lua Computer: now_ms now_unix_seconds random_bytes memory schedule collect_garbage_for_ms set_frequent_garbage_collection getenv locale home_folder_path files replace_file replace_file_without_sync get_storage_properties open_index open_database libarchive fonts glyphs open_window find_window_role_error get_desktop_window_service pick_color network set_windows_hidden create_disk_folders image_encoder read_image open_video wait_for_events set_termination_deferred start_image_converter get_available_capacity find_free_disk_bytes get_max_watched_folders find_power_supply model_gpu_process list_desktop_windows read_3d_model set_3d_model_limits
+lua/computer/idle_garbage_collection.lua IdleGarbageCollection: collect_garbage_for_ms set_frequent_garbage_collection
 lua/data/brackets.lua Close: at count is_plain
 lua/data/brackets.lua Sum: by lowest commas odd state
 lua/data/brackets.lua Walk: from to target depth commas odd state at
@@ -817,7 +817,7 @@ lua/draw/display_list.lua GroupOptions: transform movable opacity blend_mode cli
 lua/draw/gpu_painter.lua AtlasPage: id width height bottom
 lua/draw/gpu_painter.lua AtlasShelf: y height
 lua/draw/gpu_painter.lua AtlasPlacement: page x y width height
-lua/draw/gpu_painter.lua StandaloneImage: pixels last_used_order
+lua/draw/gpu_painter.lua StandaloneImage: last_used_order
 lua/draw/gpu_painter.lua ConvertedVideoFrame: image
 lua/draw/gpu_painter.lua ScenePiece: id
 lua/draw/gpu_painter.lua RecordedScene: pieces content_identity placement x0 y0 x1 y1 is_moving last_used_order
@@ -3642,7 +3642,7 @@ lua/terminals/kitty_graphics.lua Done: place answer
 lua/terminals/kitty_graphics.lua Options: decompress most_bytes
 lua/terminals/client.lua Options: tools reach environment
 lua/terminals/client.lua Question: put take changes
-lua/terminals/client.lua Own: number terminal instance
+lua/terminals/client.lua Own: number instance
 lua/terminals/client.lua Listener: follower has_begun
 lua/terminals/cell_rows.lua Placed: picture column columns rows part shift_x shift_y order name
 lua/terminals/cell_rows.lua Row: text styles used goes_on version marks pictures seen number
@@ -4207,7 +4207,7 @@ lua/ui/test_window.lua TestWindowOptions: user_preferences glyphs memory ui_stat
 lua/ui/test_window.lua PressModifiers: is_shift_pressed is_ctrl_pressed is_alt_pressed
 lua/ui/text_field_renderer.lua AvailableCommand: id label run
 lua/ui/text_field_renderer.lua TextFieldControlOptions: accessible_name text_field on_editing_ended
-lua/ui/window.lua WindowSystem: now_ms open_window find_window_role_error create_idle_garbage_collector collect_garbage_for_ms
+lua/ui/window.lua WindowSystem: now_ms open_window find_window_role_error
 lua/ui/window.lua WindowMenu: style_sheet list_items
 lua/ui/window.lua DataTransferCallbacks: on_drag_moved find_draggable_content find_accepted_media_type on_drag_over_changed on_drop_or_paste
 lua/ui/window.lua WindowOverlay: draw_over is_redraw_needed on_unhandled_key

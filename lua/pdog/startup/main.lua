@@ -163,7 +163,7 @@ return function(outside, start)
 		if not ok then log("Can't pass on what to open: " .. tostring(trouble)) end
 	end
 
-	local program, indexes_early, windows_early = nil, nil, nil --: is(program, Optional(programs.Program)); is(indexes_early, Optional(indexes_of.Indexes)); is(windows_early, Optional(ui_windows.Windows))
+	local program, indexes_early = nil, nil --: is(program, Optional(programs.Program)); is(indexes_early, Optional(indexes_of.Indexes))
 	-- For what only runs once they're there.
 	local function app() return assert(program, "the program isn't there yet") end
 	-- Where a start with `do` waits for its action's result: there once this is the one instance. nil where no system gives such a place.
@@ -279,7 +279,7 @@ return function(outside, start)
 		remove = function(name) saving.remove(state .. "/" .. name) end,
 		part = function(name, from, count) return saving.read_range(state .. "/" .. name, from, count) end,
 		is_behind = function() return saving.get_unsaved_byte_count() > MOST_WAITING end,
-		freed = function() if windows_early then windows_early:request_memory_release() end end,
+		freed = function() sys.garbage_collection_scheduler.request_memory_release(true) end,
 		list = function()
 			local names = {}
 			for i, one in ipairs(sys.files.list_directory(state) or {}) do names[i] = one.name end
@@ -362,9 +362,8 @@ return function(outside, start)
 	local person = person_of(function() return look_now().get_theme(nil, nil) end)
 	local bus = sys.connect_accessibility_bus()
 	local copies_early = nil --: is(copies_early, Optional(copying.Copies))
-	local shows = { now_ms = sys.now_ms, open_window = sys.open_window, find_window_role_error = sys.find_window_role_error, create_idle_garbage_collector = sys.create_idle_garbage_collector, collect_garbage_for_ms = sys.collect_garbage_for_ms } --: is(shows, ui_windows.WindowSystem)
+	local shows = { now_ms = sys.now_ms, open_window = sys.open_window, find_window_role_error = sys.find_window_role_error, garbage_collection_scheduler = sys.garbage_collection_scheduler } --: is(shows, ui_windows.WindowSystem)
 	local windows = ui_windows.new(shows, bus and require("ui.atspi").new(bus, "Pandora's Glass"), function(offered) return copies_early and copies_early.heard(offered) or offered end)
-	windows_early = windows
 
 	-- The settings ---------------------------------------------------------------------------------------
 	--
@@ -408,10 +407,11 @@ return function(outside, start)
 		table.sort(known_commands, function(a, b) return a.name < b.name end)
 	end
 	local known_names = { commands = known_commands, types = known_types, graphics_cards = known_cards }
+	local settings_data_type = require("data.declared").data_type_from_declaration(declared_settings.read, known_names)
 	local settings = own_settings.new({ problem = function()
 		local _, why = settings_target()
 		return why
-	end, description = { data_type = require("data.declared").data_type_from_declaration(declared_settings.read, known_names), names = {}, initially_expanded_paths = { "appearance", "appearance/default" }, has_all = true, find_default_text = function(names)
+	end, description = { data_type = settings_data_type, names = {}, initially_expanded_paths = { "appearance", "appearance/default" }, has_all = true, find_default_text = function(names)
 		return look_early and look_early.holds(names)
 	end, find_value_note = function(names, said) return look_early and look_early.note(names, said) end },
 		now_ms = sys.now_ms, wake = sys.schedule, told = tell, read = function() return saving.read(sys.files.realpath(settings_path) or settings_path) end, write = function(bytes, done)
@@ -449,9 +449,10 @@ return function(outside, start)
 	sys.schedule(function()
 		local folder = sys.find_app_folder_path("cache")
 		if not folder or not sys.files.create_private_directories(folder) then return end
-		local path, type_ = folder .. "/settings.schema.json", require("data.declared").data_type_from_declaration(declared_settings.read, known_names)
-		local text = require("web.json").serialize_surrogateescape(require("data.schema_of")(type_, "Pandora's Glass settings"))
-		if saving.read(path) ~= text then saving.replace(path, text, function(_, trouble) if trouble then log("Can't save " .. path .. ": " .. trouble) end end) end
+		-- The path of a copy (bin/pdog) names what its files are, and nothing in the Nix store changes.
+		local program_path = sys.files.realpath(root) or root
+		local is_program_immutable = source ~= root or program_path:sub(1, 11) == "/nix/store/"
+		require("pdog.settings_schema_file")(folder .. "/settings.schema.json", is_program_immutable and program_path or nil, known_names, settings_data_type, saving, log)
 	end, sys.now_ms() + 3000)
 	local backgrounds = require("pdog.startup.checking_names")({ log = log, look = look, settings = settings, home = home, shipped_face = fonts.shipped_face, say = say }, sys.fonts, sys.read_image, tools_)
 	local graphics = sys.gpu_selector
@@ -751,7 +752,7 @@ return function(outside, start)
 			return require("pdog.sharing_window").open({ sharing = sharing, shown = sys.files.native_path_from_path, is_folder = function(which) return sys.files.find_file_type(which) == "dir" end, has_home = function(which) return which == "/" or (home .. "/"):sub(1, #which + 1) == which .. "/" end, open_settings = open_settings, memory = sys.memory, seen = function() return look.get_theme(nil, nil) end, bindings = bound, windows = windows, person = person, log = log }, path)
 		end,
 		find_item_containing_folder = find_item_containing_folder, create_random_name = function() return require("web.hash").hex_from_bytes(sys.random_bytes(8)) end, dragged_items = require("pdog.startup.dragged_items")(disk_addresses, reach, find_item_containing_folder, shelf.real_at),
-		list = lists.list, measure = require("pdog.startup.disk_usage")(disk_addresses, disk), mount_image = listings.mount_image, move_all = disk.move_entries, smalls = require("pdog.thumbnails")(file_codec.Range(codec.DATA_ONLY_ENDPOINT), { disk_cache = require("pdog.startup.thumbnails")(sys.open_preview_cache, sys.memory, settings, log, disk_addresses.path_from_address, ways.list), glance = lists.glance, resource_client = reach, types = types, viewers = ways.list, get_max_size_px = function() return SMALL end, most_bytes = MOST_FOR_SMALL, target_of = target_of, follow_look = function(hear) return look.follow(hear) end, get_preview_settings_key = function(one)
+		list = lists.list, measure = require("pdog.startup.disk_usage")(disk_addresses, disk), mount_image = listings.mount_image, move_all = disk.move_entries, smalls = require("pdog.thumbnails")(file_codec.Range(codec.DATA_ONLY_ENDPOINT), { schedule_thumbnail_release = function(release_thumbnails, delay_ms) sys.schedule(release_thumbnails, sys.now_ms() + delay_ms) end, on_thumbnails_released = function() sys.garbage_collection_scheduler.request_memory_release(false) end, disk_cache = require("pdog.startup.thumbnails")(sys.open_preview_cache, sys.memory, settings, log, disk_addresses.path_from_address, ways.list), glance = lists.glance, resource_client = reach, types = types, viewers = ways.list, get_max_size_px = function() return SMALL end, most_bytes = MOST_FOR_SMALL, target_of = target_of, follow_look = function(hear) return look.follow(hear) end, get_preview_settings_key = function(one)
 			-- A model's preview depends on settings, and the waveform of an audio file without a cover has the look's color (wave_color of starting.ways).
 			local name = one.name:lower()
 			if require("files.file_categories").category_id_from_file_name(name) == "audio" then return ("%08x"):format(look.get_theme(nil, nil).colors.secondary_text_color) end
@@ -929,7 +930,7 @@ return function(outside, start)
 				-- Others can go on looking at what is shared.
 				-- Nor does it end without a window if the person wants it to stay, to be called up again.
 				-- Nor while something that was copied in a window is still on the clipboard: it would be gone with the program (docs/capture.md).
-				elseif (sharing.handing() or sharing.is_preparing() or made_program.stays() or (sys.is_serving_clipboard ~= nil and sys.is_serving_clipboard())) and not made_program.is_ending() and not windows:has_open_windows() then sys.wait_for_events(-1) end
+				elseif (sharing.handing() or sharing.is_preparing() or made_program.stays() or (sys.is_serving_clipboard ~= nil and sys.is_serving_clipboard())) and not made_program.is_ending() and not windows:has_open_windows() then sys.wait_for_events(sys.garbage_collection_scheduler.collect_garbage_before_waiting(-1)) end
 			until not windows:has_open_windows() and not made_program.is_opening() and (made_program.is_ending() or not (sharing.handing() or sharing.is_preparing() or made_program.stays() or (sys.is_serving_clipboard ~= nil and sys.is_serving_clipboard())))
 		end)
 		local is_over = not trouble or trouble:sub(1, #INTERRUPTED) == INTERRUPTED

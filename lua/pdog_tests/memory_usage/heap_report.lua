@@ -188,57 +188,91 @@ local function write_heap_report(path, detail)
 	end
 	for _, own in ipairs({ objects, parents, labels, sizes, seen, code_by_file, bytes_by_type, count_by_type, occupied_page_by_number, large_cdata, TYPE_NAMES, addresses }) do seen[own] = true end
 	add_reached_object(debug.getregistry(), 0, "registry")
+	-- The functions that are running, such as the app's main function, and their local variables aren't in the registry.
+	local running_objects = {}
+	seen[running_objects] = true
+	for level = 2, 200 do
+		local info = debug.getinfo(level, "f")
+		if not info then break end
+		running_objects[#running_objects + 1] = { object = info.func, label = "running" }
+		for number = 1, 250 do
+			local name, value = debug.getlocal(level, number)
+			if not name then break end
+			running_objects[#running_objects + 1] = { object = value, label = "local " .. name }
+		end
+	end
+	for _, running in ipairs(running_objects) do
+		seen[running] = true
+		add_reached_object(running.object, 1, running.label)
+	end
 	local prototypes = {}
-	local index = 0
-	while index < object_count do
-		index = index + 1
-		local object = objects[index]
+	-- Calls visit(object, label) for each object that this one refers to, and visit_weak_entry(key, value, label) for each entry of a table with weak keys. Returns the size of the object.
+	local function visit_references(object, visit, visit_weak_entry)
 		local kind = type(object)
-		if kind == "string" then sizes[index] = 24 + #object + 1
+		if kind == "string" then return 24 + #object + 1
 		elseif kind == "table" then
-			sizes[index] = calculate_table_bytes(ffi.cast("uint64_t", address_from_object(object)))
 			local metatable = getmetatable(object)
 			local mode = metatable and rawget(metatable, "__mode")
 			mode = type(mode) == "string" and mode or ""
-			if metatable then add_reached_object(metatable, index, "metatable") end
+			if metatable then visit(metatable, "metatable") end
 			for key, value in next, object do
 				local label = type(key) == "string" and #key < 60 and key or type(key) == "number" and "[]" or "[" .. type(key) .. "]"
-				if not mode:find("k") then add_reached_object(key, index, "key") end
-				if not mode:find("v") then add_reached_object(value, index, label) end
+				if mode == "k" then visit_weak_entry(key, value, label)
+				else
+					if not mode:find("k") then visit(key, "key") end
+					if not mode:find("v") then visit(value, label) end
+				end
 			end
+			return (calculate_table_bytes(ffi.cast("uint64_t", address_from_object(object))))
 		elseif kind == "function" then
 			local info = debug.getinfo(object, "Su")
-			sizes[index] = 40 + 8 * info.nups
+			local bytes = 40 + 8 * info.nups
 			for number = 1, info.nups do
 				local name, value = debug.getupvalue(object, number)
-				add_reached_object(value, index, "^" .. tostring(name))
+				visit(value, "^" .. tostring(name))
 			end
 			if info.what ~= "C" then
 				local code = read_uint64(ffi.cast("uint64_t", address_from_object(object)) + 32) - PROTOTYPE_SIZE
 				local key = tostring(code)
 				if not prototypes[key] then
 					prototypes[key] = true
-					sizes[index] = sizes[index] + read_uint32(code + 56)
+					bytes = bytes + read_uint32(code + 56)
 				end
-				add_reached_object(debug.getfenv(object), index, "environment")
+				visit(debug.getfenv(object), "environment")
 			end
-			labels[index] = labels[index] .. "()" .. (info.what ~= "C" and " " .. info.short_src .. ":" .. info.linedefined or "")
-		elseif kind == "cdata" then sizes[index] = calculate_cdata_bytes(ffi.cast("uint64_t", address_from_object(object)) - 16)
+			return bytes
+		elseif kind == "cdata" then return calculate_cdata_bytes(ffi.cast("uint64_t", address_from_object(object)) - 16)
 		elseif kind == "thread" then
-			sizes[index] = 1000
 			for level = 0, 200 do
 				if not debug.getinfo(object, level, "f") then break end
 				for number = 1, 250 do
 					local name, value = debug.getlocal(object, level, number)
 					if not name then break end
-					add_reached_object(value, index, "local " .. name)
+					visit(value, "local " .. name)
 				end
-				add_reached_object(debug.getinfo(object, level, "f").func, index, "running")
+				visit(debug.getinfo(object, level, "f").func, "running")
 			end
-		else
-			sizes[index] = 48
-			local metatable = getmetatable(object)
-			if metatable then add_reached_object(metatable, index, "metatable") end
+			return 1000
+		end
+		local metatable = getmetatable(object)
+		if metatable then visit(metatable, "metatable") end
+		return 48
+	end
+	local index = 0
+	local weak_tables = {}
+	seen[prototypes], seen[weak_tables] = true, true
+	while index < object_count do
+		index = index + 1
+		local object = objects[index]
+		local has_weak_entries = false
+		sizes[index] = visit_references(object, function(child, label) add_reached_object(child, index, label) end, function(_, value, label)
+			has_weak_entries = true
+			add_reached_object(value, index, label)
+		end)
+		if has_weak_entries then weak_tables[#weak_tables + 1] = index end
+		if type(object) == "function" then
+			local info = debug.getinfo(object, "S")
+			labels[index] = labels[index] .. "()" .. (info.what ~= "C" and " " .. info.short_src .. ":" .. info.linedefined or "")
 		end
 	end
 	-- The stack of the running program is a root, too.
@@ -269,6 +303,87 @@ local function write_heap_report(path, detail)
 		for _, child_label in ipairs(order) do if groups[child_label].bytes >= 150000 then write_children(groups[child_label], depth + 1, child_label) end end
 	end
 	write_children({ 1 }, 0, "registry")
+
+	-- LuaJIT keeps the value of an entry with a weak key as long as the table, so if the value refers to the key, the entry is never removed. Finds such entries: marks everything again, but the
+	-- value of a weak key only once its key is marked by something else.
+	local marked = {}
+	local number_by_cdata_key = {}
+	for number = 1, object_count do
+		local object = objects[number]
+		if type(object) == "cdata" then number_by_cdata_key["cdata " .. address_from_object(object)] = number end
+	end
+	local function get_mark_key(object) return type(object) == "cdata" and "cdata " .. address_from_object(object) or object end
+	local function is_collected_by_reference(object)
+		local kind = type(object)
+		return kind == "table" or kind == "function" or kind == "cdata" or kind == "thread" or kind == "userdata"
+	end
+	local unmarked_entries, marking_stack = {}, {}
+	seen[marked], seen[unmarked_entries], seen[marking_stack], seen[number_by_cdata_key] = true, true, true, true
+	local marked_bytes = 0
+	local function mark(object)
+		local kind = type(object)
+		if kind ~= "string" and not is_collected_by_reference(object) then return end
+		local mark_key = get_mark_key(object)
+		-- What the first pass hasn't reached belongs to this report.
+		if marked[mark_key] or not seen[mark_key] then return end
+		marked[mark_key] = true
+		marking_stack[#marking_stack + 1] = object
+	end
+	local function mark_everything_on_stack()
+		while #marking_stack > 0 do
+			local object = table.remove(marking_stack)
+			local own_table = object
+			marked_bytes = marked_bytes + visit_references(object, mark, function(key, value, label)
+				if is_collected_by_reference(key) and not marked[get_mark_key(key)] then unmarked_entries[#unmarked_entries + 1] = { weak_table = own_table, key = key, value = value, label = label }
+				else mark(value) end
+			end)
+		end
+	end
+	local function mark_values_of_marked_keys()
+		local has_changed = true
+		while has_changed do
+			has_changed = false
+			local still_unmarked = {}
+			for _, entry in ipairs(unmarked_entries) do
+				if marked[get_mark_key(entry.key)] then
+					mark(entry.value)
+					has_changed = true
+				else still_unmarked[#still_unmarked + 1] = entry end
+			end
+			unmarked_entries = still_unmarked
+			mark_everything_on_stack()
+		end
+	end
+	for _, own in ipairs({ objects, parents, labels, sizes, seen }) do marked[own] = true end
+	mark(debug.getregistry())
+	for _, running in ipairs(running_objects) do mark(running.object) end
+	mark_everything_on_stack()
+	mark_values_of_marked_keys()
+	local leaks = {}
+	while #unmarked_entries > 0 do
+		local entry = table.remove(unmarked_entries)
+		local bytes_before = marked_bytes
+		mark(entry.value)
+		mark_everything_on_stack()
+		mark_values_of_marked_keys()
+		-- If the value doesn't lead to the key, something else keeps it that isn't visible here, such as compiled code.
+		if marked[get_mark_key(entry.key)] then
+			local leak = leaks[entry.weak_table] or { entries = 0, bytes = 0 }
+			leaks[entry.weak_table] = leak
+			leak.entries, leak.bytes = leak.entries + 1, leak.bytes + marked_bytes - bytes_before
+		end
+	end
+	for _, number in ipairs(weak_tables) do
+		local leak = leaks[objects[number]]
+		if leak then
+			local path, ancestor = {}, number
+			while ancestor > 0 and #path < 12 do
+				table.insert(path, 1, labels[ancestor])
+				ancestor = parents[ancestor]
+			end
+			write_row("entries that keep their own weak key", leak.entries, leak.bytes, table.concat(path, " > "))
+		end
+	end
 	collectgarbage("restart")
 	report:close()
 end

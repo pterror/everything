@@ -474,7 +474,7 @@ return function(json_codecs, browser, parts)
 
 	local ways = {} --: is(ways, List(way.Viewer))
 	local usage = usages.create_usage_tracker({}, function() end)
-	local smalls = smalls_of(json_codecs.file_byte_range_codec, { disk_cache = nil, resource_client = reach, types = types, viewers = ways, get_max_size_px = function() return SMALL end, most_bytes = 0,
+	local smalls = smalls_of(json_codecs.file_byte_range_codec, { schedule_thumbnail_release = function(release_thumbnails, delay_ms) wake(release_thumbnails, now_ms() + delay_ms) end, on_thumbnails_released = function() end, disk_cache = nil, resource_client = reach, types = types, viewers = ways, get_max_size_px = function() return SMALL end, most_bytes = 0,
 		-- Where a link leads isn't known here, so it has no thumbnail of that.
 		target_of = function(at) return at end,
 		-- The computer draws a model's preview with its own settings; a change there isn't heard of here.

@@ -103,6 +103,8 @@ local function show_heap_report(report_path)
 	for _, fields in ipairs(rows_by_kind.tree) do
 		print(("  %8.2f  %s%s (%s times, %s objects)"):format(mebibytes(fields[5]), (" "):rep(tonumber(fields[1])), fields[2]:gsub("%.%.%.%S*/lua/%.%./", ""):gsub("%.%.%.%S*/lua/", ""), fields[3], fields[4]))
 	end
+	print("weak tables with values that lead to their own keys, which are never garbage")
+	for _, fields in ipairs(rows_by_kind["entries that keep their own weak key"] or {}) do print(("  %8.2f  %d entries of %s"):format(mebibytes(fields[2]), fields[1], fields[3])) end
 end
 
 local wanted_label = nil

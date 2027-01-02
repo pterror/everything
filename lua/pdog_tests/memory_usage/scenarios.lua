@@ -16,6 +16,17 @@ add_scenario("default_settings_search_window", {}, function(session)
 	session.measure_app_memory("search window open")
 end)
 
+-- The first start creates caches, such as the settings schema some seconds after it.
+add_scenario("default_settings_second_start", { "small.txt" }, function(session)
+	for start = 1, 2 do
+		session.start_app({ has_default_settings = true, session.sample_folder .. "/small.txt" })
+		session.wait_ms(5000)
+		session.measure_app_memory("text open, start " .. start)
+		session.close_all_windows()
+		session.wait_ms(3000)
+	end
+end)
+
 -- The app only runs without a window with the setting keep_running_without_windows, which all other scenarios set.
 add_scenario("open_and_close_search_window", {}, function(session)
 	session.start_app({})
@@ -84,6 +95,68 @@ add_open_and_close_scenarios("model_small", "model_small.glb")
 add_open_and_close_scenarios("model_large", "model_large.glb")
 
 
+-- Everything that stays after the first rounds stays once; what grows with the later rounds is never released. The object reports list what weak tables keep.
+add_scenario("reopen_various_kinds", { "various_kinds", "small.png", "film_1080p.mp4", "model_small.glb" }, function(session)
+	local names = { "various_kinds" }
+	for _, name in ipairs({ "document.md", "page.html", "table.csv", "data.json", "calendar.ics", "person.vcf", "drawing.svg", "script.lua", "archive.tar", "silence.flac", "animation.gif" }) do names[#names + 1] = "various_kinds/" .. name end
+	for _, name in ipairs({ "small.png", "film_1080p.mp4", "model_small.glb" }) do names[#names + 1] = name end
+	session.start_app({})
+	session.close_all_windows()
+	for round = 1, 10 do
+		for _, name in ipairs(names) do
+			session.open_paths(session.sample_folder .. "/" .. name)
+			session.wait_ms(1000)
+			session.close_all_windows()
+		end
+		if round % 2 == 0 then session.measure_app_memory(("closed, after %d rounds"):format(round), { writes_object_report = round == 10 }) end
+	end
+end)
+
+add_scenario("processor_time_of_pictures", { "previews", "pictures", "small.txt" }, function(session)
+	session.start_app({ session.sample_folder .. "/small.txt" })
+	session.open_paths(session.sample_folder .. "/pictures/picture 001.jpg")
+	session.measure_app_memory("first picture")
+	for part = 1, 3 do
+		for _ = 1, 40 do session.press_keys("-M", "alt", "-k", "Next", "-m", "alt") session.wait_ms(300) end
+		session.measure_app_memory(("after %d pictures"):format(part * 40), { is_immediate = true })
+	end
+	for _ = 1, 20 do session.press_keys("-M", "alt", "-k", "Prior", "-m", "alt") session.wait_ms(300) end
+	session.measure_app_memory("20 pictures back", { is_immediate = true })
+end)
+-- The differences between the printed processor times are what each part costs.
+add_scenario("processor_time", { "previews", "pictures", "film_1080p.mp4", "small.txt" }, function(session)
+	session.start_app({ session.sample_folder .. "/small.txt" })
+	session.measure_app_memory("started")
+	session.wait_ms(30000)
+	session.measure_app_memory("idle for 30 s", { is_immediate = true })
+	session.open_paths(session.sample_folder .. "/previews")
+	session.press_keys("-M", "ctrl", "-k", "2", "-m", "ctrl")
+	session.measure_app_memory("previews opened")
+	for pass = 1, 3 do
+		for _ = 1, 100 do session.press_keys("-k", "Next") session.wait_ms(100) end
+		for _ = 1, 100 do session.press_keys("-k", "Prior") session.wait_ms(50) end
+		session.measure_app_memory("scrolled down and up, pass " .. pass, { is_immediate = true })
+	end
+	session.close_windows_except("small.txt")
+	session.open_paths(session.sample_folder .. "/previews")
+	session.measure_app_memory("previews closed and opened again", { is_immediate = true })
+	session.close_windows_except("small.txt")
+	session.measure_app_memory("previews closed")
+	session.open_paths(session.sample_folder .. "/pictures/picture 001.jpg")
+	for _ = 1, 50 do session.press_keys("-M", "alt", "-k", "Next", "-m", "alt") session.wait_ms(300) end
+	session.measure_app_memory("after 50 pictures", { is_immediate = true })
+	session.close_windows_except("small.txt")
+	session.open_paths(session.sample_folder .. "/film_1080p.mp4")
+	session.press_keys("-k", "space")
+	session.wait_ms(20000)
+	session.measure_app_memory("film shown for 20 s", { is_immediate = true })
+	session.close_windows_except("small.txt")
+	session.wait_ms(30000)
+	session.measure_app_memory("closed")
+	session.wait_ms(30000)
+	session.measure_app_memory("idle for 30 s again", { is_immediate = true })
+end)
+
 -- Use over a long time, compressed: many repetitions with little waiting.
 local function add_reopening(name, sample, round_count, measured_every)
 	add_scenario("reopen_" .. name, { sample }, function(session)
@@ -143,7 +216,20 @@ add_scenario("scroll_previews", { "previews" }, function(session)
 		session.measure_app_memory("scrolled up, pass " .. pass)
 	end
 	session.close_all_windows()
+	-- Previews of a closed folder are kept for up to 20 seconds.
+	session.wait_ms(25000)
 	session.measure_app_memory("closed", { writes_object_report = true })
+end)
+add_scenario("lua_objects_after_scrolling_previews", { "previews" }, function(session)
+	session.start_app({})
+	session.close_all_windows()
+	session.open_paths(session.sample_folder .. "/previews")
+	session.press_keys("-M", "ctrl", "-k", "2", "-m", "ctrl")
+	for _, key in ipairs({ "Next", "Prior" }) do for _ = 1, 150 do
+		session.press_keys("-k", key)
+		session.wait_ms(100)
+	end end
+	session.measure_app_memory("scrolled down and up", { writes_object_report = true })
 end)
 -- Clipboard history is on by default. wl-copy is another program, as when something is copied in a browser.
 add_scenario("copy_texts", { "folder_small" }, function(session)

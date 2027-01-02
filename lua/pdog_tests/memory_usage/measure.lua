@@ -192,6 +192,7 @@ local function create_app_session(scratch_folder, scenario_name)
 		local is_stable = not options.is_immediate and session.wait_until_stable(options.max_wait_ms)
 		local measurement = process_memory.measure_processes(list_app_process_ids())
 		measurement.label, measurement.is_stable = label, is_stable
+		measurement.processor_seconds = process_memory.read_quick_total(list_app_process_ids()).cpu_ticks / KERNEL_TICKS_PER_SECOND
 		measurement.windows = session.list_windows()
 		if session.can_report_heap then
 			session.has_written_object_report = options.writes_object_report
@@ -199,12 +200,21 @@ local function create_app_session(scratch_folder, scenario_name)
 			if options.writes_object_report then script_host.replace_file(scratch_folder .. "/results/" .. scenario_name .. "." .. label:gsub("[^%w]+", "_") .. ".heap", report) end
 			measurement.lua_bytes_before_collection, measurement.lua_bytes_after_collection = tonumber(report:match("before_collection\t(%S+)")), tonumber(report:match("after_collection\t(%S+)"))
 			for name, bytes in report:gmatch("(allocator_[%w_]+)\t(%d+)") do measurement[name] = tonumber(bytes) end
+			for name, value in report:gmatch("(work_between_waits_[%w_]+)\t(%S+)") do measurement[name] = tonumber(value) end
 		end
 		script_host.append_to_file(results_path, plain_json.serialize_plain_json(measurement) .. "\n")
 		local names = {}
 		for _, process in ipairs(measurement.processes) do names[#names + 1] = ("%s %.1f"):format(process.name, process.anonymous / 2 ^ 20) end
 		print(("%-28s %-34s total %7.1f  anonymous %6.1f  shared %6.1f  graphics %6.1f  files %5.1f MiB%s  [%s]%s"):format(scenario_name, label, measurement.total / 2 ^ 20, measurement.anonymous / 2 ^ 20, measurement.shared_memory / 2 ^ 20,
 			measurement.graphics / 2 ^ 20, measurement.file_backed / 2 ^ 20, is_stable and "" or " (still changing)", table.concat(names, ", "), measurement.lua_bytes_before_collection and ("  Lua %.1f%s"):format(measurement.lua_bytes_before_collection / 2 ^ 20, measurement.lua_bytes_after_collection and (", without garbage %.1f"):format(measurement.lua_bytes_after_collection / 2 ^ 20) or "") or ""))
+		local processor_times = {}
+		for _, process_id in ipairs(list_app_process_ids()) do
+			local seconds = process_memory.read_quick_total({ process_id }).cpu_ticks / KERNEL_TICKS_PER_SECOND
+			if seconds >= 0.1 then processor_times[#processor_times + 1] = ("%s %.2f"):format((script_host.files.read_file("/proc/" .. process_id .. "/comm") or ""):gsub("\n", ""), seconds) end
+		end
+		print(("    processor time of these processes so far %.2f s (%s)%s"):format(measurement.processor_seconds, table.concat(processor_times, ", "), measurement.work_between_waits_count and ("; since the last measurement the app worked %d times between two waits: 99%% at most %.1f ms, longest %.1f ms, %d above 16 ms, %d above 50 ms; in processor time longest %.1f ms, %d above 16 ms, %d above 50 ms"):format(
+			measurement.work_between_waits_count, measurement.work_between_waits_percentile_99_ms, measurement.work_between_waits_longest_ms, measurement.work_between_waits_count_above_16_ms, measurement.work_between_waits_count_above_50_ms,
+			measurement.work_between_waits_longest_processor_ms, measurement.work_between_waits_count_above_16_processor_ms, measurement.work_between_waits_count_above_50_processor_ms) or ""))
 		io.stdout:flush()
 		return measurement
 	end
@@ -231,6 +241,8 @@ script_host.run_main_and_exit("measure.lua", function()
 	if scenario_names[1] == "all" then scenario_names = scenario_names_in_order end
 	for _, name in ipairs(scenario_names) do if not scenario_by_name[name] then script_host.fail("no scenario is called " .. name .. ". There are: " .. table.concat(scenario_names_in_order, ", ")) end end
 	if not is_inside_sandbox then return start_inside_sandbox(scratch_folder, scenario_names) end
+	-- Otherwise a program started here could replace the sockets of the person's session, such as that of the D-Bus session bus.
+	if #script_host.list_names("/run/user") > 0 then script_host.fail("/run/user isn't empty in the sandbox, so nothing is started") end
 	local wanted_sample_names = {}
 	for _, name in ipairs(scenario_names) do for _, sample in ipairs(scenario_by_name[name].sample_names) do wanted_sample_names[sample] = true end end
 	dofile(memory_usage_folder .. "/sample_files.lua")(script_host, scratch_folder .. "/samples", wanted_sample_names)

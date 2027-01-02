@@ -55,6 +55,34 @@ SAMPLE_FILE_GENERATORS["source.lua"] = function(script_host, path)
 	for index = 1, 3000 do lines[index] = ("local function calculate_%d(first, second)\n\tif first > second then return first - second end -- %d\n\treturn \"text\" .. second\nend\n"):format(index, index) end
 	script_host.replace_file(path, table.concat(lines))
 end
+-- A small file of each of many kinds that differ in which part of the app shows them.
+SAMPLE_FILE_GENERATORS["various_kinds"] = function(script_host, path)
+	local function write(name, content) script_host.replace_file(path .. "/" .. name, content) end
+	local function repeat_numbered(format, count)
+		local parts = {}
+		for index = 1, count do parts[index] = (format:gsub("#", tostring(index))) end
+		return table.concat(parts)
+	end
+	write("document.md", "# Title\n\n" .. repeat_numbered("Paragraph # with **bold** text and $x_# = \\frac{a}{\\sqrt{b + #}}$.\n\n| a | b |\n| --- | --- |\n| # | two |\n\n---\n\n", 30))
+	write("page.html", "<!DOCTYPE html><title>Page</title><style>p { color: teal }</style>" .. repeat_numbered("<p>Paragraph # <i>of a page</i></p><hr><details><summary>More</summary>text</details>", 60))
+	write("table.csv", "number,name,value\n" .. repeat_numbered("#,entry #,0.#\n", 500))
+	write("data.json", "[" .. repeat_numbered("{\"number\": #, \"list\": [1, 2, 3]}, ", 300) .. "null]\n")
+	write("calendar.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\n" .. repeat_numbered("BEGIN:VEVENT\r\nUID:event#\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:202601#T100000Z\r\nSUMMARY:Event #\r\nEND:VEVENT\r\n", 9):gsub("202601(%d)T", "2026010%1T") .. "END:VCALENDAR\r\n")
+	write("person.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Made Up\r\nEMAIL:made.up@example.com\r\nEND:VCARD\r\n")
+	write("drawing.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300">' .. repeat_numbered('<circle cx="#0" cy="50" r="9" fill="teal"/>', 40) .. "</svg>\n")
+	write("script.lua", repeat_numbered("local function calculate_#(first) return first * # end\n", 300))
+	-- ustar with files of 20 bytes.
+	local archive = {}
+	for index = 1, 20 do
+		local header = ("member %02d.txt"):format(index) .. ("\0"):rep(87) .. "0000644\0" .. "0000000\0" .. "0000000\0" .. "00000000024\0" .. "00000000000\0" .. "        " .. "0" .. ("\0"):rep(100) .. "ustar\00000" .. ("\0"):rep(247)
+		local checksum = 0
+		for position = 1, #header do checksum = checksum + header:byte(position) end
+		archive[#archive + 1] = header:sub(1, 148) .. ("%06o\0 "):format(checksum) .. header:sub(157) .. ("x"):rep(20) .. ("\0"):rep(492)
+	end
+	write("archive.tar", table.concat(archive) .. ("\0"):rep(1024))
+	run_ffmpeg(script_host, { "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "20", path .. "/silence.flac" })
+	run_ffmpeg(script_host, { "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10", "-t", "2", path .. "/animation.gif" })
+end
 -- PDF 1.4 with text on each page.
 SAMPLE_FILE_GENERATORS["pages.pdf"] = function(script_host, path)
 	local page_count = 100

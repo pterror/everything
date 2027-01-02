@@ -457,7 +457,10 @@ function M.create_computer(options)
 
 	local get_storage_properties = file_system_info.create_storage_properties_function(files)
 
-	local garbage_collection = idle_garbage_collection.create_idle_garbage_collection(options.collector, process_functions.now_ms)
+	local garbage_collection = idle_garbage_collection.create_idle_garbage_collection(options.collector, process_functions.now_ms, function()
+		local own_gpu_process = window_gpu_process
+		if own_gpu_process then own_gpu_process:release_unreachable_memory() end
+	end)
 
 	local computer = {
 		getenv = options.getenv,
@@ -466,7 +469,7 @@ function M.create_computer(options)
 			for variable in (read_file("/proc/self/environ") or ""):gmatch("%Z+") do variables[#variables + 1] = variable end
 			return variables
 		end,
-		create_idle_garbage_collector = garbage_collection.create_idle_garbage_collector,
+		garbage_collection_scheduler = garbage_collection.garbage_collection_scheduler,
 		collect_garbage_for_ms = garbage_collection.collect_garbage_for_ms,
 		set_frequent_garbage_collection = garbage_collection.set_frequent_garbage_collection,
 		now_ms = process_functions.now_ms,

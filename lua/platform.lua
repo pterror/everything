@@ -11,6 +11,12 @@ local collector = {
 	run_step = function() return collectgarbage("step", 0) end,
 	collect_fully = function() collectgarbage() end,
 	set_pause = function(percent) collectgarbage("setpause", percent) end,
+	set_automatic_collection_threshold = function(threshold_kb)
+		-- "restart" with -1 sets the threshold to the current memory times the pause (LUA_GCRESTART in LuaJIT's lj_api.c).
+		local previous_pause_percent = collectgarbage("setpause", math.max(100, math.floor(threshold_kb / collectgarbage("count") * 100)))
+		collectgarbage("restart", -1)
+		collectgarbage("setpause", previous_pause_percent)
+	end,
 	discard_compiled_code = function() jit.flush() end,
 }
 

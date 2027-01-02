@@ -46,7 +46,7 @@ local function respond(urgency, display_duration, create_steps)
 	local windows = shows.new({ now_ms = function() return comp.now end, find_window_role_error = function() return nil end, open_window = function(options, role)
 		window_role = role
 		return comp:open({ width = options.width, height = options.height }), nil
-	end })
+	end, garbage_collection_scheduler = support.never_collecting_garbage_collection_scheduler })
 	local function nothing() end
 	local settings = own_settings.new({ description = { names = {}, initially_expanded_paths = {}, has_all = true }, now_ms = function() return 0 end, wake = nothing, told = nothing, problem = nothing,
 		read = function() return "" end, write = nothing })

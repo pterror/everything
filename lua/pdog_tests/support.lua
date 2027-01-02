@@ -180,6 +180,9 @@ function M.weighing(weight)
 	return weighing.create_font_list({ assert(weighing.load_face(M.WEIGHTS, 0, { wght = weight })) })
 end
 
+-- For windows whose tests don't depend on when memory is freed.
+M.never_collecting_garbage_collection_scheduler = { record_user_activity = function() end, request_memory_release = function() end, collect_garbage_before_waiting = function(max_wait_ms) return max_wait_ms end }
+
 -- What becomes of plain data that is written down and read again.
 function M.through_text(value)
 	local plain = require("object_store.lua_table_text")

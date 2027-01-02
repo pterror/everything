@@ -17,6 +17,7 @@ local libc = require("c.libc")
 local memories = require("bind.memory")
 local linux_files = require("linux.files")
 local png = require("draw.png_decoder")
+local idle_garbage_collection = require("computer.idle_garbage_collection")
 local socket_event_loops = require("linux.socket_event_loop")
 local descriptors = require("linux.descriptors")
 local windows = require("window.window")
@@ -43,7 +44,7 @@ local windows = require("window.window")
 --:     remove = Function({ Rest(String) }, {}), sqlite = c_sqlite.Library, harfbuzz = c_harfbuzz.Library, hb = harfbuzz.HarfBuzz,
 --:     fonts = Function({ Optional(String), Optional(fonts.SystemFonts) }, { fonts.Fonts }),
 --:     blend_premultiplied_pixels_source_over = vector_operation_interface.PixelRowOperationFunction,
---:     vector_operation_compiler = vector_operation_interface.VectorOperationCompiler }
+--:     vector_operation_compiler = vector_operation_interface.VectorOperationCompiler, never_collecting_garbage_collection_scheduler = idle_garbage_collection.GarbageCollectionScheduler }
 --: extends(Support, platform_interface.VectorOperationCompilerHolder)
 --: extends(Support, premultiplied_source_over_blending.PremultipliedSourceOverBlendingHolder)
 

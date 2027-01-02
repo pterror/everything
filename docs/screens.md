@@ -53,6 +53,8 @@ The alternatives, and why not:
 - No Vulkan loader library is needed (NixOS has none next to its drivers): the process opens the driver through the loader's driver interface.
 - The sandbox needs `/sys` [T].
 - A picture drawn on one card can be shown by a compositor on another, in a layout both support [T].
+- **Graphics memory is freed by counted bytes.** Lua's garbage collector doesn't see the size of buffers and images, so the process counts what it drops and starts a collection itself: at 64 MiB,
+  or 2 s after something was dropped. The app releases the images whose pixels were garbage at its own last collection.
 - Crashes happen: AMD's driver segfaulted when asked for a 0x0 picture [T].
 - NVIDIA's proprietary driver has never been tried. It exists only for glibc, has to match its kernel module exactly, and doesn't attach implicit fences to buffers
   ([an NVIDIA developer](https://gitlab.freedesktop.org/xorg/xserver/-/merge_requests/967)) [R]. [NVK](https://phoronix.com/news/NVK-Mesa-26.2-Performance) is still slower.

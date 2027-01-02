@@ -16,19 +16,23 @@ ChangeLog.__index = ChangeLog
 
 -- The readers of one key. readers_by_key is the map that has this entry. The entry is removed with its last reader, so unread keys cost
 -- nothing.
---: KeyReaders = { is_reader = Map(ChangeReader, Boolean), reader_count = Number, key = String, readers_by_key = Map(String, KeyReaders) }
+-- on_readers_removed: of the ChangeLog.
+--: KeyReaders = { is_reader = Map(ChangeReader, Boolean), reader_count = Number, key = String, readers_by_key = Map(String, KeyReaders), on_readers_removed = Optional(Function({}, {})) }
 -- read_keys: the entries that contain this reader, for removing it before it runs again.
 --: ChangeReader = { is_invalidated = Boolean, read_keys = List(KeyReaders), on_invalidated = Function({ ChangeReader }, {}) }
 
 local current_reader = nil
 --: is(current_reader, Optional(ChangeReader))
 
-function M.create_change_log()
+-- on_readers_removed(): Called when a key has lost its last reader, for freeing what nothing shows anymore. A reader that runs again also causes this, just before it reads the key again, so
+-- is_key_read only tells later whether the key is still needed.
+function M.create_change_log(on_readers_removed)
+	--: is(on_readers_removed, Optional(Function({}, {})))
 	--: returns(ChangeLog)
 	local log, readers = {}, {}
 	--: is(log, Map(Number, String))
 	--: is(readers, Map(String, KeyReaders))
-	return setmetatable({ version = 0, log = log, readers = readers }, ChangeLog)
+	return setmetatable({ version = 0, log = log, readers = readers, on_readers_removed = on_readers_removed }, ChangeLog)
 end
 
 -- on_invalidated(reader): Called once after each track_reads, when a key that was read there changes. reader.is_invalidated is already
@@ -47,7 +51,10 @@ function M.stop_tracking_reads(reader)
 	for _, key_readers in ipairs(reader.read_keys) do
 		if key_readers.is_reader[reader] then
 			key_readers.is_reader[reader], key_readers.reader_count = nil, key_readers.reader_count - 1
-			if key_readers.reader_count == 0 and key_readers.readers_by_key[key_readers.key] == key_readers then key_readers.readers_by_key[key_readers.key] = nil end
+			if key_readers.reader_count == 0 and key_readers.readers_by_key[key_readers.key] == key_readers then
+				key_readers.readers_by_key[key_readers.key] = nil
+				if key_readers.on_readers_removed then key_readers.on_readers_removed() end
+			end
 		end
 	end
 	reader.read_keys = {}
@@ -86,13 +93,19 @@ function ChangeLog:record_read(key)
 	local reader = current_reader
 	if not reader then return end
 	local existing_key_readers = self.readers[key]
-	local key_readers = existing_key_readers or { is_reader = {}, reader_count = 0, key = key, readers_by_key = self.readers }
+	local key_readers = existing_key_readers or { is_reader = {}, reader_count = 0, key = key, readers_by_key = self.readers, on_readers_removed = self.on_readers_removed }
 	--: is(key_readers, KeyReaders)
 	if not key_readers.is_reader[reader] then
 		key_readers.is_reader[reader], key_readers.reader_count = true, key_readers.reader_count + 1
 		reader.read_keys[#reader.read_keys + 1] = key_readers
 	end
 	if not existing_key_readers then self.readers[key] = key_readers end
+end
+
+function ChangeLog:is_key_read(key)
+	--: is(key, String)
+	--: returns(Boolean)
+	return self.readers[key] ~= nil
 end
 
 -- Notifies the readers of a key without logging a change. For state that is derived from the objects, such as the progress of a list.
@@ -110,6 +123,7 @@ function ChangeLog:notify_readers(key)
 			reader.on_invalidated(reader)
 		end
 	end
+	if self.on_readers_removed then self.on_readers_removed() end
 end
 
 function ChangeLog:record_change(key)

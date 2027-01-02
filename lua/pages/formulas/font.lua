@@ -100,7 +100,7 @@ function M.get_math_font(face)
 	-- numberOfHMetrics in hhea. Glyphs without an entry in hmtx have the advance of the last entry.
 	local hhea = face.harfbuzz_face:read_table("hhea")
 	local width_count = hhea and read_unsigned(hhea, 34) or 1
-	local math_font = setmetatable({ horizontal_metrics_table = face.harfbuzz_face:read_table("hmtx") or "", width_count = width_count, face = face, math_table = constants_offset and math_table or nil, has_math_table = constants_offset ~= nil and math_table ~= nil, constants = constants, x_height = x_height }, MathFont)
+	local math_font = setmetatable({ horizontal_metrics_table = face.harfbuzz_face:read_table("hmtx") or "", width_count = width_count, math_table = constants_offset and math_table or nil, has_math_table = constants_offset ~= nil and math_table ~= nil, constants = constants, x_height = x_height }, MathFont)
 	--: is(math_font.math_table, Optional(String))
 	math_fonts_by_face[face] = math_font
 	return math_font

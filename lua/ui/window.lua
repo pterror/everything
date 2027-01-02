@@ -23,6 +23,7 @@ local page_description = require("ui.page_description")
 local element_tree = require("ui.element_tree")
 local text_field_renderer = require("ui.text_field_renderer")
 local windows = require("window.window")
+--: local idle_garbage_collection = require("computer.idle_garbage_collection")
 
 
 local band, bor, lshift, rshift = bit.band, bit.bor, bit.lshift, bit.rshift
@@ -31,7 +32,6 @@ local ceil, floor, huge, max, min = math.ceil, math.floor, math.huge, math.max, 
 local M = {}
 
 -- What the operating system provides (linux.system).
--- create_idle_garbage_collector, collect_garbage_for_ms: give back memory while the program has nothing else to do.
 local WindowSystem = {} --: is_interface(WindowSystem)
 function WindowSystem.now_ms()
 	--: returns(Number)
@@ -41,8 +41,8 @@ function WindowSystem.open_window(window_options, window_role)
 	--: returns(Optional(windows.Window), Optional(String))
 end
 WindowSystem.find_window_role_error = {} --: is_interface_field(WindowSystem.find_window_role_error, Optional(Function({ window_roles.WindowRole }, { Optional(String) })))
-WindowSystem.create_idle_garbage_collector = {} --: is_interface_field(WindowSystem.create_idle_garbage_collector, Optional(Function({ Boolean }, { Optional(Function({ Number }, { Boolean })) })))
-WindowSystem.collect_garbage_for_ms = {} --: is_interface_field(WindowSystem.collect_garbage_for_ms, Optional(Function({ Number }, { Boolean })))
+WindowSystem.garbage_collection_scheduler = {} --: is_interface_field(WindowSystem.garbage_collection_scheduler, idle_garbage_collection.GarbageCollectionScheduler)
+--: extends(WindowSystem, idle_garbage_collection.GarbageCollectionSchedulerHolder)
 -- A menu for the right button and the menu key where nothing else in the window uses them. It can extend beyond the window.
 --: WindowMenu = { style_sheet = style_sheets.StyleSheet, list_items = Function({}, { List(page_description.MenuItem) }) }
 -- The exchange of data with other programs. Element paths are listed from the inside out.
@@ -814,14 +814,16 @@ end
 
 -- How long to wait until the desktop gives a new window the focus. After that, keys go to the window where they are pressed.
 local NEW_WINDOW_FOCUS_TIMEOUT_MS = 1000
--- Memory is freed after IDLE_COLLECTION_DELAY_MS without events. If there is no such pause for MAX_COLLECTION_INTERVAL_MS, for example
--- while a film is playing, it's freed between frames, in steps of at most COLLECTION_STEP_MS.
-local IDLE_COLLECTION_DELAY_MS, MAX_COLLECTION_INTERVAL_MS, COLLECTION_STEP_MS = 400, 10000, 3
--- How long after closing a window its memory is freed a second time.
-local SECOND_COLLECTION_DELAY_MS = 2000
 
 local Windows = {}
 Windows.__index = Windows
+
+-- Frees memory in the next pause. Must be called when the content of a window isn't needed anymore.
+local function request_memory_release(self)
+	--: is(self, Windows)
+	--: returns()
+	self.system.garbage_collection_scheduler.request_memory_release(true)
+end
 
 -- on_data_copied: receives everything that is copied in any of the windows, such as for a clipboard history. Returns what to put on the
 -- clipboard.
@@ -911,7 +913,7 @@ local function create_content_handle(self, window_content, title, own_content)
 					hidden_content.is_closed = true
 					hidden_content.on_closed()
 					native.content_count = native.content_count - 1
-					self.has_freed = true
+					request_memory_release(self)
 					return create_content_handle(self, window_content, new_options.title, new_content), nil
 				end
 			end
@@ -934,7 +936,7 @@ local function create_content_handle(self, window_content, title, own_content)
 			if initial_size then width, height = initial_size.width, initial_size.height elseif compute_size then width, height = compute_size(window:get_available_size()) end
 			if width ~= current_width or height ~= current_height then window:move_and_resize(function() return { x = 0, y = 0, width = width, height = height } end, function() end) end
 		end
-		self.has_freed = true
+		request_memory_release(self)
 		return create_content_handle(self, window_content, new_options.title, nil), nil
 	end, add_content = function(new_options)
 		if window_content.is_closed then return nil, "the window was closed" end
@@ -1080,21 +1082,10 @@ function Windows:has_open_windows()
 	return #self.window_contents > 0
 end
 
--- Frees memory before the next wait. Must be called when something large isn't needed anymore.
-function Windows:request_memory_release()
-	--: returns()
-	self.has_freed = true
-end
-
 -- Handles events until the last window is closed.
 function Windows:run()
 	--: returns()
-	-- last_collection_ms: when memory was last freed. is_clean: whether memory was freed since the last event.
-	-- second_collection_ms: when to free memory a second time. The work that a closed window has started only ends at its next step and
-	-- keeps its data until then.
-	-- collect_garbage_step: frees memory in steps while there is nothing else to do.
-	local collect_garbage_step = nil --: is(collect_garbage_step, Optional(Function({ Number }, { Boolean })))
-	local was_window_closed, last_event_ms, last_collection_ms, is_clean, second_collection_ms = false, self.system.now_ms(), self.system.now_ms(), true, nil --: is(second_collection_ms, Optional(Number))
+	local garbage_collection_scheduler = self.system.garbage_collection_scheduler
 	while #self.window_contents > 0 do
 		local ms_until_timer_by_index, frame_start_ms = {}, self.system.now_ms()
 		--: is(ms_until_timer_by_index, Map(Number, Number))
@@ -1113,42 +1104,14 @@ function Windows:run()
 				max_wait_ms = max_wait_ms < 0 and remaining_ms or min(max_wait_ms, remaining_ms)
 			end
 		end
-		local create_idle_garbage_collector = self.system.create_idle_garbage_collector
-		if self.has_freed then self.has_freed, was_window_closed, is_clean = false, true, false end
-		local collect_garbage_for_ms = self.system.collect_garbage_for_ms
-		if collect_garbage_for_ms and not is_clean and now_ms - last_collection_ms >= MAX_COLLECTION_INTERVAL_MS and now_ms - last_event_ms < IDLE_COLLECTION_DELAY_MS and max_wait_ms ~= 0 then
-			-- Use at most half of the remaining time, so that the next task isn't late.
-			local start_ms = now_ms
-			local is_finished = collect_garbage_for_ms(max_wait_ms < 0 and COLLECTION_STEP_MS or min(COLLECTION_STEP_MS, max_wait_ms / 2))
-			now_ms = self.system.now_ms()
-			if is_finished then last_collection_ms = now_ms end
-			if max_wait_ms > 0 then max_wait_ms = max(0, ceil(max_wait_ms - (now_ms - start_ms))) end
-		end
-		-- This can take longer than a frame, so only do it during a pause.
-		local collection_deadline_ms = second_collection_ms
-		if not is_clean then collection_deadline_ms = last_event_ms + IDLE_COLLECTION_DELAY_MS end
-		if max_wait_ms ~= 0 and create_idle_garbage_collector and collection_deadline_ms then
-			local remaining_ms = max(0, ceil(collection_deadline_ms - now_ms))
-			if remaining_ms == 0 then
-				local is_second_collection_due = second_collection_ms ~= nil and now_ms >= second_collection_ms
-				collect_garbage_step = create_idle_garbage_collector(was_window_closed or is_second_collection_due)
-				if was_window_closed then second_collection_ms = now_ms + SECOND_COLLECTION_DELAY_MS elseif is_second_collection_due then second_collection_ms = nil end
-				was_window_closed, last_collection_ms, is_clean = false, now_ms, true
-			else max_wait_ms = max_wait_ms < 0 and remaining_ms or min(max_wait_ms, remaining_ms) end
-		end
-		if collect_garbage_step and max_wait_ms ~= 0 then
-			if collect_garbage_step(COLLECTION_STEP_MS) then collect_garbage_step = nil else max_wait_ms = 0 end
-		end
+		max_wait_ms = garbage_collection_scheduler.collect_garbage_before_waiting(max_wait_ms)
 		-- The loop includes windows that are opened during it.
 		local open_contents = {}
 		--: is(open_contents, List(WindowContent))
 		for i, window_content in ipairs(self.window_contents) do
 			self.last_used_window, self.activation_token = window_content.window, nil
 			local events = window_content.window:poll(i == 1 and max_wait_ms or 0)
-			if #events > 0 then 
-				last_event_ms = self.system.now_ms()
-				if is_clean then last_collection_ms, is_clean = last_event_ms, false end
-			end
+			if #events > 0 then garbage_collection_scheduler.record_user_activity() end
 			local handle_events, is_open = window_content.handle_events, true
 			is_open = handle_events(events, function(event)
 				-- An earlier event has changed the content of the window. The new content gets the remaining events.
@@ -1171,7 +1134,7 @@ function Windows:run()
 						hidden_content.is_closed = true
 						hidden_content.on_closed()
 						window_content.shared_window.content_count = window_content.shared_window.content_count - 1
-						self.has_freed = true
+						request_memory_release(self)
 					end
 				end
 				-- The current content was closed, so show another one.
@@ -1183,7 +1146,8 @@ function Windows:run()
 					on_closed()
 					window_content.shared_window.content_count = window_content.shared_window.content_count - 1
 					next_content.on_shown(input_state)
-					is_open, self.has_freed = true, true
+					is_open = true
+					request_memory_release(self)
 				end
 			end
 			if is_open then
@@ -1196,7 +1160,8 @@ function Windows:run()
 				window_content.on_closed()
 				window_content.window:close()
 				-- Don't keep a reference to the closed window, because that would keep all of its content in memory.
-				self.last_used_window, was_window_closed, is_clean = nil, true, false
+				self.last_used_window = nil
+				request_memory_release(self)
 			end
 		end
 		self.window_contents = open_contents
