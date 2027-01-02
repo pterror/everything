@@ -12,7 +12,7 @@ lua/actions/usage_tracker.lua ActionUsage: weight
 lua/actions/usage_tracker.lua ContextUsage: clock
 lua/agent_sessions/claude_code.lua Options: tools known model_name
 lua/agent_sessions/claude_code.lua From: id up_to
-lua/agent_sessions/claude_code.lua Sent: told is_over
+lua/agent_sessions/running_session.lua UnansweredSentMessage: told is_over
 lua/agent_sessions/claude_code.lua -: entry live
 lua/agent_sessions/claude_jsonl.lua Told: discriminator entry
 lua/agent_sessions/claude_jsonl.lua Begins: discriminator tool_id entry
@@ -23,7 +23,6 @@ lua/agent_sessions/claude_saved_sessions.lua Use: input output
 lua/agent_sessions/codex.lua Options: tools known model_name
 lua/agent_sessions/codex.lua From: up_to
 lua/agent_sessions/codex.lua Thread: id live turn entries last
-lua/agent_sessions/codex.lua Sent: told is_over
 lua/agent_sessions/codex.lua Early: name given
 lua/agent_sessions/codex_saved_sessions.lua Options: tools known folder
 lua/agent_sessions/codex_saved_sessions.lua Outcome: how result files
@@ -197,7 +196,6 @@ lua/bind/core.lua Outside: uncompiled
 lua/bind/core.lua Core: state digest count open load view memory share result_of tools channel_test all
 lua/bind/core.lua Taken: from size is_written
 lua/bind/core.lua Lent: memory index link before cell
-lua/bind/core.lua State: is_in_use
 lua/bind/declarations.lua Attribute: name arguments
 lua/bind/declarations.lua Function_: name type symbol from to attributes is_inline
 lua/bind/declarations.lua Declarator: name type at
@@ -479,9 +477,7 @@ lua/commands/argument_list.lua Argument: words
 lua/commands/argument_list.lua Call: program arguments
 lua/commands/path_capabilities.lua PathCapability: path access
 lua/wayland/background_blur.lua BackgroundBlurOptions: connection compositor_id
-lua/wayland/buffer_pool.lua SurfaceBuffer: id width height shared_memory pixels card painter is_in_use
 lua/wayland/buffer_pool.lua BufferPoolOptions: connection shm_id memory glyph_images card dmabuf is_translucent create_shared_memory
-lua/wayland/buffer_pool.lua GpuImage: card id width height painter
 lua/wayland/layer.lua LayerSurfaceOptions: connection surface_id on_closed namespace
 lua/wayland/other_windows.lua WindowIdentity: title process_id application_id
 lua/wayland/sway.lua ContainerPosition: next_id
@@ -847,7 +843,7 @@ lua/draw/png_decoder.lua InterlacePass: width height layout
 lua/draw/png_decoder.lua ImageHeader: width height bit_depth color_type passes
 lua/draw/png_decoder.lua SampleFormat: color_type bit_depth palette
 lua/draw/png_decoder.lua PngDecoder: decode
-lua/draw/raster.lua Surface: x0 y0 x1 y1 coverage_factory deferred_render_tasks painter
+lua/draw/raster.lua Surface: x0 y0 x1 y1 coverage_factory deferred_render_tasks
 lua/draw/raster.lua Segment: top bottom end_x start_x start_y
 lua/draw/resampled_image.lua TileImage: tile image tile_placement
 lua/draw/resampled_image.lua ImagePyramid: is_animated width height changes tile
@@ -996,7 +992,7 @@ lua/pdog/command_palette.lua Keys: shown listen
 lua/pdog/command_palette.lua Conditions: suggest tokens
 lua/pdog/command_palette.lua Options: conditions keys message list quit reopen sources chosen schedule complete open find_thumbnail_by_address get_theme blank now_ms find_accepted_media_type on_drop_or_paste on_closed
 lua/pdog/command_palette.lua Finder: listed words close copy
-lua/pdog/command_palette.lua -: source asked place
+lua/pdog/command_palette.lua -: asked place
 lua/pdog/finding_in_files.lua Options: search coloring
 lua/pdog/finding_in_files.lua Matched: match content
 lua/pdog/finding_in_files.lua Language: name outer code
@@ -1532,7 +1528,6 @@ lua/pdog/viewers/video.lua Beside: path name tag
 lua/pdog/viewers/video.lua Text: id label path
 lua/pdog/viewers/video.lua Kept: at volume is_muted speed sound text
 lua/pdog/viewers/folder.lua -: key all
-lua/pdog/viewers/font.lua FontPreview: set_text set get_error_message
 lua/pdog/viewers/font.lua Hears: set_axis
 lua/pdog/viewers/font.lua Opened: faces names face close
 lua/pdog/viewers/font.lua Opener: open create_thumbnail
@@ -1549,7 +1544,7 @@ lua/pdog/viewers/pdf.lua Opened: document shown
 lua/pdog/viewers/pdf.lua About: host bytes
 lua/pdog/viewers/pdf.lua Opener: changes state about fetch stop open small
 lua/pdog/viewers/image.lua Solid: is_known rects
-lua/pdog/viewers/image.lua Showing: get_error_message stop large_image
+lua/pdog/viewers/image.lua Showing: stop large_image
 lua/pdog/viewers/image.lua FilledWith: picture part shapes is_mirrored
 lua/pdog/viewers/image.lua Again: opened
 lua/pdog/viewers/image.lua New: content read is_png format data_loss_message replace
@@ -1685,8 +1680,8 @@ lua/files/archive_writer.lua ArchiveWriterOptions: dependencies libarchive
 lua/files/archive_writer.lua ArchiveFormat: format_id format_label
 lua/files/archive_writer.lua PackedItemHeader: discriminator path changed_at_unix_seconds size_bytes is_program link_target
 lua/files/archive_writer.lua PackedItem: path entry
-lua/files/embedded_parts.lua EmbeddedPart: from_byte byte_count properties
-lua/files/embedded_parts.lua EmbeddedPartList: parts problems
+lua/files/embedded_part_list.lua EmbeddedPart: from_byte byte_count properties
+lua/files/embedded_part_list.lua EmbeddedPartList: parts problems
 lua/files/embedded_parts.lua EmbeddedPartsFormatOptions: event_loop name is_recognized
 lua/files/embedded_parts.lua EmbeddedFileOrigin: from_byte byte_count
 lua/files/read_ahead.lua ReadAhead: callback result
@@ -2027,7 +2022,6 @@ lua/browser_client/menus.lua Hold: x y held
 lua/browser_client/menus.lua Over: node is x y
 lua/browser_client/opening_boards.lua Options: palette boards side file_of image_of let_go browser
 lua/browser_client/opening_boards.lua Embedded: image why
-lua/browser_client/opening_fonts.lua Specimen: show close
 lua/browser_client/opening_fonts.lua ToShow: address names copy set_axis
 lua/browser_client/opening_fonts.lua Options: fonts file_of address_of picture_of ink
 lua/browser_client/opening_models.lua Options: browser models buffers file_of canvas_shown picture_at
@@ -2043,7 +2037,7 @@ lua/browser_client/javascript_modules.lua Shared: tabs_above log bindings
 lua/browser_client/javascript_modules.lua Shown: colors own activate active is_single name
 lua/browser_client/javascript_modules.lua Difference: before after
 lua/browser_client/javascript_modules.lua Bridge: picture_of native difference is_read_only is_text
-lua/browser_client/javascript_modules.lua DocumentOptions: documents color pictures picture_at file_of
+lua/browser_client/javascript_modules.lua DocumentOptions: documents pictures picture_at file_of
 lua/browser_client/javascript_modules.lua Helping: name wants colors ask
 lua/browser_client/javascript_modules.lua Parts: person_of colorer picture_of bytes canvas_shown picture_at image_of let_go
 lua/browser_client/remote_images.lua Opened: width height count has_alpha finest address tiles close problem shows_preview
@@ -3144,7 +3138,6 @@ lua/image/sandboxed_image_decoder.lua DecodedImageSource: track_index properties
 lua/image/sandboxed_image_decoder.lua OpenedImageFile: source alpha width height format
 lua/image/sandboxed_image_decoder.lua PendingTile: track_index codec_context
 lua/image/sandboxed_image_decoder.lua ImagePart: frame_number x y width height should_keep_stored_colors should_average_pixels should_read_16_bit_channels
-lua/image/sandboxed_image_encoder.lua Libraries: write
 lua/image/image_encoder.lua ImageEncodingRequest: format width height quality effort icc_profile
 lua/image/image_encoder.lua ImageEncoding: finish discard
 lua/image/encoded_image_cache.lua EncodedImageCacheOptions: event_loop
@@ -3524,7 +3517,8 @@ lua/tables/csv.lua Field: from to
 lua/tables/csv.lua Line: from to fields
 lua/tables/csv.lua Edits: parts called
 lua/tables/csv.lua Reading: at lines
-lua/tables/csv.lua Held: piece file separator marks count at is_whole trouble ensure from_byte content
+lua/tables/sequential_table.lua FileReading: ensure trouble count
+lua/tables/csv.lua Held: piece file separator marks at is_whole from_byte content
 lua/tables/csv.lua Said: as
 lua/tables/csv.lua Seen: has_names reads
 lua/tables/csv.lua Work: cells is_removed before
@@ -3589,7 +3583,7 @@ lua/tables/xlsx.lua Book: styles file shared parts
 lua/tables/xlsx.lua Cell: column from to look value is_shared shared
 lua/tables/xlsx.lua Line: from inner to number is_single is_hidden points is_high_fixed
 lua/tables/xlsx.lua Mark: piece at
-lua/tables/xlsx.lua Held: pieces marks last count before after is_whole trouble ensure
+lua/tables/xlsx.lua Held: pieces marks last before after is_whole
 lua/tables/xlsx.lua Work: was new
 lua/tasks/vtodo_task_list.lua TaskListDependencies: now_unix_seconds random_bytes
 lua/tasks/vtodo_task_list.lua Options: dependencies format zones_of local_time_zone name poll_ms
@@ -4267,7 +4261,6 @@ lua/wayland/touch.lua QueuedTouchEvent: event
 lua/wayland/touch.lua TouchHandlerOptions: get_pressed_modifiers emit
 lua/wayland/window.lua EventQueue: events callbacks
 lua/wayland/window.lua Seat: id version
-lua/wayland/window.lua ModifierState: group
 lua/wayland/window.lua HeldKey: keycode
 lua/wayland/window.lua ToplevelSession: manager_id session_id desktop_session_id
 lua/wayland/window.lua PendingConfigure: width height is_size_determined_by_desktop is_maximized
@@ -4718,3 +4711,8 @@ lua/declared_state/declared_state_target.lua TargetChangeImpossible: discriminat
 lua/declared_state/declared_state_target.lua TargetPlacementRequired: discriminator
 lua/declared_state/declared_state_target.lua UserAgreementMissing: discriminator
 lua/declared_state/declared_state_target.lua TargetChangeIncomplete: discriminator
+lua/game_engine_files/game_save.lua GameSaveValue: discriminator
+lua/game_engine_files/game_save.lua NewGameSaveValue: discriminator
+lua/game_engine_files/game_save.lua GameSaveChange: discriminator
+lua/game_engine_files/python_pickle.lua NewPickleValue: discriminator
+lua/game_engine_files/game_maker_data_layouts.lua DataLayout: discriminator

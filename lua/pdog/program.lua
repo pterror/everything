@@ -23,7 +23,7 @@
 --     journal: the state from the last run. now_unix_seconds, now_ms, wake: as in linux.system. log(message)
 --   Program_: start(): restores the windows of the last run; opens the command palette if there were none. asked(paths, token): the program was started, possibly while already running, to open these files and folders; without any, it opens the command palette. token: as for ui.window's in_name_of, or nil. is_opening(): a window is being opened, or something is still being written
 --     follow_keys(): asks the desktop for the keys from anywhere once more. offered_without_window(ids) -> those of these actions that can be done now without a window, and "find", with their labels
---     stays(): whether it's to go on without a window, until quit() is called. say(text): shows a message beside the front window. quit(): ends the program, and all windows are restored next time. is_ending(): whether that was called, or the desktop has ended. finish(): saves what isn't saved yet
+--     stays(): whether it's to go on without a window, until quit() is called. say(text): shows a message beside the front window. quit(): ends the program, and all windows are restored next time. is_ending(): whether that was called, or the desktop has ended. finish(): saves what isn't saved yet. rewrite_texts_typed_since_start(): as pdog.edited_texts'
 --     open_list(listed): opens the command palette with this list (finder's Listed). open(at, name): in a window. front() -> the path of what the front window shows, or nil
 --     confirm(asked): as in pdog.confirmation_dialog. small(at): the preview of a thing in the command palette, or nil until it's known
 --     act(id, args, token, asker, done): does an action that was asked for from outside (`pdog do`). args: a JSON object as text, or "". asker: pdog.external_questions' Asker, who gets its
@@ -358,6 +358,7 @@ end
 --:   quit = Function({}, {}),
 --:   is_ending = Function({}, { Boolean }),
 --:   finish = Function({}, {}),
+--:   rewrite_all_typed_texts = Function({}, {}),
 --:   open_list = Function({ finders.SearchableList }, { Optional(finders.Finder) }),
 --:   open = Function({ String, String }, {}),
 --:   front = Function({}, { Optional(String) }),
@@ -2159,7 +2160,7 @@ function M.new(folder_change_json_codecs, disk_addresses, expected_content_size_
 					local general = {} --: is(general, List(palettes.PaletteItem))
 					for _, one in ipairs(general_actions()) do
 						local person = o.shipped.people[one.id]
-						if person then general[#general + 1] = { key = "do " .. one.id, is_destructive = person.shows_danger, is_last = person.is_last, label = (one.label or person.label) .. (one.of and " “" .. one.of .. "”" or ""), search_terms = person.words, secondary_text = person.about or "", shortcut_text = bindings.find_command_key_label(bound, one.id), run = one.run } end
+						if person then general[#general + 1] = { key = "do " .. one.id, is_destructive = person.shows_danger, is_last = person.is_last, label = (one.label or person.label) .. (one.of and " “" .. one.of .. "”" or ""), alternative_palette_item_names = person.alternative_action_names, search_terms = person.words, secondary_text = person.about or "", shortcut_text = bindings.find_command_key_label(bound, one.id), run = one.run } end
 					end
 					all = general
 				end
@@ -2242,7 +2243,7 @@ function M.new(folder_change_json_codecs, disk_addresses, expected_content_size_
 					--: is(id, String); is(run, Function({}, {}))
 					--: returns()
 					local person = o.shipped.people[id]
-					if person and (typed ~= "" or not from) and finders.matches_word_prefixes(person.label .. " " .. (person.words or ""), typed) then out[#out + 1] = { item = { is_first = typed == "" or nil, is_destructive = person.shows_danger, key = "do " .. id, label = person.label, search_terms = person.words, secondary_text = "", run = run }, fit = nil } end
+					if person and (typed ~= "" or not from) and finders.matches_word_prefixes(person.label .. " " .. (person.words or ""), typed) then out[#out + 1] = { item = { is_first = typed == "" or nil, is_destructive = person.shows_danger, key = "do " .. id, label = person.label, alternative_palette_item_names = person.alternative_action_names, search_terms = person.words, secondary_text = "", run = run }, fit = nil } end
 				end
 				if o.anywhere then offer(has_key and "no_key_anywhere" or "key_anywhere", function() set_key(not has_key) end) end
 				-- A key from anywhere for each action that proposes one. The ids of these two are the action's with "_key", and "no_" before it.
@@ -2875,6 +2876,10 @@ function M.new(folder_change_json_codecs, disk_addresses, expected_content_size_
 			local searches = o.searches
 			local words = searches and searches.words_at(from.resource.address)
 			if searches and words and searches.has(words) then out[#out + 1] = { id = "remove_saved_search", run = function() searches.remove(words, function(change, why) from.on_action_finished(change, why) end) end } end
+			local extensions = o.started_extensions
+			for _, one in ipairs(extensions and extensions.extension_list_actions(from.resource.address) or {}) do
+				out[#out + 1] = { id = one.id, run = one.run }
+			end
 			return out
 		end,
 		pick_folder = function(from, got) open_finder(from, "folder", "", function(at) got(at) end, nil) end,
@@ -2966,6 +2971,8 @@ function M.new(folder_change_json_codecs, disk_addresses, expected_content_size_
 			hidden_on[own.id] = workspace
 			tell_hidden()
 		end, save_state_immediately = function() keep(nothing) end, edited = function(own, name, how, edit, field)
+			-- Only the text field of a page has no edit, and a page has another program.
+			if not edit then return end
 			done_in.heard(key_of(disk_addresses, own.resource.address), name, how, edit, field)
 			local history = o.history
 			if history then history.edited(edit, how, own.resource.address) end
@@ -3198,7 +3205,7 @@ function M.new(folder_change_json_codecs, disk_addresses, expected_content_size_
 		local out = {} --: is(out, List(String))
 		for i, root in ipairs(roots()) do out[i] = root.path end
 		return out
-	end, confirm = confirm, finish = function()
+	end, confirm = confirm, rewrite_all_typed_texts = done_in.rewrite_texts_typed_since_start, finish = function()
 		-- Whoever asked hears that nobody answers any more, so nothing waits for the person.
 		done_in.settle()
 		keep(nothing)

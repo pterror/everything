@@ -118,11 +118,6 @@ local function same_heading(a, b)
 	return folded(compared(a)) == folded(compared(b))
 end
 
-local function date_written(day)
-	--: is(day, days.Day)
-	--: returns(String)
-	return ("%04d-%02d-%02d"):format(day.year, day.month, day.day)
-end
 
 function M.notation(options)
 	--: is(options, Options)
@@ -428,7 +423,7 @@ function M.notation(options)
 			local own = settings[M.is_note(template) and template or template .. ".md"]
 			if own then
 				local _, hour, minute = clock.local_time_from_unix_seconds(clock.now_unix_seconds())
-				local filled = own:gsub("{{%s*title%s*}}", function() return title or "" end):gsub("{{%s*date%s*}}", function() return date_written(day) end):gsub("{{%s*time%s*}}", function() return ("%02d:%02d"):format(hour, minute) end)
+				local filled = own:gsub("{{%s*title%s*}}", function() return title or "" end):gsub("{{%s*date%s*}}", function() return days.format_day_as_iso_8601_date(day) end):gsub("{{%s*time%s*}}", function() return ("%02d:%02d"):format(hour, minute) end)
 				text = filled:gsub("{{%s*date%s*:([^{}]*)}}", function(format)
 					local other = day_names.moment(tostring(format))
 					return other and other.write(day) or nil

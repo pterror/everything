@@ -81,23 +81,13 @@ end
 
 local MODIFIER_NAMES = { Shift = true, Ctrl = true, Alt = true, Meta = true, Lock = true, Caps = true }
 
--- Returns the length of the UTF-8 sequence that begins with this byte, and the range of its second byte. The length is nil if no sequence
--- begins with it.
-local function get_utf8_sequence_bounds(first_byte)
-	if first_byte < 0x80 then return 1, 0x80, 0xbf end
-	if first_byte >= 0xc2 and first_byte <= 0xdf then return 2, 0x80, 0xbf end
-	if first_byte >= 0xe0 and first_byte <= 0xef then return 3, first_byte == 0xe0 and 0xa0 or 0x80, first_byte == 0xed and 0x9f or 0xbf end
-	if first_byte >= 0xf0 and first_byte <= 0xf4 then return 4, first_byte == 0xf0 and 0x90 or 0x80, first_byte == 0xf4 and 0x8f or 0xbf end
-	return nil, 0, 0
-end
-
 local function is_valid_utf8(text)
 	--: is(text, String)
 	--: returns(Boolean)
 	local position = 1
 	local first_byte = text:byte(1)
 	while first_byte do
-		local byte_count, min_byte, max_byte = get_utf8_sequence_bounds(first_byte)
+		local byte_count, min_byte, max_byte = utf8.get_utf8_sequence_length_and_second_byte_range(first_byte)
 		if not byte_count then return false end
 		for continuation_position = position + 1, position + byte_count - 1 do
 			local continuation_byte = text:byte(continuation_position)

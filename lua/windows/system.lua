@@ -24,8 +24,6 @@ local sandboxed_processes = require("sandboxed_process.process")
 local windows_sandboxed_processes = require("windows.sandboxed_process")
 local languages = require("writing.languages")
 local memories = require("bind.memory")
---: local vector_operation_interface = require("vector_operations.vector_operation_interface")
-local premultiplied_source_over_blending = require("draw.premultiplied_source_over_blending")
 local mixed_sound_output = require("audio_io.mixed_sound_output")
 local net_http = require("net.http")
 local networks = require("windows.network")
@@ -61,7 +59,9 @@ local file_watchers = require("windows.file_watcher")
 local window_roles = require("window.window_role")
 local win = require("c.win")
 local windows_window = require("windows.window")
+local windows_os_window_hiding = require("windows.window_hiding")
 local windows = require("window.window")
+--: local pixel_row_blenders = require("draw.pixel_row_blender")
 
 -- The same as on Linux.
 local GLYPH_CACHE_BYTES = 32 * 1024 * 1024
@@ -71,8 +71,8 @@ local ERROR_SHARING_VIOLATION = 32
 -- root: The folder of this program, as a path of lua/path.lua.
 -- name: The name of the folder that the app stores its files in; nil if it stores none.
 -- index_keeping: The script of the worker process that maintains search indexes.
---: SystemOptions = { collector = garbage_collection.LuaCollector, getenv = Function({ String }, { Optional(String) }), index_keeping = Optional(String), c = win.Library, hb = c_harfbuzz.Library, sqlite = Optional(c_sqlite.Library), tls = Optional(c_tls.Library), memory = memories.Memory, vector_operation_compiler = vector_operation_interface.VectorOperationCompiler, root = String, app_id = String, name = Optional(String), log = Function({ String }, {}) }
---: extends(SystemOptions, abilities.VectorOperationCompilerHolder)
+--: SystemOptions = { collector = garbage_collection.LuaCollector, getenv = Function({ String }, { Optional(String) }), index_keeping = Optional(String), c = win.Library, hb = c_harfbuzz.Library, sqlite = Optional(c_sqlite.Library), tls = Optional(c_tls.Library), memory = memories.Memory, pixel_row_blender = pixel_row_blenders.PixelRowBlender, root = String, app_id = String, name = Optional(String), log = Function({ String }, {}) }
+--: extends(SystemOptions, pixel_row_blenders.PixelRowBlenderHolder)
 --: extends(file_system.OpenFile, font_file.FontFile)
 --: extends(inflate.Decoder, net_http.ContentDecoder)
 
@@ -94,7 +94,6 @@ end
 return function(options)
 	--: is(options, SystemOptions)
 	--: returns(abilities.Computer)
-	local blend_premultiplied_pixels_source_over = premultiplied_source_over_blending.compile_premultiplied_source_over_blending(options.vector_operation_compiler)
 	local c, memory, log = options.c, options.memory, options.log
 	local now_ms, now_unix_seconds = c.win_now_ms, c.win_unix_time
 	local event_loop, file_access = windows_event_loops(c, log), file_modules(c, memory)
@@ -190,7 +189,7 @@ return function(options)
 	local data_exchange, monitor_list, window_event_dispatcher = data_exchanges(c, memory, log), monitor_lists(c, memory), window_events(c, memory, event_loop, log)
 	local monitor_change_handlers = {}
 	--: is(monitor_change_handlers, Map(windows.Window, Function({}, {})))
-	local window_system = { c = c, memory = memory, event_loop = event_loop, window_events = window_event_dispatcher, monitors = monitor_list, data_exchange = data_exchange, glyph_images = glyph_images, monitor_change_handlers = monitor_change_handlers, now_ms = now_ms, log = log, blend_premultiplied_pixels_source_over = blend_premultiplied_pixels_source_over }
+	local window_system = { c = c, memory = memory, event_loop = event_loop, window_events = window_event_dispatcher, monitors = monitor_list, data_exchange = data_exchange, glyph_images = glyph_images, monitor_change_handlers = monitor_change_handlers, window_hiding = windows_os_window_hiding.create_windows_os_window_hiding(), now_ms = now_ms, log = log, pixel_row_blender = options.pixel_row_blender }
 	--: is(window_system, native_windows.NativeWindowSystem)
 	local function open_window(window_options, window_role)
 		--: is(window_options, windows.WindowOptions)
@@ -250,7 +249,7 @@ return function(options)
 		now_ms = now_ms,
 		now_unix_seconds = now_unix_seconds,
 		memory = memory,
-		vector_operation_compiler = options.vector_operation_compiler,
+		pixel_row_blender = options.pixel_row_blender,
 		fonts = all_fonts,
 		glyphs = glyph_images,
 		locale = locale,
@@ -294,6 +293,7 @@ return function(options)
 		schedule = event_loop.schedule,
 		-- TODO: Listening on other addresses than localhost isn't supported yet.
 		list_local_ip_addresses = function() return {} end,
+		listen_for_incoming_connections = listen,
 		web_server = servers.new({ listen = listen, schedule = event_loop.schedule, memory = memory, now_ms = now_ms, now_unix_seconds = now_unix_seconds, random_bytes = random_bytes, log = log }),
 		network = network,
 		files = disk_files,
@@ -348,6 +348,8 @@ return function(options)
 		-- native/windows-x86_64/win.dll was built from the source with tray.c. Without win_tray_next, the program would end at its first
 		-- wait.
 		create_desktop_tray = nil,
+		-- TODO: set_windows_hidden, below, to window_system.window_hiding.set_all_windows_hidden after native/windows-x86_64/win.dll was built
+		-- from the source with win_window_set_hidden_by_program.
 		-- The ACTIVATION_TOKEN of windows.window. win_only_one lets the instance that already runs activate its window.
 		find_launch_token = function() return "windows" end,
 		acquire_single_instance = function(instance_name, on_activated)
@@ -366,7 +368,7 @@ return function(options)
 		end,
 		connect_accessibility_bus = function() return nil end,
 		-- Not implemented for Windows. docs/windows.md describes what would provide them.
-		serve_requests = nil, create_application_list = nil, create_screen_capturer = nil, create_command_runner = nil, open_disks = nil, user_font_folder_path = nil, gpu_selector = nil, set_termination_deferred = nil, installed_programs = nil, cpu_architecture = nil, connect_global_shortcuts = nil, libarchive = nil, set_3d_model_limits = nil, list_environment = nil,
+		serve_requests = nil, create_application_list = nil, create_screen_capturer = nil, create_command_runner = nil, open_disks = nil, user_font_folder_path = nil, gpu_selector = nil, set_termination_deferred = nil, lock_directory_exclusively = nil, installed_programs = nil, cpu_architecture = nil, connect_global_shortcuts = nil, libarchive = nil, set_3d_model_limits = nil, list_environment = nil,
 		model_gpu_process = nil, open_url_with_default_app = nil, open_database = nil, pick_color = nil, create_process_listing = nil, read_3d_model = nil, set_windows_hidden = nil, sound_graph = nil, capture_all_screens = nil, create_terminal_process_starter = nil, list_desktop_windows = nil, image_encoder = nil,
 		-- Windows has one clipboard, which windows.data_exchange handles, and keeps its content when a program ends.
 		system_clipboards = nil, is_serving_clipboard = nil,

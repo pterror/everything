@@ -5,7 +5,7 @@ local json = require("web.json")
 local json_validation = require("web.json_validation")
 
 -- Changes when the types change, so that cached responses of other types aren't decoded.
-local TYPES_HASH = "357b1fce"
+local TYPES_HASH = "92321dd4"
 local M = {}
 -- On the computer, the object of each registered object. In the page, the address of each object.
 
@@ -102,6 +102,30 @@ function M.Align(_)
 	return { write = write, read = read, key_from_value = key_from_value, types_hash = TYPES_HASH }
 end
 
+function M.VerticalTextAlign(_)
+	--: is(_, codec.Endpoint)
+	--: returns(codec.JsonCodec(board.VerticalTextAlign))
+	local function write(value)
+		--: is(value, board.VerticalTextAlign)
+		--: returns(json.Json)
+		return value
+	end
+	local function read(value)
+		--: is(value, Optional(json.Json))
+		--: returns(board.VerticalTextAlign)
+		local text = json_validation.expect_text(value)
+		if text == "top" then return "top" end
+		if text == "bottom" then return "bottom" end
+		return json_validation.reject("VerticalTextAlign")
+	end
+	local function key_from_value(_)
+		--: is(_, board.VerticalTextAlign)
+		--: returns(Optional(String))
+		return nil
+	end
+	return { write = write, read = read, key_from_value = key_from_value, types_hash = TYPES_HASH }
+end
+
 function M.ItemStyle(endpoint)
 	--: is(endpoint, codec.Endpoint)
 	--: returns(codec.JsonCodec(board.ItemStyle))
@@ -109,13 +133,13 @@ function M.ItemStyle(endpoint)
 		--: is(value, board.ItemStyle)
 		--: is(path, String)
 		--: returns(json.Json)
-		return codec.create_json_object_without_null_fields({ { json_field_name = "color", json_field_value = codec.optional(codec.text).write(value.color, path .. "/color") }, { json_field_name = "fill", json_field_value = codec.optional(codec.text).write(value.fill, path .. "/fill") }, { json_field_name = "line_width", json_field_value = codec.optional(codec.number).write(value.line_width, path .. "/line_width") }, { json_field_name = "opacity", json_field_value = codec.optional(codec.number).write(value.opacity, path .. "/opacity") }, { json_field_name = "text_size", json_field_value = codec.optional(codec.number).write(value.text_size, path .. "/text_size") }, { json_field_name = "dash", json_field_value = codec.optional(M.Dash(endpoint)).write(value.dash, path .. "/dash") }, { json_field_name = "align", json_field_value = codec.optional(M.Align(endpoint)).write(value.align, path .. "/align") }, { json_field_name = "is_rounded", json_field_value = codec.boolean.write(value.is_rounded, path .. "/is_rounded") } })
+		return codec.create_json_object_without_null_fields({ { json_field_name = "color", json_field_value = codec.optional(codec.text).write(value.color, path .. "/color") }, { json_field_name = "fill", json_field_value = codec.optional(codec.text).write(value.fill, path .. "/fill") }, { json_field_name = "line_width", json_field_value = codec.optional(codec.number).write(value.line_width, path .. "/line_width") }, { json_field_name = "opacity", json_field_value = codec.optional(codec.number).write(value.opacity, path .. "/opacity") }, { json_field_name = "text_size", json_field_value = codec.optional(codec.number).write(value.text_size, path .. "/text_size") }, { json_field_name = "dash", json_field_value = codec.optional(M.Dash(endpoint)).write(value.dash, path .. "/dash") }, { json_field_name = "align", json_field_value = codec.optional(M.Align(endpoint)).write(value.align, path .. "/align") }, { json_field_name = "is_rounded", json_field_value = codec.boolean.write(value.is_rounded, path .. "/is_rounded") }, { json_field_name = "label_text_color", json_field_value = codec.optional(codec.text).write(value.label_text_color, path .. "/label_text_color") }, { json_field_name = "vertical_text_align", json_field_value = codec.optional(M.VerticalTextAlign(endpoint)).write(value.vertical_text_align, path .. "/vertical_text_align") } })
 	end
 	local function read(value)
 		--: is(value, Optional(json.Json))
 		--: returns(board.ItemStyle)
 		local fields = json_validation.expect_fields(value)
-		return { color = codec.optional(codec.text).read(fields.color), fill = codec.optional(codec.text).read(fields.fill), line_width = codec.optional(codec.number).read(fields.line_width), opacity = codec.optional(codec.number).read(fields.opacity), text_size = codec.optional(codec.number).read(fields.text_size), dash = codec.optional(M.Dash(endpoint)).read(fields.dash), align = codec.optional(M.Align(endpoint)).read(fields.align), is_rounded = codec.boolean.read(fields.is_rounded) }
+		return { color = codec.optional(codec.text).read(fields.color), fill = codec.optional(codec.text).read(fields.fill), line_width = codec.optional(codec.number).read(fields.line_width), opacity = codec.optional(codec.number).read(fields.opacity), text_size = codec.optional(codec.number).read(fields.text_size), dash = codec.optional(M.Dash(endpoint)).read(fields.dash), align = codec.optional(M.Align(endpoint)).read(fields.align), is_rounded = codec.boolean.read(fields.is_rounded), label_text_color = codec.optional(codec.text).read(fields.label_text_color), vertical_text_align = codec.optional(M.VerticalTextAlign(endpoint)).read(fields.vertical_text_align) }
 	end
 	local function key_from_value()
 		--: returns(Optional(String))
@@ -131,13 +155,13 @@ function M.ItemMetadata(endpoint)
 		--: is(value, board.ItemMetadata)
 		--: is(path, String)
 		--: returns(json.Json)
-		return codec.create_json_object_without_null_fields({ { json_field_name = "groups", json_field_value = codec.list(codec.text, endpoint).write(value.groups, path .. "/groups") }, { json_field_name = "frame", json_field_value = codec.optional(codec.text).write(value.frame, path .. "/frame") }, { json_field_name = "link", json_field_value = codec.optional(codec.content).write(value.link, path .. "/link") }, { json_field_name = "is_locked", json_field_value = codec.boolean.write(value.is_locked, path .. "/is_locked") } })
+		return codec.create_json_object_without_null_fields({ { json_field_name = "groups", json_field_value = codec.list(codec.text, endpoint).write(value.groups, path .. "/groups") }, { json_field_name = "frame", json_field_value = codec.optional(codec.text).write(value.frame, path .. "/frame") }, { json_field_name = "link", json_field_value = codec.optional(codec.content).write(value.link, path .. "/link") }, { json_field_name = "is_locked", json_field_value = codec.boolean.write(value.is_locked, path .. "/is_locked") }, { json_field_name = "containing_board_page_id", json_field_value = codec.optional(codec.text).write(value.containing_board_page_id, path .. "/containing_board_page_id") } })
 	end
 	local function read(value)
 		--: is(value, Optional(json.Json))
 		--: returns(board.ItemMetadata)
 		local fields = json_validation.expect_fields(value)
-		return { groups = codec.list(codec.text, endpoint).read(fields.groups), frame = codec.optional(codec.text).read(fields.frame), link = codec.optional(codec.content).read(fields.link), is_locked = codec.boolean.read(fields.is_locked) }
+		return { groups = codec.list(codec.text, endpoint).read(fields.groups), frame = codec.optional(codec.text).read(fields.frame), link = codec.optional(codec.content).read(fields.link), is_locked = codec.boolean.read(fields.is_locked), containing_board_page_id = codec.optional(codec.text).read(fields.containing_board_page_id) }
 	end
 	local function key_from_value()
 		--: returns(Optional(String))
@@ -161,6 +185,24 @@ function M.ShapeKind(_)
 		if text == "rectangle" then return "rectangle" end
 		if text == "ellipse" then return "ellipse" end
 		if text == "diamond" then return "diamond" end
+		if text == "triangle" then return "triangle" end
+		if text == "pentagon" then return "pentagon" end
+		if text == "hexagon" then return "hexagon" end
+		if text == "octagon" then return "octagon" end
+		if text == "star" then return "star" end
+		if text == "cloud" then return "cloud" end
+		if text == "heart" then return "heart" end
+		if text == "stadium" then return "stadium" end
+		if text == "trapezoid" then return "trapezoid" end
+		if text == "parallelogram_right" then return "parallelogram_right" end
+		if text == "parallelogram_left" then return "parallelogram_left" end
+		if text == "arrow_left" then return "arrow_left" end
+		if text == "arrow_right" then return "arrow_right" end
+		if text == "arrow_up" then return "arrow_up" end
+		if text == "arrow_down" then return "arrow_down" end
+		if text == "crossed_box" then return "crossed_box" end
+		if text == "checked_box" then return "checked_box" end
+		if text == "sticky_note" then return "sticky_note" end
 		return json_validation.reject("ShapeKind")
 	end
 	local function key_from_value(_)
@@ -193,6 +235,31 @@ function M.Text(_)
 	return { write = write, read = read, key_from_value = key_from_value, types_hash = TYPES_HASH }
 end
 
+function M.OutlineMirroring(_)
+	--: is(_, codec.Endpoint)
+	--: returns(codec.JsonCodec(board.OutlineMirroring))
+	local function write(value)
+		--: is(value, board.OutlineMirroring)
+		--: returns(json.Json)
+		return value
+	end
+	local function read(value)
+		--: is(value, Optional(json.Json))
+		--: returns(board.OutlineMirroring)
+		local text = json_validation.expect_text(value)
+		if text == "horizontal" then return "horizontal" end
+		if text == "vertical" then return "vertical" end
+		if text == "both" then return "both" end
+		return json_validation.reject("OutlineMirroring")
+	end
+	local function key_from_value(_)
+		--: is(_, board.OutlineMirroring)
+		--: returns(Optional(String))
+		return nil
+	end
+	return { write = write, read = read, key_from_value = key_from_value, types_hash = TYPES_HASH }
+end
+
 function M.Shape(endpoint)
 	--: is(endpoint, codec.Endpoint)
 	--: returns(codec.JsonCodec(board.Shape))
@@ -200,13 +267,13 @@ function M.Shape(endpoint)
 		--: is(value, board.Shape)
 		--: is(path, String)
 		--: returns(json.Json)
-		return codec.create_json_object_without_null_fields({ { json_field_name = "discriminator", json_field_value = "shape" }, { json_field_name = "shape", json_field_value = M.ShapeKind(endpoint).write(value.shape, path .. "/shape") }, { json_field_name = "text", json_field_value = codec.optional(codec.content).write(value.text, path .. "/text") } })
+		return codec.create_json_object_without_null_fields({ { json_field_name = "discriminator", json_field_value = "shape" }, { json_field_name = "shape", json_field_value = M.ShapeKind(endpoint).write(value.shape, path .. "/shape") }, { json_field_name = "text", json_field_value = codec.optional(codec.content).write(value.text, path .. "/text") }, { json_field_name = "outline_mirroring", json_field_value = codec.optional(M.OutlineMirroring(endpoint)).write(value.outline_mirroring, path .. "/outline_mirroring") } })
 	end
 	local function read(value)
 		--: is(value, Optional(json.Json))
 		--: returns(board.Shape)
 		local fields = json_validation.expect_fields(value)
-		return { discriminator = "shape", shape = M.ShapeKind(endpoint).read(fields.shape), text = codec.optional(codec.content).read(fields.text) }
+		return { discriminator = "shape", shape = M.ShapeKind(endpoint).read(fields.shape), text = codec.optional(codec.content).read(fields.text), outline_mirroring = codec.optional(M.OutlineMirroring(endpoint)).read(fields.outline_mirroring) }
 	end
 	local function key_from_value()
 		--: returns(Optional(String))
@@ -376,13 +443,13 @@ function M.Line(endpoint)
 		--: is(value, board.Line)
 		--: is(path, String)
 		--: returns(json.Json)
-		return codec.create_json_object_without_null_fields({ { json_field_name = "discriminator", json_field_value = "line" }, { json_field_name = "relative_points", json_field_value = codec.list(M.Point(endpoint), endpoint).write(value.relative_points, path .. "/relative_points") }, { json_field_name = "source_end", json_field_value = M.LineEnd(endpoint).write(value.source_end, path .. "/source_end") }, { json_field_name = "target_end", json_field_value = M.LineEnd(endpoint).write(value.target_end, path .. "/target_end") }, { json_field_name = "text", json_field_value = codec.optional(codec.content).write(value.text, path .. "/text") }, { json_field_name = "is_square", json_field_value = codec.boolean.write(value.is_square, path .. "/is_square") } })
+		return codec.create_json_object_without_null_fields({ { json_field_name = "discriminator", json_field_value = "line" }, { json_field_name = "relative_points", json_field_value = codec.list(M.Point(endpoint), endpoint).write(value.relative_points, path .. "/relative_points") }, { json_field_name = "source_end", json_field_value = M.LineEnd(endpoint).write(value.source_end, path .. "/source_end") }, { json_field_name = "target_end", json_field_value = M.LineEnd(endpoint).write(value.target_end, path .. "/target_end") }, { json_field_name = "text", json_field_value = codec.optional(codec.content).write(value.text, path .. "/text") }, { json_field_name = "is_square", json_field_value = codec.boolean.write(value.is_square, path .. "/is_square") }, { json_field_name = "is_circular_arc", json_field_value = codec.optional(codec.boolean).write(value.is_circular_arc, path .. "/is_circular_arc") } })
 	end
 	local function read(value)
 		--: is(value, Optional(json.Json))
 		--: returns(board.Line)
 		local fields = json_validation.expect_fields(value)
-		return { discriminator = "line", relative_points = codec.list(M.Point(endpoint), endpoint).read(fields.relative_points), source_end = M.LineEnd(endpoint).read(fields.source_end), target_end = M.LineEnd(endpoint).read(fields.target_end), text = codec.optional(codec.content).read(fields.text), is_square = codec.boolean.read(fields.is_square) }
+		return { discriminator = "line", relative_points = codec.list(M.Point(endpoint), endpoint).read(fields.relative_points), source_end = M.LineEnd(endpoint).read(fields.source_end), target_end = M.LineEnd(endpoint).read(fields.target_end), text = codec.optional(codec.content).read(fields.text), is_square = codec.boolean.read(fields.is_square), is_circular_arc = codec.optional(codec.boolean).read(fields.is_circular_arc) }
 	end
 	local function key_from_value()
 		--: returns(Optional(String))
@@ -679,6 +746,94 @@ function M.Edit(endpoint)
 	return { write = write, read = read, key_from_value = key_from_value, types_hash = TYPES_HASH }
 end
 
+function M.BoardPage(_)
+	--: is(_, codec.Endpoint)
+	--: returns(codec.JsonCodec(board.BoardPage))
+	local function write(value, path)
+		--: is(value, board.BoardPage)
+		--: is(path, String)
+		--: returns(json.Json)
+		return codec.create_json_object_without_null_fields({ { json_field_name = "board_page_id", json_field_value = codec.text.write(value.board_page_id, path .. "/board_page_id") }, { json_field_name = "board_page_name", json_field_value = codec.content.write(value.board_page_name, path .. "/board_page_name") } })
+	end
+	local function read(value)
+		--: is(value, Optional(json.Json))
+		--: returns(board.BoardPage)
+		local fields = json_validation.expect_fields(value)
+		return { board_page_id = codec.text.read(fields.board_page_id), board_page_name = codec.content.read(fields.board_page_name) }
+	end
+	local function key_from_value()
+		--: returns(Optional(String))
+		return nil
+	end
+	return { write = write, read = read, key_from_value = key_from_value, types_hash = TYPES_HASH }
+end
+
+function M.LineAndFillColor(_)
+	--: is(_, codec.Endpoint)
+	--: returns(codec.JsonCodec(board.LineAndFillColor))
+	local function write(value, path)
+		--: is(value, board.LineAndFillColor)
+		--: is(path, String)
+		--: returns(json.Json)
+		return codec.create_json_object_without_null_fields({ { json_field_name = "storable_line_color", json_field_value = codec.text.write(value.storable_line_color, path .. "/storable_line_color") }, { json_field_name = "storable_fill_color", json_field_value = codec.text.write(value.storable_fill_color, path .. "/storable_fill_color") }, { json_field_name = "fill_kind", json_field_value = codec.text.write(value.fill_kind, path .. "/fill_kind") } })
+	end
+	local function read(value)
+		--: is(value, Optional(json.Json))
+		--: returns(board.LineAndFillColor)
+		local fields = json_validation.expect_fields(value)
+		return { storable_line_color = codec.text.read(fields.storable_line_color), storable_fill_color = codec.text.read(fields.storable_fill_color), fill_kind = codec.text.read(fields.fill_kind) }
+	end
+	local function key_from_value()
+		--: returns(Optional(String))
+		return nil
+	end
+	return { write = write, read = read, key_from_value = key_from_value, types_hash = TYPES_HASH }
+end
+
+function M.LineWidthWithTextSize(_)
+	--: is(_, codec.Endpoint)
+	--: returns(codec.JsonCodec(board.LineWidthWithTextSize))
+	local function write(value, path)
+		--: is(value, board.LineWidthWithTextSize)
+		--: is(path, String)
+		--: returns(json.Json)
+		return codec.create_json_object_without_null_fields({ { json_field_name = "storable_line_width", json_field_value = codec.number.write(value.storable_line_width, path .. "/storable_line_width") }, { json_field_name = "storable_text_size", json_field_value = codec.number.write(value.storable_text_size, path .. "/storable_text_size") } })
+	end
+	local function read(value)
+		--: is(value, Optional(json.Json))
+		--: returns(board.LineWidthWithTextSize)
+		local fields = json_validation.expect_fields(value)
+		return { storable_line_width = codec.number.read(fields.storable_line_width), storable_text_size = codec.number.read(fields.storable_text_size) }
+	end
+	local function key_from_value()
+		--: returns(Optional(String))
+		return nil
+	end
+	return { write = write, read = read, key_from_value = key_from_value, types_hash = TYPES_HASH }
+end
+
+function M.StorageLimits(endpoint)
+	--: is(endpoint, codec.Endpoint)
+	--: returns(codec.JsonCodec(board.StorageLimits))
+	local function write(value, path)
+		--: is(value, board.StorageLimits)
+		--: is(path, String)
+		--: returns(json.Json)
+		return codec.create_json_object_without_null_fields({ { json_field_name = "line_and_fill_colors", json_field_value = codec.list(M.LineAndFillColor(endpoint), endpoint).write(value.line_and_fill_colors, path .. "/line_and_fill_colors") }, { json_field_name = "sticky_note_colors", json_field_value = codec.list(codec.text, endpoint).write(value.sticky_note_colors, path .. "/sticky_note_colors") }, { json_field_name = "highlighter_colors", json_field_value = codec.list(codec.text, endpoint).write(value.highlighter_colors, path .. "/highlighter_colors") }, { json_field_name = "text_sizes_in_shapes", json_field_value = codec.list(M.LineWidthWithTextSize(endpoint), endpoint).write(value.text_sizes_in_shapes, path .. "/text_sizes_in_shapes") }, { json_field_name = "text_sizes_on_lines", json_field_value = codec.list(M.LineWidthWithTextSize(endpoint), endpoint).write(value.text_sizes_on_lines, path .. "/text_sizes_on_lines") }, { json_field_name = "freehand_line_widths", json_field_value = codec.list(codec.number, endpoint).write(value.freehand_line_widths, path .. "/freehand_line_widths") }, { json_field_name = "highlighter_line_widths", json_field_value = codec.list(codec.number, endpoint).write(value.highlighter_line_widths, path .. "/highlighter_line_widths") }, { json_field_name = "can_scale_sizes", json_field_value = codec.boolean.write(value.can_scale_sizes, path .. "/can_scale_sizes") }, { json_field_name = "has_rounded_rectangles", json_field_value = codec.boolean.write(value.has_rounded_rectangles, path .. "/has_rounded_rectangles") }, { json_field_name = "linkable_item_kinds", json_field_value = codec.list(codec.text, endpoint).write(value.linkable_item_kinds, path .. "/linkable_item_kinds") }, { json_field_name = "link_prefixes", json_field_value = codec.list(codec.text, endpoint).write(value.link_prefixes, path .. "/link_prefixes") } })
+	end
+	local function read(value)
+		--: is(value, Optional(json.Json))
+		--: returns(board.StorageLimits)
+		local fields = json_validation.expect_fields(value)
+		return { line_and_fill_colors = codec.list(M.LineAndFillColor(endpoint), endpoint).read(fields.line_and_fill_colors), sticky_note_colors = codec.list(codec.text, endpoint).read(fields.sticky_note_colors), highlighter_colors = codec.list(codec.text, endpoint).read(fields.highlighter_colors), text_sizes_in_shapes = codec.list(M.LineWidthWithTextSize(endpoint), endpoint).read(fields.text_sizes_in_shapes), text_sizes_on_lines = codec.list(M.LineWidthWithTextSize(endpoint), endpoint).read(fields.text_sizes_on_lines), freehand_line_widths = codec.list(codec.number, endpoint).read(fields.freehand_line_widths), highlighter_line_widths = codec.list(codec.number, endpoint).read(fields.highlighter_line_widths), can_scale_sizes = codec.boolean.read(fields.can_scale_sizes), has_rounded_rectangles = codec.boolean.read(fields.has_rounded_rectangles), linkable_item_kinds = codec.list(codec.text, endpoint).read(fields.linkable_item_kinds), link_prefixes = codec.list(codec.text, endpoint).read(fields.link_prefixes) }
+	end
+	local function key_from_value()
+		--: returns(Optional(String))
+		return nil
+	end
+	return { write = write, read = read, key_from_value = key_from_value, types_hash = TYPES_HASH }
+end
+
 function M.Board(endpoint)
 	--: is(endpoint, codec.Endpoint)
 	--: returns(codec.JsonCodec(board.Board))
@@ -686,13 +841,13 @@ function M.Board(endpoint)
 		--: is(value, board.Board)
 		--: is(path, String)
 		--: returns(json.Json)
-		return codec.create_json_object_without_null_fields({ { json_field_name = "items", json_field_value = codec.list(M.Item(endpoint), endpoint).write(value.items, path .. "/items") }, { json_field_name = "supported_features", json_field_value = codec.list(codec.text, endpoint).write(value.supported_features, path .. "/supported_features") }, { json_field_name = "background", json_field_value = codec.optional(codec.text).write(value.background, path .. "/background") } })
+		return codec.create_json_object_without_null_fields({ { json_field_name = "items", json_field_value = codec.list(M.Item(endpoint), endpoint).write(value.items, path .. "/items") }, { json_field_name = "supported_features", json_field_value = codec.list(codec.text, endpoint).write(value.supported_features, path .. "/supported_features") }, { json_field_name = "background", json_field_value = codec.optional(codec.text).write(value.background, path .. "/background") }, { json_field_name = "board_pages", json_field_value = codec.optional(codec.list(M.BoardPage(endpoint), endpoint)).write(value.board_pages, path .. "/board_pages") }, { json_field_name = "display_losses", json_field_value = codec.optional(codec.list(codec.data_loss, endpoint)).write(value.display_losses, path .. "/display_losses") }, { json_field_name = "display_differences", json_field_value = codec.optional(codec.list(codec.data_loss, endpoint)).write(value.display_differences, path .. "/display_differences") }, { json_field_name = "shape_text_padding", json_field_value = codec.optional(codec.number).write(value.shape_text_padding, path .. "/shape_text_padding") }, { json_field_name = "storage_limits", json_field_value = codec.optional(M.StorageLimits(endpoint)).write(value.storage_limits, path .. "/storage_limits") }, { json_field_name = "read_only_reason", json_field_value = codec.optional(codec.text).write(value.read_only_reason, path .. "/read_only_reason") } })
 	end
 	local function read(value)
 		--: is(value, Optional(json.Json))
 		--: returns(board.Board)
 		local fields = json_validation.expect_fields(value)
-		return { items = codec.list(M.Item(endpoint), endpoint).read(fields.items), supported_features = codec.list(codec.text, endpoint).read(fields.supported_features), background = codec.optional(codec.text).read(fields.background) }
+		return { items = codec.list(M.Item(endpoint), endpoint).read(fields.items), supported_features = codec.list(codec.text, endpoint).read(fields.supported_features), background = codec.optional(codec.text).read(fields.background), board_pages = codec.optional(codec.list(M.BoardPage(endpoint), endpoint)).read(fields.board_pages), display_losses = codec.optional(codec.list(codec.data_loss, endpoint)).read(fields.display_losses), display_differences = codec.optional(codec.list(codec.data_loss, endpoint)).read(fields.display_differences), shape_text_padding = codec.optional(codec.number).read(fields.shape_text_padding), storage_limits = codec.optional(M.StorageLimits(endpoint)).read(fields.storage_limits), read_only_reason = codec.optional(codec.text).read(fields.read_only_reason) }
 	end
 	local function key_from_value()
 		--: returns(Optional(String))

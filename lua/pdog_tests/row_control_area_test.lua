@@ -61,7 +61,7 @@ local function open_row(disabled_action_id, row_width_px, offered_control_ids, d
 			return find_test_button_control(control_id)
 		end })
 	local column_layout = arranges.create_column_layout(3)
-	local window = test_windows.new({ user_preferences = user_preferences, glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = persistent_state.new(nil), width = 600, height = 300, clock = { now_ms = 0 }, create_root_element = function()
+	local window = test_windows.new({ user_preferences = user_preferences, glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = persistent_state.new(nil), width = 600, height = 300, clock = { now_ms = 0 }, create_root_element = function()
 		row_changes:record_read("row")
 		local arranged_row_element = row.create_control_area_element(row_width_px or 600)
 		if not offered_row then return arranged_row_element end

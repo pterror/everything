@@ -73,6 +73,17 @@ local M = {}
 
 -- The user_version of the file. A store with another version isn't opened.
 local VERSION = 6
+-- Added to format 6 without changing its number, so that versions without structured data can still open the store. They leave these tables
+-- as they are, so what those versions write is looked at later (rebuild_data_derived_from_object_written_by_other_version).
+-- objects_with_structured_data: The objects that have ever had structured data. changed: things.changed as of the last write by a version
+-- that knows structured data, so another number there means that another version wrote the object.
+-- structured_data_references: The objects that each object refers to in the effective value of a field. Like links, for structured data.
+local STRUCTURED_DATA_TABLES_SQL = [[
+create table if not exists objects_with_structured_data (object_number integer primary key, change_number_of_last_known_write integer);
+create table if not exists structured_data_references (referring_object_number, field_name_number, referenced_object_number,
+	primary key (referring_object_number, field_name_number, referenced_object_number)) without rowid;
+create index if not exists structured_data_reference_targets on structured_data_references (field_name_number, referenced_object_number, referring_object_number);
+]]
 -- sorted: The objects of each type by title, and by each other field that a list was requested by (see orders). Without deleted objects.
 -- orders.is_made: 0 while the objects are still being sorted by that field. They are processed in the order of their titles, and `value`
 --   and `thing` are the position of the last one.
@@ -153,7 +164,17 @@ local SQL = {
 	drop_sorted = "delete from sorted where kind = ? and field = ? and value = ? and thing = ?",
 	add_links = "insert or ignore into links values (?, ?, ?)",
 	drop_links = "delete from links where field = ? and target = ? and thing = ?",
-	linking = "select thing from links where field = ? and target = ? and thing > ? order by thing limit ?",
+	linking = "select thing from links where field = ?1 and target = ?2 and thing > ?3 union select referring_object_number from structured_data_references where field_name_number = ?1 and referenced_object_number = ?2 and referring_object_number > ?3 order by 1 limit ?4",
+	add_object_with_structured_data = "insert or ignore into objects_with_structured_data values (?, ?)",
+	has_structured_data = "select 1 from objects_with_structured_data where object_number = ?",
+	keep_structured_data_change = "update objects_with_structured_data set change_number_of_last_known_write = (select changed from things where n = ?1) where object_number = ?1",
+	drop_object_with_structured_data = "delete from objects_with_structured_data where object_number = ?",
+	references_of_field = "select referenced_object_number from structured_data_references where referring_object_number = ? and field_name_number = ?",
+	add_reference = "insert or ignore into structured_data_references values (?, ?, ?)",
+	drop_reference = "delete from structured_data_references where referring_object_number = ? and field_name_number = ? and referenced_object_number = ?",
+	drop_references = "delete from structured_data_references where referring_object_number = ?",
+	is_written_by_other_version = "select 1 from objects_with_structured_data s join things t on t.n = s.object_number where s.object_number = ? and t.changed is not s.change_number_of_last_known_write",
+	next_written_by_other_version = "select s.object_number from objects_with_structured_data s join things t on t.n = s.object_number where s.object_number > ? and t.changed is not s.change_number_of_last_known_write order by s.object_number limit ?",
 	first_sorted = "select thing, value from sorted where kind = ? and field = ? order by value, thing limit ?",
 	next_sorted = "select thing, value from sorted where kind = ? and field = ? and (value, thing) > (?, ?) order by value, thing limit ?",
 	orders = "select kind, field, is_made from orders",
@@ -289,6 +310,16 @@ function M.open_store_database(options)
 		opened_database:close()
 		return nil, describe_other_version(version)
 	end
+	local has_structured_data_tables, table_creation_error = pcall(function()
+		if opened_database:prepare("select 1 from sqlite_master where name = 'structured_data_reference_targets'"):read_first_row({}) then return end
+		opened_database:set_busy_timeout_ms(OPENING_BUSY_TIMEOUT_MS)
+		if not opened_database:run_transaction(function() opened_database:execute(STRUCTURED_DATA_TABLES_SQL) end) then error("another process is writing", 0) end
+		opened_database:set_busy_timeout_ms(BUSY_TIMEOUT_MS)
+	end)
+	if not has_structured_data_tables then
+		opened_database:close()
+		return nil, "cannot open " .. options.path .. ": " .. table_creation_error
+	end
 	local cached_records, unflushed_records, previous_list_rows, id_by_object_number, object_number_by_id, name_number_by_text, name_by_number, sort_fields_by_type, prepared_statements, unsorted_orders, requested_orders = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 	local last_change_by_object, set_items_by_object, is_field_written, origin_by_change = {}, {}, {}, {}
 	--: is(origin_by_change, Map(Number, ChangeOrigin))
@@ -322,7 +353,7 @@ function M.open_store_database(options)
 		return store_database:find_name_number(name)
 	end, list_name_ids = function() return opened_store and opened_store:list_name_numbers() or {} end, now_ms = options.now_ms })
 	local self = setmetatable({ property_index = new_property_index, database = opened_database, random_bytes = options.random_bytes, now_unix_seconds = options.now_unix_seconds, memory = options.memory, prepared_statements = prepared_statements,
-		changes = changes.create_change_log(), cached_records = cached_records, last_change_by_object = last_change_by_object, set_items_by_object = set_items_by_object, is_field_written = is_field_written, cached_record_count = 0, unflushed_records = unflushed_records, unflushed_record_count = 0, previous_list_rows = previous_list_rows, id_by_object_number = id_by_object_number, object_number_by_id = object_number_by_id,
+		changes = changes.create_change_log(), checked_other_version_writes_up_to_change = 0, full_check_after_object_number = nil, cached_records = cached_records, last_change_by_object = last_change_by_object, set_items_by_object = set_items_by_object, is_field_written = is_field_written, cached_record_count = 0, unflushed_records = unflushed_records, unflushed_record_count = 0, previous_list_rows = previous_list_rows, id_by_object_number = id_by_object_number, object_number_by_id = object_number_by_id,
 		name_number_by_text = name_number_by_text, name_by_number = name_by_number, sort_fields_by_type = sort_fields_by_type, active_change = nil, last_notified_change = 0, place = 0, unsorted_orders = unsorted_orders, requested_orders = requested_orders, cached_searchable_object = nil,
 		is_helped = options.is_helped == true, max_log_pages = MAX_LOG_PAGES, origin_by_change = origin_by_change, cached_origin_count = 0, orders_fingerprint = nil, library = options.library, path = options.path,
 		now_ms = options.now_ms, pausable_change = nil, spare_connection = nil }, StoreDatabase)
@@ -337,6 +368,9 @@ function M.open_store_database(options)
 	place_statement:read_first_row({})
 	self.place = place_statement:get_number(1) or 0
 	self.last_notified_change = self:get_last_change_number()
+	-- Another version may have written any object since the store was last open here, so all are looked at once.
+	self.checked_other_version_writes_up_to_change, self.full_check_after_object_number = self.last_notified_change, 0
+	--: is(self.full_check_after_object_number, Optional(Number))
 	read_orders(self)
 	-- An automatic checkpoint waits for the disk twice, which would delay a change. The worker does it instead.
 	if options.is_helped then opened_database:execute(("pragma wal_autocheckpoint = %d"):format(AUTOCHECKPOINT_PAGES)) end
@@ -612,7 +646,7 @@ function StoreDatabase:get_statement_value(object_number, field, source, item, a
 		complete_value = current_value
 	end
 	local value = complete_value or ""
-	for i = #differences, 1, -1 do value = record_encoding.apply_difference(differences[i] or "", value) end
+	if differences[1] then value = record_encoding.apply_differences(differences, value) end
 	return value, written_by_change
 end
 
@@ -870,6 +904,24 @@ local function add_order(self, type_number, field, is_made)
 	self.sort_fields_by_type[type_number] = fields
 end
 
+-- Makes the rows of a field in structured_data_references match its effective value.
+local function update_structured_data_references(self, object_number, field)
+	--: is(self, StoreDatabase)
+	--: is(object_number, Number); is(field, Number)
+	--: returns()
+	local value = self:get_effective_value(object_number, field, 0, nil)
+	local previous_referenced_objects, query = {}, self:get_prepared_statement("references_of_field")
+	--: is(previous_referenced_objects, Map(Number, Boolean))
+	query:for_each_row({ object_number, field }, function()
+		previous_referenced_objects[query:get_number(1) or 0] = true
+		return false
+	end)
+	for _, target in ipairs(value and record_encoding.is_structured_data(value) and record_encoding.list_structured_data_references(value).referenced_object_numbers or {}) do
+		if previous_referenced_objects[target] then previous_referenced_objects[target] = nil else self:get_prepared_statement("add_reference"):execute({ object_number, field, target }) end
+	end
+	for target in pairs(previous_referenced_objects) do self:get_prepared_statement("drop_reference"):execute({ object_number, field, target }) end
+end
+
 local function flush_records(self, change_number)
 	--: is(self, StoreDatabase)
 	--: is(change_number, Number)
@@ -883,6 +935,7 @@ local function flush_records(self, change_number)
 		self:pause_if_due()
 		local statements = self:get_statements(object_number)
 		self:get_prepared_statement("keep_record"):execute({ sqlite_database.blob_from_bytes(record_encoding.encode_record(statements)), change_number, object_number })
+		self:get_prepared_statement("keep_structured_data_change"):execute({ object_number })
 		-- Every type is sorted by title from its first object on, so that every object is in a list.
 		local type_number = self:get_object_type(object_number, nil)
 		if not self.sort_fields_by_type[type_number] then add_order(self, type_number, self:ensure_name_number("title"), true) end
@@ -941,10 +994,10 @@ end
 function StoreDatabase:is_sorted(type_number, field)
 	--: is(type_number, Number); is(field, Number)
 	--: returns(Boolean)
-	local is_listed = false
-	for _, sort_field in ipairs(self.sort_fields_by_type[type_number] or {}) do is_listed = is_listed or sort_field == field end
+	local is_reference_listed = false
+	for _, sort_field in ipairs(self.sort_fields_by_type[type_number] or {}) do is_reference_listed = is_reference_listed or sort_field == field end
 	for _, order in ipairs(self.unsorted_orders) do if order.type_name_number == type_number and order.field == field then return false end end
-	return is_listed
+	return is_reference_listed
 end
 
 -- Returns all types that any object ever had.
@@ -1062,6 +1115,10 @@ local function list_properties(self, object_number, at_change)
 		seen_fields[field] = true
 		local value = self:get_effective_value(object_number, field, 0, at_change)
 		local plain_value = value and record_encoding.decode_plain_value(value)
+		if value and record_encoding.is_structured_data(value) then
+			local texts = record_encoding.list_structured_data_texts(value)
+			if #texts > 0 then plain_value = table.concat(texts, "\n") end
+		end
 		if plain_value == nil then return end
 		local name = self:get_name(field)
 		if type(plain_value) == "string" then properties[#properties + 1] = { discriminator = "text", name = name, text = plain_value }
@@ -1138,7 +1195,59 @@ local function sort_next_objects(self, type_number, field)
 	end
 end
 
--- Sorts or indexes some objects. Returns whether there may be more to do, and whether another process was writing. Then nothing was done,
+-- A version of the app without structured data leaves the references as they were when it writes an object, and indexes the object without
+-- the texts in structured data. This makes both right again, and does nothing if no such version wrote the object.
+local function rebuild_data_derived_from_object_written_by_other_version(self, object_number)
+	--: is(self, StoreDatabase)
+	--: is(object_number, Number)
+	--: returns()
+	if not self:get_prepared_statement("is_written_by_other_version"):read_first_row({ object_number }) then return end
+	-- The caches can be from before that version wrote.
+	clear_caches(self)
+	self.cached_searchable_object = nil
+	self:get_prepared_statement("drop_references"):execute({ object_number })
+	local addresses = self:list_statement_addresses(object_number, nil)
+	for _, address in ipairs(addresses) do
+		if address.item == 0 then update_structured_data_references(self, object_number, address.field) end
+	end
+	if #addresses > 0 then self:get_prepared_statement("add_unread"):execute({ object_number }) end
+	self:get_prepared_statement("keep_structured_data_change"):execute({ object_number })
+	self.changes:record_change(self:get_object_id(object_number))
+end
+
+-- Whether objects were written since rebuild_data_derived_from_object_written_by_other_version last looked for what other versions wrote.
+local function has_unchecked_writes_of_other_versions(self)
+	--: is(self, StoreDatabase)
+	--: returns(Boolean)
+	return self.full_check_after_object_number ~= nil or self.checked_other_version_writes_up_to_change < self:get_last_change_number()
+end
+
+-- Looks at some of these objects. Only inside a transaction.
+local function check_some_writes_of_other_versions(self)
+	--: is(self, StoreDatabase)
+	--: returns()
+	local object_numbers = {}
+	--: is(object_numbers, List(Number))
+	local after_object_number = self.full_check_after_object_number
+	if after_object_number then
+		local query = self:get_prepared_statement("next_written_by_other_version")
+		query:for_each_row({ after_object_number, WORK_LIMITS.objects_per_step }, function()
+			object_numbers[#object_numbers + 1] = query:get_number(1) or 0
+			return false
+		end)
+		self.full_check_after_object_number = object_numbers[WORK_LIMITS.objects_per_step]
+	else
+		local last_change_number = self:get_last_change_number()
+		local reached_change = self:for_each_changed_object(self.checked_other_version_writes_up_to_change, last_change_number, WORK_LIMITS.objects_per_step, function(object_number)
+			--: is(object_number, Number)
+			object_numbers[#object_numbers + 1] = object_number
+		end)
+		self.checked_other_version_writes_up_to_change = reached_change or last_change_number
+	end
+	for _, object_number in ipairs(object_numbers) do rebuild_data_derived_from_object_written_by_other_version(self, object_number) end
+end
+
+-- Sorts or indexes some objects, and makes up for what other versions wrote. Returns whether there may be more to do, and whether another process was writing. Then nothing was done,
 -- because changes have priority.
 function StoreDatabase:process_pending_work()
 	--: returns(Boolean, Boolean)
@@ -1147,10 +1256,12 @@ function StoreDatabase:process_pending_work()
 	read_orders(self)
 	local next_order = self.unsorted_orders[1]
 	local query = self:get_prepared_statement("next_unread")
-	if not next_order and not query:read_first_row({ 1 }) then return false, false end
+	local has_unchecked = has_unchecked_writes_of_other_versions(self)
+	if not has_unchecked and not next_order and not query:read_first_row({ 1 }) then return false, false end
 	local is_done = try_transaction(self, function()
 		self:detect_external_changes()
 		read_orders(self)
+		if has_unchecked_writes_of_other_versions(self) then return check_some_writes_of_other_versions(self) end
 		local order = self.unsorted_orders[1]
 		if order then return sort_next_objects(self, order.type_name_number, order.field) end
 		local object_numbers, until_ms = {}, self.now_ms() + INDEXING_STEP_MS
@@ -1387,6 +1498,8 @@ function StoreDatabase:make_change(new_change, write_changes, timing)
 		end
 		if error_message then error(error_message, 0) end
 		if encoded_addresses == "" then return true end
+		-- What this process wrote doesn't have to be looked at.
+		if self.checked_other_version_writes_up_to_change == change_number - 1 then self.checked_other_version_writes_up_to_change = change_number end
 		if self.is_helped then checkpoint_long_log(self) end
 		self.last_notified_change = change_number
 		if #encoded_addresses > MAX_NOTIFIED_ADDRESS_BYTES then self.changes:record_change_to_all_keys() else notify_changed_objects(self, change_number, encoded_addresses) end
@@ -1466,6 +1579,7 @@ function StoreDatabase:write_statement(object_number, field, source, item, value
 	local old_value, written_by_change, difference_count = get_current_value(self, object_number, field, source, item)
 	if old_value == value and (not old_value or not written_by_change or written_by_change == change_number
 		or not is_new and not can_be_undone_by_others(self, { object_number = object_number, field = field, source = source, item = item }, old_value, written_by_change)) then return end
+	local replaced_current_value = old_value
 	-- get_object_type looks up the number of the type.
 	local type_name = value and field == self:find_name_number("kind") and record_encoding.decode_plain_value(value)
 	if type(type_name) == "string" then self:ensure_name_number(type_name) end
@@ -1475,7 +1589,18 @@ function StoreDatabase:write_statement(object_number, field, source, item, value
 			self:get_prepared_statement("add_content"):execute({ sqlite_database.blob_from_bytes(content_hash), size })
 			self:get_prepared_statement("add_use"):execute({ sqlite_database.blob_from_bytes(content_hash), object_number })
 		end
+		if record_encoding.is_structured_data(value) then
+			for _, reference in ipairs(record_encoding.list_structured_data_references(value).referenced_contents) do
+				self:get_prepared_statement("add_content"):execute({ sqlite_database.blob_from_bytes(reference.referenced_content_digest), reference.referenced_content_size_bytes })
+				self:get_prepared_statement("add_use"):execute({ sqlite_database.blob_from_bytes(reference.referenced_content_digest), object_number })
+			end
+			self:get_prepared_statement("add_object_with_structured_data"):execute({ object_number, change_number })
+		end
 	end
+	-- Not only when this value or the replaced one is structured data: removing or adding a statement can make another author's structured
+	-- data the effective value, or stop it from being that.
+	local may_change_structured_data_references = item == 0 and (replaced_current_value ~= nil and record_encoding.is_structured_data(replaced_current_value)
+		or self:get_prepared_statement("has_structured_data"):read_first_row({ object_number }))
 	if self.unflushed_record_count >= MAX_UNFLUSHED_RECORDS and not self.unflushed_records[object_number] then flush_records(self, change_number) end
 	local is_first_write = false
 	--: is(is_first_write, Boolean)
@@ -1534,12 +1659,14 @@ function StoreDatabase:write_statement(object_number, field, source, item, value
 	if statement and statement.encoded_value == "o" and not (value and #value > MAX_INLINE_VALUE_BYTES) then self:get_prepared_statement("drop_long"):execute({ object_number, field, source }) end
 	if not value then
 		if statement_index then table.remove(statements, statement_index) end
+		if may_change_structured_data_references then update_structured_data_references(self, object_number, field) end
 		return
 	end
 	if #value > MAX_INLINE_VALUE_BYTES then self:get_prepared_statement("keep_long"):execute({ object_number, field, source, sqlite_database.blob_from_bytes(value) }) end
 	local new_statement = { field = field, source = source, written_by_change = began_by_change, difference_count = new_difference_count, encoded_value = #value > MAX_INLINE_VALUE_BYTES and "o" or value }
 	--: is(new_statement, Statement)
 	statements[statement_index or #statements + 1] = new_statement
+	if may_change_structured_data_references then update_structured_data_references(self, object_number, field) end
 end
 
 -- Erasing -----------------------------------------------------------------------------------------------------------------
@@ -1564,7 +1691,7 @@ function StoreDatabase:erase_object(object_number)
 		return false
 	end)
 	self.property_index:set_properties(object_number, nil)
-	for _, name in ipairs({ "drop_uses", "drop_unread", "erase_record", "erase_long", "erase_items", "erase_past", "restart_orders" }) do self:get_prepared_statement(name):execute({ object_number }) end
+	for _, name in ipairs({ "drop_uses", "drop_unread", "erase_record", "erase_long", "erase_items", "erase_past", "restart_orders", "drop_references", "drop_object_with_structured_data" }) do self:get_prepared_statement(name):execute({ object_number }) end
 	for _, content_hash in ipairs(hashes) do
 		if not self:get_prepared_statement("is_used"):read_first_row({ sqlite_database.blob_from_bytes(content_hash) }) then
 			self:get_prepared_statement("drop_content"):execute({ sqlite_database.blob_from_bytes(content_hash) })

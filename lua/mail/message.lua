@@ -11,12 +11,14 @@
 --   message.day(seconds) -> "1-Jan-2026", in UTC
 --
 -- Characters: UTF-8, ASCII, ISO 8859-1 and Windows-1252. In any other set, what isn't ASCII becomes U+FFFD.
+local days = require("times.days")
 local hash = require("web.hash")
 local http = require("net.http")
 local json = require("web.json")
 local mails = require("mail.mail")
 local results = require("results")
 local utf8 = require("unicode.utf8")
+local percent_encoding = require("web.percent_encoding")
 
 local M = {}
 
@@ -148,7 +150,7 @@ local function parameters(value)
 					local own, rest = one:match("^([^']*)'[^']*'(.*)$")
 					if own and rest then set, one = own:lower(), rest end
 				end
-				one = http.percent_decode(one)
+				one = percent_encoding.decode(one)
 			end
 			all = all .. one
 		end
@@ -317,18 +319,11 @@ local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", 
 local function date(seconds)
 	--: is(seconds, Number)
 	--: returns(String)
-	-- Howard Hinnant, "chrono-Compatible Low-Level Date Algorithms", civil_from_days, for days after 1970.
 	local floor = math.floor
 	seconds = floor(seconds)
 	local day, rest = floor(seconds / 86400), seconds % 86400
-	local z = day + 719468
-	local era = floor(z / 146097)
-	local doe = z % 146097
-	local yoe = floor((doe - floor(doe / 1460) + floor(doe / 36524) - floor(doe / 146096)) / 365)
-	local doy = doe - (365 * yoe + floor(yoe / 4) - floor(yoe / 100))
-	local mp = floor((5 * doy + 2) / 153)
-	local month = mp < 10 and mp + 3 or mp - 9
-	return ("%s, %d %s %04d %02d:%02d:%02d +0000"):format(DAYS[day % 7 + 1] or "", doy - floor((153 * mp + 2) / 5) + 1, MONTHS[month] or "", yoe + era * 400 + (month <= 2 and 1 or 0),
+	local year, month, day_of_month = days.date_from_day_number(day)
+	return ("%s, %d %s %04d %02d:%02d:%02d +0000"):format(DAYS[day % 7 + 1] or "", day_of_month, MONTHS[month] or "", year,
 		floor(rest / 3600), floor(rest / 60) % 60, rest % 60)
 end
 

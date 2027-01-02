@@ -85,6 +85,34 @@ function T.places_far_from_each_other_are_changed_apart()
 	eq(field:get_text() == before, true)
 end
 
+function T.texts_are_written_in_full_again_after_writing_failed()
+	local files, on_disk = disk()
+	local is_unwritable = false
+	local begin_journal_file = on_disk.begin
+	on_disk.begin = function(name, failed)
+		if not is_unwritable then return begin_journal_file(name, failed) end
+		return { append = function() end, call_when_written = function(done) done(false) end, close = function() end }
+	end
+	local reported_failure_count = 0
+	local written = writtens.new({ journal = journals.new(on_disk, error), now_unix_seconds = function() return 0 end, now_ms = function() return 0 end, wake = function() end, changed = function() end, trouble = function() reported_failure_count = reported_failure_count + 1 end })
+	is_unwritable = true
+	typed_in(written, "kept").edited_text:type_text("typed ")
+	-- As at quit, where the windows are closed before everything is written again.
+	written.closed("thing", { discriminator = "null" }, true, true)
+	eq(count(files), 0)
+	is_unwritable = false
+	written.rewrite_texts_typed_since_start()
+	local again = started(on_disk, written.out()).texts("thing").text
+	eq(pieces.get_text(again.content), "typed kept")
+end
+
+-- A field with the text "thing" that was read after a start, whose edits are written down.
+local function create_text_field_on_text_read_after_restart(restarted)
+	local field = fields.new({ is_multiline = true, now_ms = function() return 0 end }, restarted.texts("thing").text)
+	field.edited_text.on_edit_history_changed = function(how, edit) restarted.heard("thing", "text", how, edit, field) end
+	return field
+end
+
 -- A long text that only undo needs is in the file and not in memory, wherever the file goes on to.
 function T.what_undo_needs_is_read_from_the_file()
 	local files, on_disk = disk()
@@ -118,8 +146,7 @@ function T.what_undo_needs_is_read_from_the_file()
 	local out = written.out()
 	for round = 1, 3 do
 		local next_one = started(on_disk, out)
-		local on = fields.new({ is_multiline = true, now_ms = function() return 0 end }, next_one.texts("thing").text)
-		on.edited_text.on_edit_history_changed = function(how, edit) next_one.heard("thing", "text", how, edit, on) end
+		local on = create_text_field_on_text_read_after_restart(next_one)
 		on.edited_text:type_text("" .. round)
 		next_one.settle()
 		out = next_one.out()
@@ -132,8 +159,7 @@ function T.what_undo_needs_is_read_from_the_file()
 	end
 	-- Only the last 500 steps are kept.
 	local last = started(on_disk, out)
-	local on = fields.new({ is_multiline = true, now_ms = function() return 0 end }, last.texts("thing").text)
-	on.edited_text.on_edit_history_changed = function(how, edit) last.heard("thing", "text", how, edit, on) end
+	local on = create_text_field_on_text_read_after_restart(last)
 	for i = 1, 501 do on.edited_text:paste("x") end
 	last.settle()
 	local after = started(on_disk, last.out()).texts("thing").text

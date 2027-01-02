@@ -123,7 +123,10 @@ Design: [launcher.md](launcher.md).
 - It hides and restores every window; nothing closes. Ctrl+Alt+H, also the proposed global key (off until enabled).
 - Sound keeps playing (`sound.while_windows_hidden = "play"`). Right default, and should video differ from audio?
 - KDE: hidden windows stay in the task bar and switcher; remove them too?
-- A window opened meanwhile is shown. Quit shows the windows first.
+- A window opened meanwhile is shown. So is the window of something that is opened again while its window is hidden; the other windows
+  stay hidden. Quit shows the windows first.
+- labwc and COSMIC hide by minimizing: windows that were minimized before stay so, and notifications stay on screen. On labwc, showing can
+  switch to the workspace of a window that it brings back (from labwc's source, not tried).
 
 ## Tray, appearance and fonts
 
@@ -187,6 +190,9 @@ Details: [models.md](models.md).
 - The drawing card is the windows' card. A picture is given up after 10 s ("takes too long"); is 10 s right? Pieces take up to 50 ms, so a hostile file can slow the desktop to about 20 fps.
   Textures over 8192 px are left out. A scene too small or large for the card shows a message ("we can optionally pre-scale on cpu iff we think it makes sense": nodes are pre-scaled).
 - Ctrl+wheel and zoom keys zoom toward the pointer, Home resets, arrows turn.
+- A held arrow key turns 90 degrees per second; a tap turns 15 degrees smoothly.
+- VRM: a control beside the model picks one expression, and nothing blinks by itself. Turning the view left or right, by key or drag (not up or
+  down), turns the model, so hair swings. The eyes look at the viewer unless "Look ahead" is chosen.
 - Setting names under `model` (`directional_light_intensity`, `ambient_light_intensity`, `directional_light_azimuth_degrees`, `..._elevation_degrees`,
   `camera_vertical_field_of_view_degrees`, `open_at_first_file_camera`, `supersampling_per_axis`); old names are reported, not applied. (You asked for standard names: "idk standard".)
 - Lighting and camera actions step by 0.25 and 15 or 5 degrees, write for this model only, and have no keys.
@@ -320,7 +326,6 @@ Design: [boards.md](boards.md).
 - A pasted file becomes an embedded image (up to 16 MB), a linked rectangle, or a canvas file node. Over an image, only items and text paste.
 - Excalidraw's drawings are shown with clean lines. The stored background color is shown (inverted in dark mode) at the window's opacity.
 - At most 12 files are live (2 films, 2 models). Web addresses are cards, loaded on click.
-- tldraw: reading only, later.
 - A Markdown file on a board shows formatted (or as text at once?); Escape ends editing, then leaves; controls show only with focus, so unsaved changes have no sign otherwise; small zoom shows the
   preview; double click goes into it instead of opening a window; closing keeps unsaved text without asking.
 - A crash within a second of a huge edit (over 500 items) loses that step; the alternative is a stutter.

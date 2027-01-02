@@ -8,24 +8,9 @@ local results = require("results")
 
 local CHECKS = {}
 
-local function named(entries)
-	local found = {}
-	for _, one in ipairs(entries) do
-		assert(not found[one.name], "twice: " .. one.name)
-		found[one.name] = one
-	end
-	return found
-end
-local function list(world, folder) return named(world.value(function(told) return results.list_all_ignoring_data_losses(folder.list, told) end)) end
-local function names(world, folder)
-	local all = {}
-	for name, one in pairs(list(world, folder)) do all[#all + 1] = one.discriminator .. " " .. name end
-	table.sort(all)
-	return table.concat(all, ", ")
-end
-local function add(world, folder, name, content) return world.value(function(told) return folder.add_file({ name = name, content = content }, told) end) end
--- one: placed, or a file
-local function read(world, one) return world.value((one.file or one).read) end
+local folder_entry_helpers = require("pdog_tests.folder_entry_helpers")
+local list, names = folder_entry_helpers.list_folder_entries_by_name, folder_entry_helpers.describe_folder_entries
+local add, read = folder_entry_helpers.add_file_to_folder, folder_entry_helpers.read_file_content
 
 function CHECKS.what_was_added_is_there(world, own, eq)
 	local folder = own.folder
@@ -261,6 +246,14 @@ end
 local function begin(world, start) return world.value(start) end
 local function write(world, writing, piece) return world.value(function(told) return writing.write(piece, told) end) end
 
+-- writing: of the file with this name, which somebody else then gives other_content.
+local function expect_chunked_write_to_fail_after_outside_change(world, own, writing, name, other_content, eq)
+	own.put(name, other_content)
+	eq(world.ask(writing.finish).discriminator, "failed")
+	world.value(writing.cancel)
+	eq(read(world, list(world, own.folder)[name]), other_content)
+end
+
 function CHECKS.writing_in_pieces(world, own, eq)
 	if not own.folder.add_file_in_chunks then return end
 	-- Said or not, but where it has to be.
@@ -285,10 +278,7 @@ function CHECKS.writing_in_pieces(world, own, eq)
 		local name = "b" .. size
 		local late = new(name, size)
 		write(world, late, ("x"):rep(size))
-		own.put(name, "by somebody else")
-		eq(world.ask(late.finish).discriminator, "failed")
-		world.value(late.cancel)
-		eq(read(world, list(world, own.folder)[name]), "by somebody else")
+		expect_chunked_write_to_fail_after_outside_change(world, own, late, name, "by somebody else", eq)
 		local other = again(name, size + 1)
 		write(world, other, ("y"):rep(size))
 		write(world, other, "z")
@@ -297,10 +287,7 @@ function CHECKS.writing_in_pieces(world, own, eq)
 		eq(part(world, replaced, size - 1, 5).value, "yz")
 		other = again(name, size)
 		write(world, other, ("w"):rep(size))
-		own.put(name, "by somebody else again")
-		eq(world.ask(other.finish).discriminator, "failed")
-		world.value(other.cancel)
-		eq(read(world, list(world, own.folder)[name]), "by somebody else again")
+		expect_chunked_write_to_fail_after_outside_change(world, own, other, name, "by somebody else again", eq)
 	end
 	-- Without the size, or with a wrong one.
 	local any = own.folder.add_file_in_chunks

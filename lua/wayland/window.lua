@@ -1,11 +1,12 @@
 -- Opens windows on a Wayland compositor, using the wire protocol directly: xdg-shell for ordinary windows, and for pinned ones
 -- wlr-layer-shell, or xdg-toplevel-tag where the desktop pins windows by their tag.
 local background_blurs = require("wayland.background_blur")
+--: local pixel_row_blenders = require("draw.pixel_row_blender")
 local bit = require("bit")
 local cards = require("linux.gpu_process")
 local connections = require("wayland.connection")
 local create_cursor = require("wayland.cursor")
-local create_dmabuf = require("wayland.dmabuf")
+--: local shared_gpu_image_buffers = require("linux.shared_gpu_image_buffers")
 local create_popups = require("wayland.popup")
 local create_surface = require("wayland.surface")
 local create_text_input = require("wayland.text_input")
@@ -15,13 +16,13 @@ local data_exchange = require("window.data_exchange")
 local descriptors = require("linux.descriptors")
 local display_lists = require("draw.display_list")
 local glyph_images = require("text.glyphs")
---: local vector_operation_interface = require("vector_operations.vector_operation_interface")
---: local premultiplied_source_over_blending = require("draw.premultiplied_source_over_blending")
 local hyprland_ipc = require("wayland.hyprland_ipc")
 local input_method_clients = require("input.dbus_input_method")
-local input_methods = require("input.input_method")
 local keyboards = require("input.keyboard")
 local layers = require("wayland.layer")
+local hyprland_focus_grabs = require("wayland.hyprland_focus_grab")
+local screen_covering_surfaces = require("wayland.screen_covering_surfaces")
+--: local desktop_keyboard_focus_mode = require("ui.desktop_keyboard_focus_mode")
 local libc = require("c.libc")
 local memory = require("bind.memory")
 local popups = require("window.popup")
@@ -30,6 +31,7 @@ local saved_positions = require("window.saved_position")
 local socket_event_loops = require("linux.socket_event_loop")
 local toplevel_tag_pinning = require("wayland.toplevel_tag_pinning")
 local wayland_data_exchange = require("wayland.data_exchange")
+local window_keyboards = require("input.window_keyboard")
 local window_positions = require("wayland.window_positions")
 local window_roles = require("window.window_role")
 local windows = require("window.window")
@@ -51,9 +53,15 @@ local u32, read_u32, read_i32, read_fixed = wire.u32, wire.read_u32, wire.read_i
 --: local WindowOptions = windows.WindowOptions
 --: local WindowRole = window_roles.WindowRole
 
+-- Receives the connection, and read_file_and_close and close of linux.descriptors. Returns nil if the compositor can't use images on the
+-- card.
+--: CreateWaylandGpuImageBuffers = Function({ Connection, Function({ libc.Descriptor, Number }, { Optional(String) }),
+--:   Function({ libc.Descriptor }, {}) }, { Optional(shared_gpu_image_buffers.SharedGpuImageBuffers) })
 -- app_id: The program's id. Also names its shared memory in /proc/<pid>/fd.
 -- connection: Only for this window, which closes it.
 -- hyprland: nil on other compositors.
+-- keyboard_focus_mode_watch: Says whether the focus leaving a window means that something else was pressed. nil or false: it
+--   may also follow the pointer, or nothing says which.
 -- desktop_adapter: For other desktops that report and change window positions.
 -- can_attach_popups(): Returns whether controls beside a window should be a part of it instead of popups (see set_surroundings in
 --   wayland.popup).
@@ -61,25 +69,27 @@ local u32, read_u32, read_i32, read_fixed = wire.u32, wire.read_u32, wire.read_i
 -- read_keymap(text): Returns nil and an error message if the keymap is invalid.
 -- load_cursor_image(name, scale): As in wayland.cursor_theme.
 -- create_input_method: For compositors without text-input-v3.
+-- create_gpu_image_buffers: Only called with a card.
 --: WaylandWindowSystem = {
 --:   app_id = String, connection = Connection, hyprland = Optional(hyprland_ipc.HyprlandClient),
 --:   desktop_adapter = Optional(window_positions.DesktopAdapter), can_attach_popups = Function({}, { Boolean }),
+--:   keyboard_focus_mode_watch = Optional(desktop_keyboard_focus_mode.KeyboardFocusModeWatch),
+--:   show_single_window_if_hidden_by_minimizing = Optional(Function({ String, Function({ Optional(String) }, {}) }, {})),
 --:   can_read_toplevel_tags = Optional(Function({}, { Boolean })), descriptors = descriptors.DescriptorFunctions, memory = memory.Memory,
 --:   now_ms = Function({}, { Number }), log = Function({ String }, {}), glyph_images = glyph_images.GlyphImages,
 --:   card = Optional(cards.GpuProcess), read_keymap = Function({ String }, { Optional(Keyboard), Optional(String) }),
 --:   load_cursor_image = Function({ String, Number }, { Optional(cursor_theme.CursorImage) }),
 --:   create_input_method = Function({ input_method_clients.InputMethodCallbacks }, { input_method_clients.InputMethodClient }),
---:   blend_premultiplied_pixels_source_over = vector_operation_interface.PixelRowOperationFunction,
+--:   pixel_row_blender = pixel_row_blenders.PixelRowBlender,
+--:   create_gpu_image_buffers = CreateWaylandGpuImageBuffers,
 --: }
---: extends(WaylandWindowSystem, premultiplied_source_over_blending.PremultipliedSourceOverBlendingHolder)
+--: extends(WaylandWindowSystem, pixel_row_blenders.PixelRowBlenderHolder)
 --: is_data_type(WaylandWindowSystem)
 -- What the next poll() returns and calls.
 --: EventQueue = { events = List(WindowEvent), callbacks = List(Function({}, {})) }
 --: Seat = {
 --:   id = Number, version = Number, selections = wayland_data_exchange.Selections, text_input = Optional(create_text_input.TextInput),
 --: }
--- As in wl_keyboard.modifiers.
---: ModifierState = { depressed = Number, latched = Number, locked = Number, group = Number }
 -- compositor_time_offset_ms: The compositor's time minus the time of now_ms().
 --: HeldKey = { keycode = Number, next_repeat_at_ms = Number, compositor_time_offset_ms = Number }
 -- For compositors that restore positions (xdg-session-management-v1, wayland-protocols 1.50). A session belongs to one connection, so each
@@ -119,10 +129,6 @@ local BUTTON_NUMBERS = { [0x110] = 1, [0x112] = 2, [0x111] = 3, [0x113] = 4, [0x
 local SCROLL_SOURCES = { [0] = "wheel", "finger", "continuous", "wheel_tilt" } --: is(SCROLL_SOURCES, Map(Number, windows.ScrollSource))
 -- The values of xdg_toplevel.resize_edge.
 local RESIZE_EDGE_NUMBERS = { n = 1, s = 2, w = 4, nw = 5, sw = 6, e = 8, ne = 9, se = 10 }
--- The names in a "modifier_or_dead_key" event, by keysym (left and right).
-local MODIFIER_NAMES = { [0xffe1] = "shift", [0xffe2] = "shift", [0xffe3] = "ctrl", [0xffe4] = "ctrl", [0xffe9] = "alt", [0xffea] = "alt",
-	[0xffeb] = "super", [0xffec] = "super" }
---: is(MODIFIER_NAMES, Map(Number, String))
 
 -- Makes the tags and title markers of this program's windows unique.
 local last_window_number = 0
@@ -195,8 +201,9 @@ local function create_window(system, options, window_role)
 	local surface_context = { connection = connection, compositor_id = compositor_id, compositor_version = compositor_version, shm_id = shm_id,
 		fractional_scale_manager_id = fractional_scale_manager_id, viewporter_id = viewporter_id, outputs = outputs, memory = system.memory,
 		create_shared_memory = create_shared_memory, glyph_images = system.glyph_images, card = system.card,
-		dmabuf = system.card and create_dmabuf(connection, system.descriptors.read_file_and_close, system.descriptors.close),
-		blend_premultiplied_pixels_source_over = system.blend_premultiplied_pixels_source_over }
+		dmabuf = system.card
+			and system.create_gpu_image_buffers(connection, system.descriptors.read_file_and_close, system.descriptors.close),
+		pixel_row_blender = system.pixel_row_blender }
 	--: is(surface_context, create_surface.SurfaceContext)
 	local surface = create_surface(surface_context, options.width, options.height, 1, options.is_undecorated_and_transparent or false)
 	surface.frame_renderer:enable_deferred_rendering()
@@ -244,12 +251,12 @@ local function create_window(system, options, window_role)
 	-- input_region: Only set on Hyprland, which ignores input regions. nil: The whole window.
 	-- keyboard_surface_id: The surface with the keyboard focus. After a leave event, has_keyboard_focus stays true until
 	--   process_pending_events() has checked that no other surface of the window gets the focus.
-	-- focused_text_field: In logical pixels from the top left corner of the window. Only used for input_method.
 	local self = setmetatable({ connection = connection, system = system, options = options, event_queue = event_queue,
 		surface_context = surface_context, surface = surface, outputs = outputs, popups = window_popups, cursor = cursor, seat = nil,
 		drag_icon_surface = nil, background_blur = nil, xdg_wm_base_id = xdg_wm_base_id, decoration_manager_id = nil,
 		layer_shell_global = connection:find_global(layers.INTERFACE), layer_shell_id = nil, tag_manager_id = nil, xdg_output_manager_id = nil,
 		activation_manager_id = nil,
+		screen_covering_surfaces = nil, is_pointer_on_screen_covering_surface = false, hyprland_focus_grab = nil,
 		window_role = window_role, title = options.title, xdg_surface_id = nil, toplevel_id = nil, decoration_id = nil, layer = nil,
 		is_pinned_by_tag = false, is_waiting_for_screen = false, toplevel_session = nil,
 		device_width = options.width, device_height = options.height, scale = 1, uses_client_side_decorations = true, can_blur = false,
@@ -267,17 +274,18 @@ local function create_window(system, options, window_role)
 		input_region = nil, pointer_pass_through = nil, next_pass_through_check_at_ms = 0,
 		should_report_touch_events = options.should_report_touch_events or false, touch_id = nil, touch_handler = nil,
 		input_serial = 0, button_serial = nil,
-		keyboard_id = nil, keyboard = nil, modifier_state = nil, keyboard_surface_id = nil, has_keyboard_focus = false,
-		held_key = nil, pressed_key_names = {}, last_key_time_ms = 0, repeat_rate_hz = 0, repeat_delay_ms = 0,
-		input_method = nil, focused_text_field = nil }, Window)
+		keyboard_id = nil, window_keyboard = window_keyboards.create_window_keyboard({
+			emit_window_event = function(event) push_event(event_queue, event) end, create_input_method_client = system.create_input_method }),
+		keyboard_surface_id = nil, has_keyboard_focus = false, held_key = nil, repeat_rate_hz = 0, repeat_delay_ms = 0 }, Window)
 	--: is(self.seat, Optional(Seat)); is(self.toplevel_session, Optional(ToplevelSession))
 	--: is(self.pending_configure, Optional(PendingConfigure)); is(self.max_logical_size, Optional(LogicalSize))
 	--: is(self.initial_min_size, Optional(LogicalSize)); is(self.size_before_pinning, Optional(LogicalSize))
 	--: is(self.pointer_target, Optional(PointerTarget)); is(self.input_region, Optional(List(LogicalRect)))
-	--: is(self.modifier_state, Optional(ModifierState)); is(self.held_key, Optional(HeldKey)); is(self.pressed_key_names, Map(Number, String))
-	--: is(self.keyboard, Optional(Keyboard)); is(self.focused_text_field, Optional(ScaledTextInputState))
+	--: is(self.held_key, Optional(HeldKey))
 	--: is(self.pointer_origin, Optional(windows.PinnedWindowOrigin)); is(self.committed_pinned_gaps, Optional(windows.PinnedWindowOrigin))
 	--: is(self.next_pinned_gaps, Optional(windows.PinnedWindowOrigin)); is(self.drag_icon_surface, Optional(Surface))
+	--: is(self.screen_covering_surfaces, Optional(screen_covering_surfaces.ScreenCoveringSurfaces))
+	--: is(self.hyprland_focus_grab, Optional(hyprland_focus_grabs.HyprlandFocusGrab))
 
 	if seat_id then self:set_up_seat(seat_id, seat_version) end
 	local decoration_global = connection:find_global("zxdg_decoration_manager_v1")
@@ -285,6 +293,14 @@ local function create_window(system, options, window_role)
 	local subcompositor_global = connection:find_global("wl_subcompositor")
 	if subcompositor_global then window_popups.subcompositor_id = (connection:bind(subcompositor_global, 1)) end
 	window_popups.request_surroundings = function() self:request_popup_surroundings() end
+	local focus_grab_manager_global = options.should_request_close_on_press_outside_window and window_role.discriminator == "ordinary"
+		and connection:find_global(hyprland_focus_grabs.FOCUS_GRAB_MANAGER_INTERFACE)
+	if focus_grab_manager_global then
+		self.hyprland_focus_grab = hyprland_focus_grabs.create_hyprland_focus_grab(connection, connection:bind(focus_grab_manager_global, 1), function()
+			-- A popup with a grab replaces this one. It is started again when the popup is closed.
+			if not self:has_open_popup_with_grab() then self:request_close_for_press_outside_window() end
+		end)
+	end
 	local session_manager_global = session and connection:find_global("xdg_session_manager_v1")
 	if session and session_manager_global then
 		local toplevel_session = { manager_id = connection:bind(session_manager_global, 1), session_id = nil, toplevel_session_id = nil,
@@ -353,6 +369,11 @@ function M.find_role_error(socket, close_descriptor, can_read_toplevel_tags, win
 	return role_error
 end
 
+-- The role of a window that reports presses outside of it, where there is a layer-shell.
+local PRESS_REPORTING_WINDOW_ROLE = { discriminator = "pinned", level = "above all", edges = { top = false, right = false, bottom = false, left = false },
+	reserved_space_mode = { discriminator = "stays out" }, keyboard_focus_mode = "all" }
+--: is(PRESS_REPORTING_WINDOW_ROLE, window_roles.PinnedWindow)
+
 -- Returns the window, or nil and an error message. Then, system.connection is closed.
 -- window_role: nil: An ordinary window.
 function M.open_window(system, options, window_role)
@@ -361,6 +382,11 @@ function M.open_window(system, options, window_role)
 	local role = window_role or window_roles.ORDINARY --: is(role, WindowRole)
 	local connection = system.connection
 	connection:wait_until_ready()
+	-- With a focus grab, the window stays an ordinary one. Without one, only a surface of the layer shell can have others below it.
+	if options.should_request_close_on_press_outside_window and role.discriminator == "ordinary" and connection:find_global(layers.INTERFACE)
+		and not connection:find_global(hyprland_focus_grabs.FOCUS_GRAB_MANAGER_INTERFACE) then
+		role = PRESS_REPORTING_WINDOW_ROLE
+	end
 	local open_error = connection.disconnect_reason or find_role_error_on_connection(connection, system.can_read_toplevel_tags, role)
 	if open_error then
 		connection:close()
@@ -627,6 +653,8 @@ function Window:create_pinned_surface(pinned_window)
 	self:set_client_side_decorations(false)
 	local layer_shell_id = self.layer_shell_id or (connection:bind(layer_shell_global, 4))
 	self.layer_shell_id = layer_shell_id
+	-- Before the window's own surface, so that it's above them.
+	if self.options.should_request_close_on_press_outside_window then self:create_screen_covering_surfaces(layer_shell_id, min(layer_shell_global.version, 4)) end
 	local layer = layers.create_layer_surface({ connection = connection, layer_shell_id = layer_shell_id,
 		layer_shell_version = min(layer_shell_global.version, 4), surface_id = surface.id, namespace = self.system.app_id, output_id = output_id,
 		on_configured = function(width, height) self:apply_configured_size(width, height) end,
@@ -635,6 +663,47 @@ function Window:create_pinned_surface(pinned_window)
 	self.layer = layer
 	self.popups:set_parent_surface(surface, nil, layer)
 	surface:commit()
+end
+
+-- Covers every screen with a transparent surface, which receives the presses outside of the window.
+function Window:create_screen_covering_surfaces(layer_shell_id, layer_shell_version)
+	--: is(layer_shell_id, Number); is(layer_shell_version, Number)
+	--: returns()
+	if self.screen_covering_surfaces then return end
+	local covering_surfaces = screen_covering_surfaces.create_screen_covering_surfaces({ surface_context = self.surface_context,
+		layer_shell_id = layer_shell_id, layer_shell_version = layer_shell_version, layer_surface_namespace = self.system.app_id })
+	self.screen_covering_surfaces = covering_surfaces
+	for output_id in pairs(self.outputs) do covering_surfaces:cover_output(output_id) end
+end
+
+function Window:request_close_for_press_outside_window()
+	--: returns()
+	push_event(self.event_queue, { discriminator = "close" })
+end
+
+function Window:has_open_popup_with_grab()
+	--: returns(Boolean)
+	for _, popup in ipairs(self.popups.open_popups) do
+		if popup.has_grab then return true end
+	end
+	return false
+end
+
+-- Puts the window and its popups into the focus grab, once the window is shown.
+function Window:update_hyprland_focus_grab()
+	--: returns()
+	local focus_grab = self.hyprland_focus_grab
+	if not focus_grab or not self.surface.presented_logical_width or self:has_open_popup_with_grab() then return end
+	local wl_surface_ids = { self.surface.id }
+	for _, popup in ipairs(self.popups.open_popups) do wl_surface_ids[#wl_surface_ids + 1] = popup.surface.id end
+	focus_grab:include_surfaces_in_focus_grab(wl_surface_ids)
+end
+
+function Window:is_screen_covering_surface(surface_id)
+	--: is(surface_id, Number)
+	--: returns(Boolean)
+	local covering_surfaces = self.screen_covering_surfaces
+	return covering_surfaces ~= nil and covering_surfaces:is_screen_covering_surface(surface_id)
 end
 
 function Window:create_role_objects()
@@ -911,6 +980,16 @@ end
 function Window:switch_to_window()
 	--: returns()
 	if self.window_positioner then self.window_positioner.switch_to_window() end
+	-- Compositors where "Hide all windows" minimizes have no positioner.
+	local show_hidden_window = self.system.show_single_window_if_hidden_by_minimizing
+	if show_hidden_window and self.window_role.discriminator == "ordinary" then
+		last_window_number = last_window_number + 1
+		show_hidden_window(window_positions.create_title_marker(last_window_number), function(title_marker)
+			--: is(title_marker, Optional(String))
+			self.title_marker = title_marker
+			self:set_title(self.title)
+		end)
+	end
 end
 
 -- Popups and controls beside the window
@@ -1070,6 +1149,7 @@ function Window:add_output(global)
 		end
 	end)
 	self.outputs[output_id] = output
+	if self.screen_covering_surfaces then self.screen_covering_surfaces:cover_output(output_id) end
 	local xdg_output_manager_id = self.xdg_output_manager_id
 	if not xdg_output_manager_id then return end
 	local xdg_output_id = connection:new_id()
@@ -1085,6 +1165,7 @@ function Window:remove_output(global)
 	for output_id, output in pairs(self.outputs) do
 		if output.global == global then
 			self.outputs[output_id], self.surface.entered_output_ids[output_id] = nil, nil
+			if self.screen_covering_surfaces then self.screen_covering_surfaces:uncover_output(output_id) end
 			for _, popup in ipairs(self.popups.open_popups) do popup.surface.entered_output_ids[output_id] = nil end
 			if output.version >= 3 then
 				self.connection:destroy(output_id, 0)
@@ -1418,10 +1499,7 @@ end
 
 function Window:get_pressed_modifiers()
 	--: returns(data_exchange.PressedModifiers)
-	if not self.keyboard then
-		return { is_shift_pressed = false, is_ctrl_pressed = false, is_alt_pressed = false, is_super_pressed = false }
-	end
-	return self.keyboard:get_active_modifiers()
+	return self.window_keyboard:get_pressed_modifiers()
 end
 
 -- Creates and releases the seat's devices according to its current capabilities, which change when devices are connected and disconnected.
@@ -1464,6 +1542,7 @@ function Window:update_seat_devices(seat, capabilities)
 			emit = function(event) push_event(self.event_queue, event) end })
 		local new_id = connection:new_id(function(opcode, payload)
 			if opcode == 0 then -- down
+				if self:is_screen_covering_surface(read_u32(payload, 8)) then return self:request_close_for_press_outside_window() end
 				self.input_serial = read_u32(payload, 0)
 				self.button_serial, self.popups.input_serial = self.input_serial, self.input_serial
 			elseif opcode == 1 then -- up
@@ -1505,6 +1584,13 @@ function Window:get_device_pointer_position(pointer_target)
 	return self.pointer_x * pointer_target.surface.scale, self.pointer_y * pointer_target.surface.scale
 end
 
+-- Returns whether the pointer is within the bounds of the surface that has the pointer focus.
+function Window:is_pointer_within_surface(surface)
+	--: is(surface, Surface)
+	--: returns(Boolean)
+	return self.pointer_x >= 0 and self.pointer_y >= 0 and self.pointer_x < surface.logical_width and self.pointer_y < surface.logical_height
+end
+
 -- offset: Where the position is in the payload.
 -- time_ms: nil if the event contains none.
 function Window:handle_pointer_motion(payload, offset, time_ms)
@@ -1514,8 +1600,7 @@ function Window:handle_pointer_motion(payload, offset, time_ms)
 	local pointer_target, pointer_follower, move_requested_at_ms = self:get_pointer_target(), self.pointer_follower, self.move_requested_at_ms
 	if not pointer_target then return end
 	local surface = pointer_target.surface
-	local is_within = self.pointer_x >= 0 and self.pointer_y >= 0 and self.pointer_x < surface.logical_width
-		and self.pointer_y < surface.logical_height
+	local is_within = self:is_pointer_within_surface(surface)
 	if pointer_target.is_outside and not is_within then return end
 	pointer_target.is_outside = false
 	if move_requested_at_ms and time_ms and self.system.now_ms() - move_requested_at_ms >= IGNORED_MOVE_DETECTION_MS then
@@ -1538,8 +1623,11 @@ end
 function Window:handle_pointer_enter(payload)
 	--: is(payload, String)
 	--: returns()
-	local surface, popup = self:find_surface(read_u32(payload, 4))
+	local surface_id = read_u32(payload, 4)
+	local surface, popup = self:find_surface(surface_id)
 	self.pointer_target = nil
+	self.is_pointer_on_screen_covering_surface = self:is_screen_covering_surface(surface_id)
+	if self.is_pointer_on_screen_covering_surface then return self.cursor:on_pointer_entered_other_surface(read_u32(payload, 0)) end
 	if surface then
 		-- Hyprland 0.57 sends an enter event to each new window, wherever the pointer is.
 		local x, y = read_fixed(payload, 8), read_fixed(payload, 12)
@@ -1559,6 +1647,10 @@ function Window:handle_pointer_button(payload)
 	--: returns()
 	local is_pressed, pointer_follower = read_u32(payload, 12) == 1, self.pointer_follower
 	self.input_serial = read_u32(payload, 0)
+	if self.is_pointer_on_screen_covering_surface then
+		if is_pressed then self:request_close_for_press_outside_window() end
+		return
+	end
 	if is_pressed then
 		self.button_serial, self.popups.input_serial = self.input_serial, self.input_serial
 		self.is_popup_pressed = self.pointer_target ~= nil and self.pointer_target.popup ~= nil
@@ -1571,6 +1663,8 @@ function Window:handle_pointer_button(payload)
 	end
 	local button, pointer_target = BUTTON_NUMBERS[read_u32(payload, 8)], self:get_pointer_target()
 	if not button or not pointer_target then return end
+	-- A focus grab also delivers the presses beside the window to it. They only end the grab.
+	if is_pressed and self.hyprland_focus_grab and not self:is_pointer_within_surface(pointer_target.surface) then return end
 	local x, y = self:get_device_pointer_position(pointer_target)
 	local modifiers = self:get_pressed_modifiers()
 	push_event(self.event_queue, { discriminator = "pointer_button", button = button, is_pressed = is_pressed, x = x, y = y,
@@ -1593,7 +1687,7 @@ function Window:handle_pointer_event(seat, opcode, payload)
 		self:handle_pointer_enter(payload)
 	elseif opcode == 1 then -- leave
 		local pointer_target = self:get_pointer_target()
-		self.pointer_target = nil
+		self.pointer_target, self.is_pointer_on_screen_covering_surface = nil, false
 		-- The window may have moved away from the pointer.
 		self.popups:schedule_repositioning()
 		if pointer_target then push_event(self.event_queue, { discriminator = "pointer_leave", popup = pointer_target.popup }) end
@@ -1634,6 +1728,8 @@ function Window:push_scroll_event()
 	local pending_scroll, pointer_target = self.pending_scroll, self:get_pointer_target()
 	self.pending_scroll = create_pending_scroll()
 	if not pending_scroll.has_events or not pointer_target then return end
+	-- Likewise for scrolling beside the window. While a button is pressed, it belongs to the drag.
+	if self.hyprland_focus_grab and self.pressed_button_count == 0 and not self:is_pointer_within_surface(pointer_target.surface) then return end
 	local x, y = self:get_device_pointer_position(pointer_target)
 	local scale = pointer_target.surface.scale
 	push_event(self.event_queue, { discriminator = "scroll", x = x, y = y, delta_x = pending_scroll.delta_x * scale,
@@ -1655,12 +1751,6 @@ end
 
 -- Keyboard
 
-local function apply_modifier_state(keyboard, modifier_state)
-	--: is(keyboard, Keyboard); is(modifier_state, ModifierState)
-	--: returns()
-	keyboard:set_modifiers_and_layout(modifier_state.depressed, modifier_state.latched, modifier_state.locked, modifier_state.group)
-end
-
 function Window:load_keymap(format, descriptor, size)
 	--: is(format, Number); is(descriptor, Optional(libc.Descriptor)); is(size, Number)
 	--: returns()
@@ -1672,8 +1762,7 @@ function Window:load_keymap(format, descriptor, size)
 	if not text then return self.system.log("cannot read the compositor's keymap: its file is too short") end
 	local keyboard, keymap_error = self.system.read_keymap((text:gsub("%z+$", "")))
 	if not keyboard then return self.system.log("cannot read the compositor's keymap: " .. tostring(keymap_error)) end
-	self.keyboard = keyboard
-	if self.modifier_state then apply_modifier_state(keyboard, self.modifier_state) end
+	self.window_keyboard:set_keyboard(keyboard)
 end
 
 function Window:handle_keyboard_event(opcode, payload, descriptor)
@@ -1684,7 +1773,7 @@ function Window:handle_keyboard_event(opcode, payload, descriptor)
 	elseif opcode == 1 then -- enter
 		self.input_serial, self.keyboard_surface_id = read_u32(payload, 0), read_u32(payload, 4)
 		self:set_keyboard_focus(true)
-		self:update_input_method_state()
+		self.window_keyboard:set_keyboard_focus_position(self:get_keyboard_focus_position())
 	elseif opcode == 2 then -- leave
 		self.keyboard_surface_id, self.held_key = nil, nil
 	elseif opcode == 3 then -- key
@@ -1693,8 +1782,9 @@ function Window:handle_keyboard_event(opcode, payload, descriptor)
 		-- The keycodes of X11 and of keymaps are 8 more than those of the kernel.
 		local time_ms, keycode, is_pressed = read_u32(payload, 4), read_u32(payload, 8) + 8, read_u32(payload, 12) == 1
 		if not is_pressed and self.held_key and self.held_key.keycode == keycode then self.held_key = nil end
-		self:process_key(keycode, time_ms, is_pressed, false)
-		if is_pressed and self.keyboard and self.keyboard:can_key_repeat(keycode) and self.repeat_rate_hz > 0 then
+		self.window_keyboard:process_key(keycode, keycode - 8, time_ms, is_pressed, false)
+		local keyboard = self.window_keyboard.keyboard
+		if is_pressed and keyboard and keyboard:can_key_repeat(keycode) and self.repeat_rate_hz > 0 then
 			local now_ms = self.system.now_ms()
 			local held_key = { keycode = keycode, next_repeat_at_ms = now_ms + self.repeat_delay_ms,
 				compositor_time_offset_ms = time_ms - now_ms }
@@ -1702,11 +1792,10 @@ function Window:handle_keyboard_event(opcode, payload, descriptor)
 			self.held_key = held_key
 		end
 	elseif opcode == 4 then -- modifiers
-		local modifier_state = { depressed = read_u32(payload, 4), latched = read_u32(payload, 8), locked = read_u32(payload, 12),
-			group = read_u32(payload, 16) }
-		--: is(modifier_state, ModifierState)
-		self.modifier_state = modifier_state
-		if self.keyboard then apply_modifier_state(self.keyboard, modifier_state) end
+		local modifier_state = { depressed_modifier_mask = read_u32(payload, 4), latched_modifiers_mask = read_u32(payload, 8),
+			locked_modifiers_mask = read_u32(payload, 12), keyboard_layout_index = read_u32(payload, 16) }
+		--: is(modifier_state, window_keyboards.KeyboardModifierState)
+		self.window_keyboard:set_modifier_state(modifier_state)
 		-- Compositors move windows with shortcuts and drags that start with one of these keys, without reporting that.
 		local modifiers = self:get_pressed_modifiers()
 		self.popups.may_be_moving = modifiers.is_alt_pressed or modifiers.is_super_pressed
@@ -1722,12 +1811,11 @@ function Window:set_keyboard_focus(has_keyboard_focus)
 	--: is(has_keyboard_focus, Boolean)
 	--: returns()
 	self.held_key = nil
-	if not has_keyboard_focus then self.pressed_key_names = {} end
 	if self.has_keyboard_focus == has_keyboard_focus then return end
 	self.has_keyboard_focus = has_keyboard_focus
 	if not has_keyboard_focus then self.popups.may_be_moving = false end
 	self:schedule_position_check()
-	if self.input_method then self.input_method:set_window_focused(has_keyboard_focus) end
+	self.window_keyboard:set_window_focused(has_keyboard_focus)
 	push_event(self.event_queue, { discriminator = "focus", is_window_focused = has_keyboard_focus })
 end
 
@@ -1741,56 +1829,17 @@ function Window:process_pending_events()
 		were_others_served = were_others_served or has_served_others
 		if not has_received then break end
 	end
-	if self.has_keyboard_focus and not self.keyboard_surface_id then self:set_keyboard_focus(false) end
-	return were_others_served
-end
-
--- Passes a key press or release through the input method, if there is one, and then pushes its event. The key is interpreted with the
--- modifiers at the time of the press, even if they have changed when the input method answers.
-function Window:process_key(keycode, time_ms, is_pressed, is_repeat)
-	--: is(keycode, Number); is(time_ms, Number); is(is_pressed, Boolean); is(is_repeat, Boolean)
-	--: returns()
-	local keyboard, modifier_state, input_method = self.keyboard, self.modifier_state, self.input_method
-	self.last_key_time_ms = time_ms
-	if not keyboard then return end
-	local kernel_number = keycode - 8
-	local function deliver_key()
-		--: returns()
-		if not is_pressed then
-			local key_name = self.pressed_key_names[keycode]
-			self.pressed_key_names[keycode] = nil
-			if key_name then
-				push_event(self.event_queue, { discriminator = "key_up", key_name = key_name, time_ms = time_ms, kernel_number = kernel_number })
-			end
-			return
-		end
-		local current_state = self.modifier_state
-		if modifier_state ~= current_state and modifier_state then apply_modifier_state(keyboard, modifier_state) end
-		local key_press = keyboard:process_key_press(keycode)
-		if modifier_state ~= current_state and current_state then apply_modifier_state(keyboard, current_state) end
-		if key_press then
-			if not is_repeat then self.pressed_key_names[keycode] = key_press.key_name or "" end
-			self:push_key_event(key_press, time_ms, is_repeat, kernel_number)
-		elseif not is_repeat then
-			local key_name = MODIFIER_NAMES[keyboard:get_keysym(keycode)] or ""
-			self.pressed_key_names[keycode] = key_name
-			push_event(self.event_queue, { discriminator = "modifier_or_dead_key", key_name = key_name, time_ms = time_ms,
-				kernel_number = kernel_number })
+	if self.has_keyboard_focus and not self.keyboard_surface_id then
+		self:set_keyboard_focus(false)
+		local focus_mode_watch = self.system.keyboard_focus_mode_watch
+		if self.options.should_request_close_on_press_outside_window and not self.screen_covering_surfaces and not self.hyprland_focus_grab
+			and focus_mode_watch
+			and focus_mode_watch.does_keyboard_focus_move_only_on_press() then
+			self:request_close_for_press_outside_window()
 		end
 	end
-	if not input_method then return deliver_key() end
-	local key_event = { keysym = keyboard:get_keysym(keycode), keycode = keycode, real_modifier_mask = keyboard:get_real_modifier_mask(),
-		is_release = not is_pressed, time_ms = time_ms, is_repeat = is_repeat }
-	--: is(key_event, input_method_clients.InputMethodKeyEvent)
-	input_method:process_key_event(key_event, deliver_key)
-end
-
-function Window:push_key_event(key_press, time_ms, is_repeat, kernel_number)
-	--: is(key_press, keyboards.InterpretedKeyPress); is(time_ms, Number); is(is_repeat, Boolean); is(kernel_number, Optional(Number))
-	--: returns()
-	push_event(self.event_queue, { discriminator = "key", key_name = key_press.key_name, text = key_press.text, time_ms = time_ms,
-		is_shift_pressed = key_press.is_shift_pressed, is_ctrl_pressed = key_press.is_ctrl_pressed, is_alt_pressed = key_press.is_alt_pressed,
-		is_super_pressed = key_press.is_super_pressed, is_repeat = is_repeat or nil, kernel_number = kernel_number })
+	self:update_hyprland_focus_grab()
+	return were_others_served
 end
 
 -- Repeats the held key for every interval that has passed, except for repetitions that are more than one interval overdue.
@@ -1802,7 +1851,7 @@ function Window:repeat_held_key(now_ms)
 		local interval_ms = 1000 / self.repeat_rate_hz
 		local time_ms = floor(held_key.next_repeat_at_ms + held_key.compositor_time_offset_ms) % 2 ^ 32
 		held_key.next_repeat_at_ms = max(held_key.next_repeat_at_ms + interval_ms, now_ms - interval_ms)
-		self:process_key(held_key.keycode, time_ms, true, true)
+		self.window_keyboard:process_key(held_key.keycode, held_key.keycode - 8, time_ms, true, true)
 		held_key = self.held_key
 	end
 end
@@ -1825,39 +1874,15 @@ function Window:set_focused_text_field(text_field)
 				y = y + caret_rect.y / scale, width = caret_rect.width / scale, height = caret_rect.height / scale } }
 	end
 	if self.seat and self.seat.text_input then return self.seat.text_input:set_state(state) end
-	self.focused_text_field = state
-	if state and not self.input_method then
-		local callbacks = { on_update = function(update)
-			--: is(update, input_methods.InputMethodUpdate)
-			push_event(self.event_queue, { discriminator = "ime", preedit = update.preedit, committed_text = update.committed_text,
-				surrounding_deletion = update.surrounding_deletion })
-		end, on_key_forwarded = function(keysym, modifier_mask, is_release)
-			--: is(keysym, Number); is(modifier_mask, Number); is(is_release, Boolean)
-			local key_press = not is_release and self.keyboard and self.keyboard:interpret_keysym(keysym, modifier_mask)
-			if key_press then self:push_key_event(key_press, self.last_key_time_ms, false, nil) end
-		end }
-		--: is(callbacks, input_method_clients.InputMethodCallbacks)
-		local input_method = self.system.create_input_method(callbacks)
-		self.input_method = input_method
-		input_method:set_window_focused(self.has_keyboard_focus)
-	end
-	self:update_input_method_state()
+	self.window_keyboard:set_focused_text_field(state, self:get_keyboard_focus_position())
 end
 
--- Passes the focused text field to input_method, which expects positions relative to the surface with the keyboard focus.
-function Window:update_input_method_state()
-	--: returns()
-	local input_method, text_field = self.input_method, self.focused_text_field
-	if not input_method then return end
+-- Returns the position of the surface with the keyboard focus relative to the window, in logical pixels.
+function Window:get_keyboard_focus_position()
+	--: returns(Number, Number)
 	local popup = self.keyboard_surface_id and self.popups:find_by_surface_id(self.keyboard_surface_id)
-	if not text_field or not popup then return input_method:set_text_input_state(text_field) end
-	local x, y = popup:get_logical_position()
-	local caret_rect = text_field.caret_rect
-	local state = { text = text_field.text, cursor_byte = text_field.cursor_byte, anchor_byte = text_field.anchor_byte,
-		is_multiline = text_field.is_multiline, purpose = text_field.purpose, scale = text_field.scale,
-		caret_rect = { x = caret_rect.x - x, y = caret_rect.y - y, width = caret_rect.width, height = caret_rect.height } }
-	--: is(state, ScaledTextInputState)
-	input_method:set_text_input_state(state)
+	if popup then return popup:get_logical_position() end
+	return 0, 0
 end
 
 -- Data exchange
@@ -1933,7 +1958,7 @@ function Window:get_next_poll_deadline_ms()
 		if other_deadline_ms then deadline_ms = min(deadline_ms or other_deadline_ms, other_deadline_ms) end
 	end
 	include(self.held_key and self.held_key.next_repeat_at_ms)
-	include(self.input_method and self.input_method:get_answer_deadline_ms())
+	include(self.window_keyboard:get_next_deadline_ms())
 	include(self.pointer_pass_through and self.next_pass_through_check_at_ms)
 	include(self.next_position_check_at_ms)
 	include(self.next_surroundings_request_at_ms)
@@ -1947,7 +1972,7 @@ function Window:run_timers()
 	local now_ms = self.system.now_ms()
 	self.popups:run_timers(now_ms)
 	self:repeat_held_key(now_ms)
-	if self.input_method then self.input_method:expire_unanswered_keys(now_ms) end
+	self.window_keyboard:deliver_overdue_keys(now_ms)
 	local position_check_at_ms = self.next_position_check_at_ms
 	if position_check_at_ms and now_ms >= position_check_at_ms then self:check_position(do_nothing) end
 	local surroundings_request_at_ms = self.next_surroundings_request_at_ms
@@ -2009,8 +2034,9 @@ end
 
 function Window:close()
 	--: returns()
-	if self.input_method then self.input_method:close() end
-	self.input_method = nil
+	if self.hyprland_focus_grab then self.hyprland_focus_grab:close() end
+	if self.screen_covering_surfaces then self.screen_covering_surfaces:close() end
+	self.window_keyboard:close()
 	self.popups:close_all(false)
 	if self.drag_icon_surface then self.drag_icon_surface:close() end
 	local connection, selections = self.connection, self.seat and self.seat.selections
@@ -2024,7 +2050,7 @@ function Window:close()
 		self.surface.frame_renderer:close()
 	end
 	local dmabuf = self.surface_context.dmabuf
-	if dmabuf then dmabuf:close() end
+	if dmabuf then dmabuf.stop_image_sharing() end
 	if must_stay_connected and selections then
 		connection.owns_clipboard = selections:owns_clipboard()
 		connection:keep_open_while(function()

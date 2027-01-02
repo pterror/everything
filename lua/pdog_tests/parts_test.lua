@@ -49,10 +49,7 @@ local function with_store(f)
 	if not ok then error(why, 0) end
 end
 
-local function refused(what, f, ...)
-	local ok, why = pcall(f, ...)
-	if ok or not tostring(why):find(what, 1, true) then error("expected to be refused with “" .. what .. "”, got " .. tostring(ok) .. " " .. tostring(why), 2) end
-end
+local refused = support.expect_call_to_fail_with_message_containing
 
 local function bring(keeper, store, bytes)
 	local incoming, got, trouble = assert(store.create_incoming_content()), nil, nil

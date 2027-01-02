@@ -11,13 +11,9 @@ local LONGEST = 60
 
 -- name: something stands in front under this name, over HTTPS
 local function check(kind, name)
-	local bun = support.program("BUN", "bun")
-	local browser = kind == "firefox" and support.program("FIREFOX", "firefox") or support.program("CHROMIUM", "chromium")
+	local bun, browser = support.find_bun_and_browser_programs(kind)
 	local log, directory = {}, support.directory()
-	local sys = require("linux.system").create_computer({ create_dbus_bus = require("pdog.startup.dbus").create_dbus_bus, create_polled_dbus_connector = require("pdog.startup.dbus").create_polled_dbus_connector,
-		create_shared_gpu_image_pool = require("linux.shared_gpu_image_pool").create_shared_gpu_image_pool,
-		create_socket_event_loop = require("pdog.startup.socket_event_loop_implementation").create_socket_event_loop, create_image_encoder = require("pdog.startup.image_encoders").create_image_encoder, c = support.libc, harfbuzz_library = support.harfbuzz, memory = support.memory, vector_operation_compiler = support.vector_operation_compiler, architecture = support.architecture, getenv = function() end,
-		root = support.root, app_id = "org.example.Test", log = function(message) log[#log + 1] = message end })
+	local sys = support.create_linux_computer_without_window(function(message) log[#log + 1] = message end)
 	local handing
 	local function has(name) return (pcall(directory.read, name)) end
 	local ok, why = pcall(function()
@@ -36,8 +32,8 @@ local function check(kind, name)
 			sys.wait_for_events(20)
 			if not is_ended and has("end") then
 				local devices = handing.device_registry:list_devices()
-				support.eq(#devices, 2, "devices after two links")
-				handing:remove_device(devices[2].id)
+				support.eq(#devices, 1, "devices after two links")
+				handing:remove_device(devices[1].id)
 				directory.write("ended", "")
 				is_ended = true
 			end

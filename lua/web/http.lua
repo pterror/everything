@@ -12,23 +12,15 @@ M.MAX_REQUEST_BYTES = MAX_REQUEST_BYTES
 -- bytes_after_request: Bytes that were received after the end of the body.
 --: HttpRequest = { method = String, path = String, query = String, headers = Map(String, String), body = String, bytes_after_request = String }
 
-local REASON_PHRASES = { [101] = "Switching Protocols", [200] = "OK", [202] = "Accepted", [204] = "No Content", [206] = "Partial Content", [304] = "Not Modified", [400] = "Bad Request", [403] = "Forbidden", [404] = "Not Found",
-	[405] = "Method Not Allowed", [409] = "Conflict", [416] = "Range Not Satisfiable", [421] = "Misdirected Request", [422] = "Unprocessable Content", [502] = "Bad Gateway", [503] = "Service Unavailable" }
+local REASON_PHRASES = { [101] = "Switching Protocols", [200] = "OK", [202] = "Accepted", [204] = "No Content", [206] = "Partial Content", [302] = "Found", [304] = "Not Modified", [400] = "Bad Request", [403] = "Forbidden", [404] = "Not Found",
+	[405] = "Method Not Allowed", [409] = "Conflict", [416] = "Range Not Satisfiable", [421] = "Misdirected Request", [422] = "Unprocessable Content", [500] = "Internal Server Error", [502] = "Bad Gateway", [503] = "Service Unavailable" }
 --: is(REASON_PHRASES, Map(Number, String))
 
--- Parses the request at the start of `text`. Returns the request and the number of bytes of its body that are still missing, or nil if more
--- has to arrive first. Raises an error if it isn't a valid request or if it is too long.
--- get_max_body_bytes(request): Returns the maximum length of the body if the request exceeds MAX_REQUEST_BYTES. Only such a request can be
---   returned before its body is complete.
-function M.parse_request(text, get_max_body_bytes)
-	--: is(text, String)
-	--: is(get_max_body_bytes, Optional(Function({ HttpRequest }, { Number })))
-	--: returns(Optional(HttpRequest), Optional(Number))
-	local header_end_position = text:find("\r\n\r\n", 1, true)
-	if not header_end_position then
-		if #text > MAX_REQUEST_BYTES then error("a request that is too long", 0) end
-		return nil
-	end
+-- Parses the head of a request. header_end_position: Where the empty line after the headers begins, with the line break before it. Returns the
+-- request without its body, and the length of the body. Raises an error if it isn't a valid request or if the head is too long.
+function M.parse_request_head(text, header_end_position)
+	--: is(text, String); is(header_end_position, Number)
+	--: returns(HttpRequest, Number)
 	if header_end_position > MAX_REQUEST_BYTES then error("a request that is too long", 0) end
 	local header_text = text:sub(1, header_end_position + 1)
 	local method, target, headers_position = header_text:match("^(%u+) (/[!-~]*) HTTP/1%.1\r\n()")
@@ -48,9 +40,26 @@ function M.parse_request(text, get_max_body_bytes)
 	local body_length = 0
 	local content_length_text = headers["content-length"]
 	if content_length_text then body_length = content_length_text:find("^%d%d?%d?%d?%d?%d?%d?%d?$") and tonumber(content_length_text) or error("not a length", 0) end
+	local request = { method = method, path = target:match("^[^?]*") or "/", query = target:match("%?(.*)$") or "", headers = headers, body = "", bytes_after_request = "" } --: is(request, HttpRequest)
+	return request, body_length
+end
+
+-- Parses the request at the start of `text`. Returns the request and the number of bytes of its body that are still missing, or nil if more
+-- has to arrive first. Raises an error if it isn't a valid request or if it is too long.
+-- get_max_body_bytes(request): Returns the maximum length of the body if the request exceeds MAX_REQUEST_BYTES. Only such a request can be
+--   returned before its body is complete.
+function M.parse_request(text, get_max_body_bytes)
+	--: is(text, String)
+	--: is(get_max_body_bytes, Optional(Function({ HttpRequest }, { Number })))
+	--: returns(Optional(HttpRequest), Optional(Number))
+	local header_end_position = text:find("\r\n\r\n", 1, true)
+	if not header_end_position then
+		if #text > MAX_REQUEST_BYTES then error("a request that is too long", 0) end
+		return nil
+	end
+	local request, body_length = M.parse_request_head(text, header_end_position)
 	local missing_byte_count = header_end_position + 3 + body_length - #text
-	local request = { method = method, path = target:match("^[^?]*") or "/", query = target:match("%?(.*)$") or "", headers = headers, body = text:sub(header_end_position + 4, header_end_position + 3 + body_length),
-		bytes_after_request = text:sub(header_end_position + 4 + body_length) } --: is(request, HttpRequest)
+	request.body, request.bytes_after_request = text:sub(header_end_position + 4, header_end_position + 3 + body_length), text:sub(header_end_position + 4 + body_length)
 	if header_end_position + 3 + body_length > MAX_REQUEST_BYTES then
 		if not get_max_body_bytes or body_length > get_max_body_bytes(request) then error("a request that is too long", 0) end
 		return request, math.max(0, missing_byte_count)

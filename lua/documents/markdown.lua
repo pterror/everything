@@ -8,6 +8,7 @@
 -- beyond ASCII aren't always read as CommonMark demands.
 local bit = require("bit")
 local documents = require("documents.document")
+local document_parsing_session = require("documents.document_parsing_session")
 local html = require("documents.html")
 local nested_markup = require("documents.nested_markup")
 local results = require("results")
@@ -127,19 +128,21 @@ local function remove_indentation(line, column_count)
 	return { text = text, source_start_byte = source_start_byte, virtual_space_count = virtual_space_count, source_end_byte = line.source_end_byte }
 end
 -- Returns the part of the line that begins at this position of its text.
-local function slice_line(line, position)
+local function slice_source_line_from_position(line, position)
 	--: is(line, SourceLine); is(position, Number)
 	--: returns(SourceLine)
 	return { text = line.text:sub(position), source_start_byte = line.source_start_byte + math.max(0, position - 1 - line.virtual_space_count), virtual_space_count = math.max(0, line.virtual_space_count - position + 1), source_end_byte = line.source_end_byte }
 end
-local function trim_line(line)
+-- Returns the line without the spaces and tabs at both ends.
+local function trim_source_line(line)
 	--: is(line, SourceLine)
 	--: returns(SourceLine)
-	local text_position = line.text:find("[^ \t]") or #line.text + 1
-	local trimmed_line = slice_line(line, text_position)
+	local trimmed_line = slice_source_line_from_position(line, line.text:find("[^ \t]") or #line.text + 1)
 	trimmed_line.text = trimmed_line.text:match("^(.-)[ \t]*$") or ""
 	return trimmed_line
 end
+M.slice_source_line_from_position, M.trim_source_line = slice_source_line_from_position, trim_source_line
+local slice_line, trim_line = slice_source_line_from_position, trim_source_line
 -- Removes the markers of all block quotes and lists at the beginning.
 local function remove_container_markers(line)
 	--: is(line, SourceLine)
@@ -1092,6 +1095,15 @@ local function parse_link_or_image(text, position, inline_parser)
 	return next_position
 end
 
+-- The text from position to next_position is a formula, of which formula_source is the TeX.
+local function add_tex_formula_to_inline_parser(inline_parser, formula_source, is_display, position, next_position)
+	--: is(inline_parser, InlineParser); is(formula_source, String); is(is_display, Boolean); is(position, Number); is(next_position, Number)
+	--: returns()
+	inline_parser.add_inline_mark(function(start_byte, end_byte) return { discriminator = "formula", start_byte = start_byte, end_byte = end_byte, notation = "TeX", source = formula_source, is_display = is_display } end, position, next_position, next_position, next_position)
+	inline_parser.add_inline_text(formula_source, position, next_position, false, "formula")
+end
+M.add_tex_formula_to_inline_parser = add_tex_formula_to_inline_parser
+
 local function parse_formula(text, position, inline_parser)
 	--: is(text, String); is(inline_parser, InlineParser)
 	--: returns(Optional(Number))
@@ -1107,8 +1119,7 @@ local function parse_formula(text, position, inline_parser)
 	end
 	local formula_text = formula_source
 	if not formula_text or not next_position then return nil end
-	inline_parser.add_inline_mark(function(start_byte, end_byte) return { discriminator = "formula", start_byte = start_byte, end_byte = end_byte, notation = "TeX", source = formula_text, is_display = is_display } end, position, next_position, next_position, next_position)
-	inline_parser.add_inline_text(formula_text, position, next_position, false, "formula")
+	add_tex_formula_to_inline_parser(inline_parser, formula_text, is_display, position, next_position)
 	return next_position
 end
 
@@ -1321,12 +1332,13 @@ local function parse_inline_text(block, lines, syntax_context, block_parser, syn
 	block_parser.parsed_document.text_places[block] = text_builder.create_text_place(syntax_context, first_line and first_line.source_start_byte or nil, block_parser.line_prefix)
 end
 
-local function split_lines(text)
-	--: is(text, String)
+local function split_lines(text, pause_if_slice_is_over)
+	--: is(text, String); is(pause_if_slice_is_over, Optional(Function({}, {})))
 	--: returns(List(SourceLine))
 	local lines, position = {}, 1
 	--: is(lines, List(SourceLine))
 	while position <= #text do
+		if pause_if_slice_is_over then pause_if_slice_is_over() end
 		local newline_start, newline_end = text:find("\r?\n", position)
 		if not newline_start or not newline_end then newline_start, newline_end = #text + 1, #text end
 		lines[#lines + 1] = { text = text:sub(position, newline_start - 1), source_start_byte = position - 1, virtual_space_count = 0, source_end_byte = newline_start - 1 }
@@ -1374,12 +1386,12 @@ end
 
 local function create_parse_function(syntax)
 	--: is(syntax, MarkdownSyntax)
-	--: returns(Function({ List(String) }, { Optional(ParsedDocument), Optional(String) }))
-	return function(texts)
-		--: is(texts, List(String))
+	--: returns(Function({ List(String), Optional(Function({}, {})) }, { Optional(ParsedDocument), Optional(String) }))
+	return function(texts, pause_if_slice_is_over)
+		--: is(texts, List(String)); is(pause_if_slice_is_over, Optional(Function({}, {})))
 		local text, parsed_document = texts[1] or "", source_mapped_document.create_parsed_document()
 		if text:find("\0", 1, true) then return nil, "it isn't text" end
-		local lines = split_lines(text)
+		local lines = split_lines(text, pause_if_slice_is_over)
 		local first_content_line, content_lines = read_front_matter(lines, parsed_document, syntax.is_front_matter_certain == true), {}
 		--: is(content_lines, List(SourceLine))
 		for i = first_content_line, #lines do content_lines[#content_lines + 1] = lines[i] end
@@ -1423,6 +1435,7 @@ local function create_parse_function(syntax)
 			block_parser.queue_inline_parsing = function(block, text_lines, syntax_context) inline_parsing_queue[#inline_parsing_queue + 1] = function() parse_inline_text(block, text_lines, syntax_context, block_parser, syntax) end end
 			local next_line_number = 1
 			while next_line_number <= #block_lines do
+				if pause_if_slice_is_over then pause_if_slice_is_over() end
 				if is_blank(block_lines[next_line_number]) then next_line_number = next_line_number + 1
 				else
 					local next_position = nil
@@ -1441,6 +1454,7 @@ local function create_parse_function(syntax)
 		local finished_count = 0
 		-- Parsing a footnote adds to the queue.
 		while finished_count < #inline_parsing_queue do
+			if pause_if_slice_is_over then pause_if_slice_is_over() end
 			finished_count = finished_count + 1
 			local parse_queued_text = inline_parsing_queue[finished_count]
 			if parse_queued_text then parse_queued_text() end
@@ -1455,7 +1469,7 @@ end
 -- Returns the function that parses the parts of a document, for callers that don't change the document.
 function M.create_markdown_parse_function(syntax)
 	--: is(syntax, MarkdownSyntax)
-	--: returns(Function({ List(String) }, { Optional(ParsedDocument), Optional(String) }))
+	--: returns(Function({ List(String), Optional(Function({}, {})) }, { Optional(ParsedDocument), Optional(String) }))
 	return create_parse_function(syntax)
 end
 
@@ -1726,9 +1740,7 @@ local function create_markdown_document_syntax(markdown_serializer, html_seriali
 	local function serialize_without_losses(blocks, first_footnote_number)
 		--: is(blocks, List(Block)); is(first_footnote_number, Number)
 		--: returns(Optional(String), Optional(String))
-		local data_loss_message = nil
-		--: is(data_loss_message, Optional(String))
-		local text = markdown_serializer.serialize_blocks_as_markdown(blocks, function(lost_item, reason) data_loss_message = data_loss_message or lost_item .. ": " .. reason end, first_footnote_number)
+		local text, data_loss_message = nested_markup.serialize_and_return_first_data_loss(function(report_data_loss) return markdown_serializer.serialize_blocks_as_markdown(blocks, report_data_loss, first_footnote_number) end)
 		if data_loss_message then return nil, data_loss_message end
 		return text, nil
 	end
@@ -1781,18 +1793,14 @@ local function create_markdown_document_syntax(markdown_serializer, html_seriali
 				edits[#edits + 1] = { part_index = 1, source_start_byte = paragraph_place.source_end_byte, source_end_byte = paragraph_place.source_end_byte, text = indent_following_lines("\n\n" .. footnote_reference .. ": " .. indent_following_lines(text, "    "), paragraph_place.line_prefix) }
 				return edits, nil
 			end
-			local marked_text, data_loss_message = block.text:sub(mark.start_byte + 1, mark.end_byte), nil
-			--: is(data_loss_message, Optional(String))
-			local serializer_extension, mark_markup = syntax.serializer_extension, nil
-			--: is(mark_markup, Optional(nested_markup.MarkMarkup))
-			local function report_loss(lost_item, reason) data_loss_message = data_loss_message or lost_item .. ": " .. reason end
-			--: is(report_loss, nested_markup.DataLossCallback)
-			if serializer_extension then mark_markup = serializer_extension.serialize_mark(mark, marked_text, block.text, report_loss) end
-			mark_markup = mark_markup or serialize_mark(html_serializer, mark, marked_text, block.text, report_loss)
-			if not mark_markup or data_loss_message then return nil, data_loss_message or "Markdown has nothing for this" end
-			local replacement = mark_markup.replacement
-			if replacement then return source_mapped_document.create_replacing_edits(texts, block, place, mark, parsed_document, mark_markup.opening .. replacement .. mark_markup.closing) end
-			return source_mapped_document.create_wrapping_edits(texts, block, place, mark, parsed_document, mark_markup.opening, mark_markup.closing)
+			local marked_text = block.text:sub(mark.start_byte + 1, mark.end_byte)
+			return source_mapped_document.create_edits_for_serialized_mark(texts, block, place, mark, parsed_document, "Markdown", function(report_data_loss)
+				--: is(report_data_loss, nested_markup.DataLossCallback)
+				local serializer_extension, mark_markup = syntax.serializer_extension, nil
+				--: is(mark_markup, Optional(nested_markup.MarkMarkup))
+				if serializer_extension then mark_markup = serializer_extension.serialize_mark(mark, marked_text, block.text, report_data_loss) end
+				return mark_markup or serialize_mark(html_serializer, mark, marked_text, block.text, report_data_loss)
+			end)
 		end,
 		create_unmark_edits = function(texts, block, place, mark, parsed_document, keeps_text)
 			local mark_place = parsed_document.mark_places[mark]
@@ -1850,22 +1858,20 @@ function M.create_markdown_parser(markdown_serializer, html_serializer, html_doc
 	--: is(html_document_syntax, source_mapped_document.DocumentSyntax); is(event_loop, results.EventLoop); is(markdown_syntax, MarkdownSyntax)
 	--: returns(markdown_interfaces.MarkdownParser)
 	local document_syntax = create_markdown_document_syntax(markdown_serializer, html_serializer, html_document_syntax, markdown_syntax)
-	return { parse_markdown = function(markdown_text)
-		local parsed_document, error_message = document_syntax.parse({ markdown_text })
-		if not parsed_document then return nil, nil, error_message end
-		return source_mapped_document.create_document(event_loop, M.FORMAT, document_syntax, { content = markdown_text, part_texts = { markdown_text }, parsed_document = parsed_document, pack_parts = source_mapped_document.pack_text(event_loop), add_format_functions = function() end, is_text = true }), parsed_document, nil
-	end }
+	return { parse_markdown = source_mapped_document.create_parse_function_for_single_text_file(event_loop, M.FORMAT, document_syntax) }
 end
 
-function M.create_reader(markdown_parser, event_loop)
-	--: is(markdown_parser, markdown_interfaces.MarkdownParser); is(event_loop, results.EventLoop)
+function M.create_reader(markdown_parser, run_in_slices)
+	--: is(markdown_parser, markdown_interfaces.MarkdownParser); is(run_in_slices, results.RunInSlices)
 	--: returns(documents.DocumentReader)
 	return { supported_formats = { M.FORMAT }, read_document = function(serialized_document, callback)
 		--: is(serialized_document, documents.SerializedDocument)
 		--: is(callback, results.ResultCallback(results.WithDataLosses(documents.Document)))
-		local document, _, error_message = markdown_parser.parse_markdown(serialized_document.content)
-		if not document then return results.deliver_later(event_loop, callback, results.failed(error_message or "")) end
-		return results.deliver_later(event_loop, callback, results.success_with_data_losses(document, {}))
+		return document_parsing_session.read_document_in_slices(run_in_slices, serialized_document.content, false, function(session, content)
+			local document, _, error_message = markdown_parser.parse_markdown(content, session.pause_if_slice_is_over)
+			if not document then return nil, error_message or "" end
+			return document, nil
+		end, callback)
 	end }
 end
 
@@ -1877,7 +1883,7 @@ function M.create_writer(markdown_serializer, event_loop)
 		--: is(callback, results.ResultCallback(results.WithDataLosses(String)))
 		local data_losses, title = {}, new_document.title
 		--: is(data_losses, List(results.DataLoss))
-		local text = markdown_serializer.serialize_blocks_as_markdown(new_document.blocks, function(lost_item, reason, content) data_losses[#data_losses + 1] = { lost_item_description = lost_item, identifying_content = content, reason = reason } end, 1)
+		local text = markdown_serializer.serialize_blocks_as_markdown(new_document.blocks, nested_markup.create_data_loss_collecting_callback(data_losses), 1)
 		if title then text = '---\ntitle: "' .. title:gsub('["\n]', " ") .. '"\n---\n\n' .. text end
 		return results.deliver_later(event_loop, callback, results.success_with_data_losses(text .. "\n", data_losses))
 	end }

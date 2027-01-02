@@ -459,11 +459,8 @@ for index = 0, count - 1 do
 	if outside.arguments[3] == "show" then
 		outside.print(source .. "\n-- " .. (outcome.errors[1] and outcome.text or "accepted") .. "\n")
 	end
-	accepted = accepted + (#outcome.errors == 0 and 1 or 0)
-	if outcome.broken or #outcome.errors == 0 and outcome.crash then
-		failures = failures + 1
-		outside.print(("seed %d: %s\n%s"):format(seed + index, outcome.broken or outcome.crash, source))
-	end
+	local is_accepted, is_failure = require("annotated_lua.tests.random_program_outcome_counting")(outside, outcome, seed + index, source)
+	accepted, failures = accepted + is_accepted, failures + is_failure
 end
 outside.print(("%d programs with parameters, %d accepted, %d failures"):format(count, accepted, failures))
 return failures == 0

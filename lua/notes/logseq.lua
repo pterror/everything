@@ -11,12 +11,14 @@
 local markdown_interfaces = require("documents.markdown_interfaces")
 local day_names = require("notes.day_names")
 local days = require("times.days")
+local checkbox_tasks = require("notes.checkbox_tasks")
 local documents = require("documents.document")
 local nested_markup = require("documents.nested_markup")
 local folders = require("folders.folder")
 local hash = require("web.hash")
 local in_folder = require("notes.note_folder")
 local keepings = require("notes.notebook_backend")
+local org_task_syntax = require("notes.org_task_syntax")
 local kept = require("notes.notebook_implementation")
 --: local markdown = require("documents.markdown")
 local notebooks = require("notes.notebook")
@@ -176,12 +178,6 @@ local function value_written(one)
 	return text, nil
 end
 
-local function same(a, b)
-	--: is(a, property.Property); is(b, property.Property)
-	--: returns(Boolean)
-	if a.discriminator == "text" and b.discriminator == "text" then return a.text == b.text elseif a.discriminator == "number" and b.discriminator == "number" then return a.number == b.number
-	elseif a.discriminator == "yes or no" and b.discriminator == "yes or no" then return a.is_true == b.is_true else return false end
-end
 
 -- These lines with other properties: each without what is before it and without its end. A line that stays says exactly what it said.
 local function changed_lines(content, lines, taken, put)
@@ -212,7 +208,7 @@ local function changed_lines(content, lines, taken, put)
 	for _, one in ipairs(taken) do
 		local values, found = values_at(WRITTEN[one.name] or one.name), nil
 		--: is(found, Optional(Number))
-		for i, own in ipairs(values) do if not found and same(own, one) then found = i end end
+		for i, own in ipairs(values) do if not found and property.have_same_property_value(own, one) then found = i end end
 		if not found then return nil, "it has no such " .. one.name end
 		table.remove(values, found)
 	end
@@ -408,8 +404,7 @@ local function timestamp(content, word)
 	local hour, minute = rest:match("(%d%d?):(%d%d)")
 	return own, hour and minute and { hour = tonumber(hour) or 0, minute = tonumber(minute) or 0 } or nil, rest
 end
-local WEEKDAYS = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }
-local PRIORITIES = { A = "high", B = "normal", C = "low" } --: is(PRIORITIES, Map(String, tasks.Priority))
+local PRIORITIES = org_task_syntax.TASK_PRIORITY_BY_ORG_LETTER
 
 local function outlined(markdown_serializer, blocks, lose)
 	--: is(markdown_serializer, markdown_interfaces.MarkdownSerializer)
@@ -653,11 +648,7 @@ function M.notation(options)
 		end
 		return found
 	end
-	local function break_of(content)
-		--: is(content, String)
-		--: returns(String)
-		return content:find("\r\n", 1, true) and "\r\n" or "\n"
-	end
+	local break_of = keepings.detect_line_break
 	-- Properties are before the dates, right below the text.
 	local function say(content, read_, block, taken, put)
 		--: is(content, String); is(read_, keepings.Read); is(block, documents.DocumentBlock); is(taken, List(property.Property)); is(put, List(property.Property))
@@ -713,12 +704,7 @@ function M.notation(options)
 			if not titles or not files then return nil, no_titles or no_files end
 			title, key = titles.write(day), settings.journals .. "/" .. files.write(day) .. ".md"
 		end
-		local number = 0
-		while not title do
-			local own = number == 0 and "Untitled" or "Untitled " .. number
-			if not is_taken(index, own, "") then title = own end
-			number = number + 1
-		end
+		title = title or keepings.find_unused_untitled_note_title(function(candidate) return is_taken(index, candidate, "") end)
 		local problem = problem_of_title(title)
 		if problem then return nil, problem end
 		if is_taken(index, title, "") then return nil, "there is already a page with this title" end
@@ -806,9 +792,10 @@ function M.notation(options)
 			if notes and notes ~= "" then return nil, "tasks in Logseq can't have notes" end
 			local letter = rest:match("^(%[#[ABC]%])%s*")
 			if letter then rest = rest:sub(#letter + 1):gsub("^%s+", "") end
-			if priority then letter = priority == "high" and "[#A]" or priority == "normal" and "[#B]" or "[#C]" elseif changes.is_without_priority then letter = nil end
+			if priority then letter = "[#" .. assert(org_task_syntax.ORG_LETTER_BY_TASK_PRIORITY[priority]) .. "]" elseif changes.is_without_priority then letter = nil end
 			if title or labels then
-				if title and (title:find("[\r\n]") or not title:find("%S")) then return nil, "a task has to be a single line of text" end
+				local title_problem = title and checkbox_tasks.find_task_title_problem(title)
+				if title_problem then return nil, title_problem end
 				rest = noted.markdown_from_plain_text(options.markdown_serializer, title or task.title)
 				for _, one in ipairs(labels or task.labels) do
 					if one:find("[%[%]\r\n]") or one == "" then return nil, ("%q can't be a tag in Logseq"):format(one) end
@@ -823,7 +810,7 @@ function M.notation(options)
 					--: is(day, Optional(days.Day)); is(hour, Optional(Number)); is(minute, Optional(Number))
 					if due.discriminator == "day" then day = due.day else day, hour, minute = clock.local_time_from_unix_seconds(due.unix_seconds) end
 					if day then
-						below = below .. break_ .. indent .. ("DEADLINE: <%04d-%02d-%02d %s%s>"):format(day.year, day.month, day.day, WEEKDAYS[days.weekday_from_day_number(days.day_number_from_day(day))] or "", hour and minute and (" %02d:%02d"):format(hour, minute) or "")
+						below = below .. break_ .. indent .. "DEADLINE: <" .. org_task_syntax.format_org_timestamp(day, hour, minute) .. ">"
 					end
 				end
 			end

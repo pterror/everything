@@ -4,6 +4,7 @@
 --   Row: key, name, properties: as search.item_list's. The functions are processes.running_program's, for the program with what it has started:
 --     pause, go_on: nil where it can't be paused. ask_to_end, end_now
 --   Properties, of which a row has those that are known:
+--     desktop_file_id: the name of its application's desktop entry, without ".desktop"
 --     command: what it was started with. It can have private things in it. process_number. parent_key: of the one that started it. user_name: whose it is. state: "running", "waiting", "paused", "ended"
 --     started_at: a time. processor_share: of one processor since the time before, so 2 is two of them in full. memory_bytes: its own, without what others would have to load anyway
 --     read_bytes_per_second, written_bytes_per_second: from and to disks since the time before. read_bytes, written_bytes: since it began

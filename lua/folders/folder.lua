@@ -137,6 +137,21 @@ function M.find_name_error(name)
 	return nil
 end
 
+-- Runs the continuation, which starts the operation that creates an item with this name. If the name isn't allowed, calls back with why
+-- instead.
+function M.run_continuation_if_file_name_is_valid(event_loop, name, callback, continuation)
+	--: is(event_loop, results.EventLoop)
+	--: is(name, String)
+	--: is(callback, Function({ results.ErrorResult }, {}))
+	--: is(continuation, Function({}, { results.Operation }))
+	--: returns(results.Operation)
+	local error_message = M.find_name_error(name)
+	if not error_message then return continuation() end
+	local error_result = results.failed(error_message)
+	event_loop.schedule(function() callback(error_result) end, event_loop.now_ms())
+	return { cancel = function() end }
+end
+
 function M.subfolder_from_folder(name, folder, subfolder_only_fields)
 	--: is(name, String)
 	--: is(folder, Folder)

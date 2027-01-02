@@ -435,7 +435,7 @@ lua/pdog/open_folder_search.lua: lua/files/file_search.lua lua/folders/folder.lu
 lua/pdog/open_requests.lua: lua/files/file_system.lua
 lua/pdog/open_text.lua: lua/pdog/transcoded_text_file.lua lua/ui/text_field.lua
 lua/pdog/open_windows.lua: lua/pdog/command_palette.lua lua/ui/palette.lua
-lua/pdog/opening_boards.lua: lua/boards/canvas.lua lua/boards/excalidraw.lua lua/boards/window_renderer.lua lua/drawings/clipboard.lua lua/pdog/item_transfer.lua lua/pdog/viewers/board.lua
+lua/pdog/opening_boards.lua: lua/boards/window_renderer.lua lua/drawings/clipboard.lua lua/pdog/item_transfer.lua lua/pdog/viewers/board.lua
 lua/pdog/opening_fonts.lua: lua/font/view.lua lua/pdog/viewers/font.lua
 lua/pdog/opening_images.lua: lua/image/large_image.lua lua/image/metadata/image_metadata.lua lua/pdog/content_detection.lua lua/pdog/viewers/image.lua lua/ui/window_renderer.lua
 lua/pdog/opening_models.lua: lua/model_3d/open_model.lua lua/pdog/model_files.lua lua/pdog/resource_file.lua lua/pdog/viewers/model.lua lua/ui/window_renderer.lua
@@ -646,7 +646,6 @@ lua/video/container_metadata.lua: lua/files/file_search.lua
 lua/video/ffmpeg_libraries.lua: lua/files/file_system.lua
 lua/video/media_source.lua: lua/files/file_system.lua
 lua/video/video_reader.lua: lua/files/file_system.lua
-lua/wayland/buffer_pool.lua: lua/linux/gpu_process.lua
 lua/wayland/data_exchange.lua: lua/clipboard/system_clipboard.lua
 lua/wayland/desktop_script_positions.lua: lua/wayland/window_positions.lua
 lua/wayland/dmabuf.lua: lua/linux/gpu_process.lua

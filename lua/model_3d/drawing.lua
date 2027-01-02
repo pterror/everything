@@ -10,7 +10,8 @@
 --     draw(projection, w, h, outputs, done): done(a frame of w x h device pixels, colors multiplied with alpha, nil, how long drawing it took in ms,
 --       or nil if that isn't known or the frame also had to wait for uploads or for images to be created), or done(nil, why);
 --       one after the other. outputs: FrameOutputs. changed(hear): hear() whenever the same call would give another frame, as after a
---       texture has arrived. is_whole(): no texture is still on its way. close()
+--       texture has arrived. is_whole(): no texture is still on its way. set_avatar_pose(pose). close()
+local avatar_motion = require("model_3d.avatar_motion")
 local cameras = require("model_3d.camera")
 local memories = require("bind.memory")
 local externally_rendered_images = require("draw.externally_rendered_image")
@@ -50,6 +51,11 @@ function Shown.draw(camera_projection, frame_width_px, frame_height_px, frame_ou
 end
 function Shown.subscribe_to_changes(on_shown_model_changed)
 	--: is(on_shown_model_changed, Function({}, {}))
+	--: returns()
+end
+-- Draws the avatar as this pose has moved it from the next frame on. For a scene without an avatar it does nothing.
+function Shown.set_shown_avatar_pose(avatar_pose)
+	--: is(avatar_pose, avatar_motion.AvatarPose)
 	--: returns()
 end
 function Shown.is_whole()

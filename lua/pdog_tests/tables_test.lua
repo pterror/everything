@@ -201,6 +201,15 @@ function CHECKS.rows_come_and_go(world, own, eq)
 	eq(world.ask(function(told) return own.tables.change({ of(own.name, { added = { { values = held(own, { "a", 1, "b" }) }, { values = { "a", 1, { discriminator = "formula", source = "" }, true, 0 / 0 } } } }) }, told) end).discriminator, "failed", "one of them can't be held")
 	eq(#rows_of(world, table_of(world, own)), count, "none of both was added")
 end
+-- Adds the rows of part and of all parts after it to rows. read(row_position) -> a part. -> the last part.
+local function read_remaining_table_parts_into_rows(rows, part, read)
+	while true do
+		for _, row in ipairs(part.rows) do rows[#rows + 1] = row end
+		if part.is_last then return part end
+		part = read({ discriminator = "after", key = rows[#rows].key })
+	end
+end
+
 function CHECKS.any_place_in_any_order(world, own, eq)
 	local many = {}
 	for i = 1, 300 do many[i] = held(own, { ("n%04d"):format(i), (i * 37) % 101, i % 3 == 0 and "third" or NOTHING }) end
@@ -214,11 +223,7 @@ function CHECKS.any_place_in_any_order(world, own, eq)
 		end
 		local all, part = {}, read({ discriminator = "first" })
 		eq(tostring(part.is_first) .. part.start_fraction, "true0", "the beginning")
-		while true do
-			for _, row in ipairs(part.rows) do all[#all + 1] = row end
-			if part.is_last then break end
-			part = read({ discriminator = "after", key = all[#all].key })
-		end
+		part = read_remaining_table_parts_into_rows(all, part, read)
 		local count = world.value(function(told) return table_.count_rows(case.conditions, told) end)
 		eq(#all, count, "how many")
 		local function keys(rows)
@@ -324,11 +329,7 @@ function CHECKS.beside_it_until_saved(world, own, eq)
 		local out = {}
 		local function read(place) return world.value(function(told) return changed.table.read_rows({ conditions = {}, order = {}, row_position = place, count = 3 }, told) end) end
 		local part = read({ discriminator = "first" })
-		while true do
-			for _, row in ipairs(part.rows) do out[#out + 1] = row end
-			if part.is_last then break end
-			part = read({ discriminator = "after", key = out[#out].key })
-		end
+		part = read_remaining_table_parts_into_rows(out, part, read)
 		local at = #out
 		part = read({ discriminator = "last" })
 		while true do
@@ -484,16 +485,7 @@ function CHECKS.in_the_control(world, own, eq)
 end
 local tests = neighbors.each(support, IMPLS, CHECKS)
 
-local function with_world(test)
-	return function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() test(world, support.eq) end, function(e) return type(e) == "table" and e or support.traceback(e) end)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
-
-tests.what_only_a_database_has = with_world(function(world, eq)
+tests.what_only_a_database_has = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local options, path = sqlite(world)
 	run_sql(path, [[CREATE TABLE typed(id INTEGER PRIMARY KEY, n INTEGER, half AS (n / 2.0), t TEXT COLLATE NOCASE);
 INSERT INTO typed(n, t) VALUES (1, 'a'), (3, 'B');
@@ -528,7 +520,7 @@ CREATE TABLE evil(x); CREATE TRIGGER e AFTER UPDATE ON evil BEGIN SELECT writefi
 	support.sqlite.sqlite3_close_v2(other)
 end)
 
-tests.a_database_of_somebody_else = with_world(function(world, eq)
+tests.a_database_of_somebody_else = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local options, path = sqlite(world)
 	local other = by_another(path)
 	assert(support.sqlite.sqlite3_exec(other, "PRAGMA journal_mode = wal; CREATE TABLE t(x); INSERT INTO t VALUES (9223372036854775807), (-9223372036854775808), (-9007199254740993), (4294967296), (-1), (5e-324), (-1.7976931348623157e308), (9e999), (zeroblob(20000)), (x'00ff')"))
@@ -565,7 +557,7 @@ tests.a_database_of_somebody_else = with_world(function(world, eq)
 	eq(told_.discriminator, "stopped", "stopped")
 end)
 
-tests.formulas_and_moments_in_excel = with_world(function(world, eq)
+tests.formulas_and_moments_in_excel = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local own = workbook(world, HEAD .. '<row r="2" spans="1:3"><c r="A2" t="s"><v>1</v></c><c r="B2" s="2"><v>3</v></c><c r="C2" s="1"><v>45351.5</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>sum</t></is></c><c r="B3"><f>B2*2</f><v>6</v></c><c r="C3"><f t="shared" ref="C3:C4" si="0">B2+1</f><v>4</v></c></row><row r="4"><c r="A4" s="1"><v>1</v></c><c r="B4" t="b"><f>FALSE()</f><v>0</v></c><c r="C4"><f t="shared" si="0"/><v>7</v></c></row><row r="9"><c r="A9" s="1"/></row>')
 	local function rows_now() return rows_of(world, table_of(world, own)) end
 	local rows = rows_now()
@@ -588,7 +580,7 @@ tests.formulas_and_moments_in_excel = with_world(function(world, eq)
 end)
 
 -- As another program may write it: with a prefix, comments and CDATA.
-tests.a_sheet_written_otherwise = with_world(function(world, eq)
+tests.a_sheet_written_otherwise = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local MAIN = 'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 	local own = workbook(world, "", { ["xl/worksheets/sheet1.xml"] = "<x:worksheet " .. MAIN .. '><x:sheetViews><x:sheetView><x:pane xSplit="1" ySplit="2" state="frozen"/></x:sheetView></x:sheetViews><x:cols><x:col min="2" max="3" width="20.5"/></x:cols><x:sheetData><x:row r="1"><x:c r="A1" t="str"><x:v>a</x:v></x:c></x:row><!-- <x:row r="7"> --><x:row><x:c t="str"><x:v><![CDATA[1 < 2]]></x:v></x:c><x:c><x:v>5</x:v></x:c></x:row></x:sheetData><x:mergeCells><x:mergeCell ref="A1:B1"/></x:mergeCells></x:worksheet>' })
 	local table_ = table_of(world, own)
@@ -600,7 +592,7 @@ tests.a_sheet_written_otherwise = with_world(function(world, eq)
 	eq(seen.columns[1].id .. seen.columns[1].letter .. #rows_of(world, seen), "AA2", "the first row as one like the others")
 end)
 
-tests.the_beginning_and_a_window_that_is_too_low = with_world(function(world, eq)
+tests.the_beginning_and_a_window_that_is_too_low = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local folder = world.folder(world.directory().path)
 	local lines = { "name,count" }
 	for i = 1, 40 do lines[i + 1] = ("row %d,%d"):format(i, i) end
@@ -621,7 +613,7 @@ tests.the_beginning_and_a_window_that_is_too_low = with_world(function(world, eq
 	grid:set_view_size(0.2, 80)
 	eq(grid.changes.version, version, "less room than a row is no change each time")
 end)
-tests.null_nested_and_columns_that_move = with_world(function(world, eq)
+tests.null_nested_and_columns_that_move = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local results = require("results")
 	local KINDS = { "text", "number", "boolean", "nothing", "null" }
 	local rows, columns, last_put = { { key = "/1", values = { "Pear", 1, { discriminator = "null" } }, looks = { {}, { text = "1.0", typing = "1.0" }, {} } }, { key = "/2", values = { "Fig", NOTHING, { discriminator = "nested", text = "{…}" } } } }, tables.columns({ "name", "n", "more" }, false), nil
@@ -678,7 +670,7 @@ tests.null_nested_and_columns_that_move = with_world(function(world, eq)
 	grid:handle_table_change("table") idle()
 	eq(grid.active_cell.key .. grid.active_cell.column .. " " .. grid.chosen_widths[4], "/14 33", "where one was")
 end)
-tests.cells_from_a_page = with_world(function(_, eq)
+tests.cells_from_a_page = neighbors.create_test_in_new_neighbors_world(support, function(_, eq)
 	local page = require("tables.html_cells")
 	local tables = require("tables.table")
 	local function said(html)
@@ -701,7 +693,7 @@ tests.cells_from_a_page = with_world(function(_, eq)
 	eq(said("<p>See</p><table><tr><td>1</table>") .. said("<b>x</b>") .. said(""), "no cellsno cellsno cells", "text")
 	eq(said("<table><tr><td rowspan=99999 colspan=99999>1</table>"), "no cells", "too wide")
 end)
-tests.many_rows_are_sorted_in_slices = with_world(function(world, eq)
+tests.many_rows_are_sorted_in_slices = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local walked, results = require("tables.sequential_table"), require("results")
 	for _, count in ipairs({ 0, 1, 512, 513, 1500, 5000 }) do
 		local list, last, is_over = {}, 0, false
@@ -717,7 +709,7 @@ tests.many_rows_are_sorted_in_slices = with_world(function(world, eq)
 		end
 	end
 end)
-tests.a_file_with_commas = with_world(function(world, eq)
+tests.a_file_with_commas = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local csv = require("tables.csv")
 	local guess = csv.guess("a;b\n1;2\n3;4\n")
 	eq(guess.separator .. tostring(guess.has_names), ";true", "a guess")

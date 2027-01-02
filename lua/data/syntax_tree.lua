@@ -107,6 +107,53 @@ function M.add_span(node, span)
 	if node.spans == NO_SPANS then node.spans = { span } else node.spans[#node.spans + 1] = span end
 end
 
+-- Moves all of `comments` to the node, and empties the list.
+function M.move_comments_to_syntax_tree_node(node, comments)
+	--: is(node, Node); is(comments, List(Span))
+	--: returns()
+	for i, comment in ipairs(comments) do
+		node.comments[#node.comments + 1] = comment
+		comments[i] = nil
+	end
+end
+
+-- For a language whose comments are above what they are about: when a line with something begins at line_start_byte, waiting_comments are those since the last such line. Those
+-- right above it, without an empty line between, are about it and stay in waiting_comments; the others move to `node`. Comments at the very beginning of the file are about all of
+-- it and move, too. line_start_byte counts from 0, as in a Span. first_non_blank_position: where the first byte of the file that is not blank is, counted from 1 as string.find does.
+-- Returns where the entry of this line begins with its comments, and where the last comment that moved ends, or 0.
+function M.move_detached_comments_to_syntax_tree_node(text, waiting_comments, line_start_byte, first_non_blank_position, node)
+	--: is(text, String); is(waiting_comments, List(Span)); is(line_start_byte, Number); is(first_non_blank_position, Number); is(node, Node)
+	--: returns(Number, Number)
+	local first_byte, first_attached = line_start_byte, #waiting_comments + 1
+	for i = #waiting_comments, 1, -1 do
+		local comment = waiting_comments[i]
+		local _, line_break_count = text:sub((comment and comment.to or 0) + 1, first_byte):gsub("\n", "")
+		if not comment or line_break_count > 1 then break end
+		first_byte, first_attached = comment.from, i
+	end
+	-- What a file begins with is about all of it, and stays if its first entry goes.
+	if first_byte < first_non_blank_position then first_byte, first_attached = line_start_byte, #waiting_comments + 1 end
+	local last_moved_end = 0
+	for _ = 1, first_attached - 1 do
+		local comment = table.remove(waiting_comments, 1)
+		if comment then
+			node.comments[#node.comments + 1] = comment
+			last_moved_end = math.max(last_moved_end, comment.to)
+		end
+	end
+	return first_byte, last_moved_end
+end
+
+-- Ends a list or record that is written in brackets. Its comments are added to all_comments, those of the file.
+-- Returns the node and the position after it, counted from 1.
+function M.finish_bracketed_syntax_tree_node(node, last_byte, error_message, all_comments)
+	--: is(node, Node); is(last_byte, Number); is(error_message, Optional(String)); is(all_comments, List(Span))
+	--: returns(Node, Number)
+	node.entry.value_to, node.entry.end_byte, node.entry.full_end_byte, node.entry.error_message = last_byte, last_byte, last_byte, error_message
+	for _, comment in ipairs(node.comments) do all_comments[#all_comments + 1] = comment end
+	return node, last_byte + 1
+end
+
 function M.is_holder(node)
 	--: is(node, Node)
 	--: returns(Boolean)
@@ -175,7 +222,7 @@ function M.finish(text, root, comments, twice, pause)
 			names[step] = times
 			if times > 1 and entry.name and not entry.error_message then entry.error_message = twice end
 			item.over, entry.index, entry.count, entry.node_type = node, i, #item.items, item.node_type
-			entry.key = own.key .. "/" .. step:gsub("~", "~0"):gsub("/", "~1") .. (times > 1 and "~d" .. times or "")
+			entry.key = own.key .. "/" .. language.escape_name_for_document_entry_key(step) .. (times > 1 and "~d" .. times or "")
 			items[#items + 1], entries[i] = entry, entry
 			start(entry)
 			local why = entry.error_message
@@ -415,13 +462,9 @@ function M.language(spec)
 			return there
 		end, around = function(place)
 			--: is(place, Number)
-			local low, high, starts = 1, #now.starts, now.starts
-			while low < high do
-				local middle = math.floor((low + high + 1) / 2)
-				local one = starts[middle]
-				if one and one.start_byte <= place then low = middle else high = middle - 1 end
-			end
-			local out, found = {}, starts[low]
+			local starts = now.starts
+			-- A place before all of them is taken to be in the first one.
+			local out, found = {}, starts[math.max(1, language.find_index_of_last_document_entry_starting_at_or_before(starts, place))]
 			--: is(out, List(Entry))
 			if not found then return out end
 			local node = node_of[found.key]

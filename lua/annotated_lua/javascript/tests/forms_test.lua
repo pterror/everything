@@ -92,13 +92,7 @@ repeat
 		end
 	end
 until #problems == 0 or refused == was
-if #problems > 0 then
-	outside.print_error(show_all(problems, read))
-	return false
-end
-for _, one in ipairs(outputs) do
-	outside.print("=== " .. one.name .. "\n" .. one.text:gsub("\n$", ""))
-end
+if not require("annotated_lua.javascript.tests.compiled_output_printing")(outside, problems, outputs, read, show_all) then return false end
 outside.print("=== source.lua\n" .. files[HERE] .. files[OTHER])
 local lines = {}
 in_lua(outside, read)("forms").run(function(line) lines[#lines + 1] = line end)

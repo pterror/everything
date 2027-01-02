@@ -10,10 +10,7 @@ local support = ...
 local eq = support.eq
 local T = {}
 
-local function find_format(file_name)
-	local found = assert(languages.find_format_by_file_name(file_name))
-	return assert(data_file_entries.find_data_file_format(found.id, found.language))
-end
+local find_format = require("pdog_tests.data_file_format_lookup")
 local DOCUMENT_FORMATS = { toml_document_format = find_format("a.toml"), json_document_format = find_format("a.json") }
 local PATH, LAYERS = "layers/everywhere/app.toml", "[everywhere]\npriority = 0\n"
 

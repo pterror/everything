@@ -21,16 +21,7 @@ EditableProperties.set_property = {} --: is_interface_field(EditableProperties.s
 EditableProperties.add_another_property = {} --: is_interface_field(EditableProperties.add_another_property, ChangeProperty)
 EditableProperties.remove_property = {} --: is_interface_field(EditableProperties.remove_property, ChangeProperty)
 
-local function is_same(this_property, other_property)
-	--: is(this_property, property.Property); is(other_property, property.Property)
-	--: returns(Boolean)
-	if this_property.name ~= other_property.name then return false end
-	if this_property.discriminator == "text" then return other_property.discriminator == "text" and this_property.text == other_property.text
-	elseif this_property.discriminator == "number" then return other_property.discriminator == "number" and this_property.number == other_property.number
-	elseif this_property.discriminator == "time" then return other_property.discriminator == "time" and this_property.unix_seconds == other_property.unix_seconds
-	else return other_property.discriminator == "yes or no" and this_property.is_true == other_property.is_true end
-end
-M.is_same_property = is_same
+M.is_same_property = property.is_same_property
 
 -- Returns the EditableProperties of an item whose own storage can't hold everything. `fallback` stores what `primary` rejects with
 -- "failed", which promises that nothing was changed. Other errors of `primary` are passed on, because the property could otherwise end up in
@@ -50,7 +41,7 @@ function M.combine_with_fallback(primary, fallback)
 				for _, primary_property in ipairs(primary_result.discriminator == "done" and primary_result.value or {}) do properties[#properties + 1] = primary_property end
 				for _, fallback_property in ipairs(fallback_result.value) do
 					local is_present = false
-					for _, present_property in ipairs(properties) do is_present = is_present or is_same(fallback_property, present_property) end
+					for _, present_property in ipairs(properties) do is_present = is_present or property.is_same_property(fallback_property, present_property) end
 					if not is_present then properties[#properties + 1] = fallback_property end
 				end
 				callback(results.success(properties))
@@ -108,7 +99,7 @@ function M.combine_with_fallback(primary, fallback)
 			operation = primary.list_properties(function(list_result)
 				if list_result.discriminator ~= "done" and list_result.discriminator ~= "failed" then return callback(list_result) end
 				local is_present = false
-				for _, primary_property in ipairs(list_result.discriminator == "done" and list_result.value or {}) do is_present = is_present or is_same(primary_property, this_property) end
+				for _, primary_property in ipairs(list_result.discriminator == "done" and list_result.value or {}) do is_present = is_present or property.is_same_property(primary_property, this_property) end
 				if not is_present then return callback(results.success_without_value) end
 				operation = primary.remove_property(this_property, callback)
 			end)

@@ -19,6 +19,7 @@ local rendered_texts = require("pdog.rendered_texts")
 local results = require("results")
 local text_files = require("pdog.text_files")
 local tree = require("pages.dom_tree")
+local user_agent_styles = require("pages.user_agent_styles")
 local way = require("pdog.viewer")
 --: local document_page_converter = require("pages.document_page_converter")
 
@@ -37,12 +38,12 @@ function Web.allow(document_file_path, on_pictures_allowed)
 	--: returns()
 end
 --: Held = { format = String, file = files.File, changed = Optional(Number), size = Optional(Number), document = documents.Document }
---: extends(zips.ZipFormatDependencies, results.EventLoop)
---: Options = { document_readers_by_format_id = Map(String, formats.DocumentReaderWithFormat), document_page_converter = document_page_converter.DocumentPageConverter, tools = zips.ZipFormatDependencies, path_of = Function({ files.File }, { Optional(String) }), web = Optional(Web), can_change = Boolean }
+--: extends(zips.ZipFormatDependencies, results.EventLoop); extends(Options, results.SlicedComputationDependency)
+--: Options = { run_computation_in_slices = results.RunInSlices, document_readers_by_format_id = Map(String, formats.DocumentReaderWithFormat), document_page_converter = document_page_converter.DocumentPageConverter, tools = zips.ZipFormatDependencies, path_of = Function({ files.File }, { Optional(String) }), web = Optional(Web), can_change = Boolean }
 --: is_data_type(Options)
 --: extends(Options, formats.DocumentDisplayDependencies)
 
--- In bytes. Nothing else is done meanwhile, which is about a second here.
+-- In bytes. A browser lays out all of it at once.
 local LONGEST = 4 * 2 ^ 20
 -- An archive, most of which is pictures.
 local LONGEST_PACKED = 64 * 2 ^ 20
@@ -103,23 +104,31 @@ return function(o)
 		end))
 		return steps.operation
 	end
-	-- found(body, sources, document)
-	local function rendered_of(text, format, file, instead, told, found)
-		--: is(text, String); is(format, String); is(file, Optional(files.File)); is(instead, Optional(document_page_converter.GetImageReplacement)); is(told, Function({ results.ErrorResult }, {})); is(found, Function({ tree.Element, Map(tree.Element, documents.DocumentBlock), documents.Document }, {}))
+	-- prepare(body, pause): runs in slices, as the conversion does. found(body, sources, document)
+	local function rendered_of(text, format, file, instead, told, prepare, found)
+		--: is(text, String); is(format, String); is(file, Optional(files.File)); is(instead, Optional(document_page_converter.GetImageReplacement)); is(told, Function({ results.ErrorResult }, {})); is(prepare, Function({ tree.Element, Function({}, {}) }, {})); is(found, Function({ tree.Element, Map(tree.Element, documents.DocumentBlock), documents.Document }, {}))
 		--: returns(results.Operation)
-		local one = readers[format]
+		local one, steps = readers[format], results.create_operation_sequence()
 		if #text > LONGEST then return fail(told, TOO_LARGE) end
 		local function render(document)
 			--: is(document, documents.Document)
 			--: returns()
-			local page, sources = converter.convert_document_to_page(document, { get_syntax_tree = function() return nil end, get_image_replacement = instead })
-			local body = tree.list_descendant_elements_by_name(page.root, "body")[1]
-			if not body then return told(results.failed("It's empty.")) end
-			found(body, sources, document)
+			local body, sources = nil, {} --: is(body, Optional(tree.Element)); is(sources, Map(tree.Element, documents.DocumentBlock))
+			steps.set_current_operation(o.run_computation_in_slices(function(pause)
+				local page, blocks_by_element = converter.convert_document_to_page(document, { get_syntax_tree = function() return nil end, get_image_replacement = instead, pause_page_conversion = pause })
+				local page_body = tree.list_descendant_elements_by_name(page.root, "body")[1]
+				if page_body then prepare(page_body, pause) end
+				body, sources = page_body, blocks_by_element
+			end, function(result)
+				if result.discriminator ~= "done" then return told(result) end
+				if not body then return told(results.failed("It's empty.")) end
+				found(body, sources, document)
+			end))
 		end
-		if file and formatted.PACKED[format] then return read_packed(file, format, true, function(result) if result.discriminator == "done" then render(result.value) else told(result) end end) end
-		if not one then return fail(told, UNKNOWN) end
-		return one.reader_for_document_format.read_document({ content = text, format = one.document_format }, function(result) if result.discriminator == "done" then render(result.value.value) else told(result) end end)
+		if file and formatted.PACKED[format] then steps.set_current_operation(read_packed(file, format, true, function(result) if result.discriminator == "done" then render(result.value) else told(result) end end))
+		elseif not one then return fail(told, UNKNOWN)
+		else steps.set_current_operation(one.reader_for_document_format.read_document({ content = text, format = one.document_format }, function(result) if result.discriminator == "done" then render(result.value.value) else told(result) end end)) end
+		return steps.operation
 	end
 	-- A list or a quote has no text itself, but what is in it has.
 	local function first_text(element, sources)
@@ -135,18 +144,30 @@ return function(o)
 		end
 		return nil
 	end
-	-- body: of a page from the converter. Gives what goes to the other device.
-	local function handed_out(body, after)
-		--: is(body, tree.Element); is(after, Optional(String))
-		--: returns(rendered_texts.Rendered)
+	-- body: of a page from the converter. Gives its HTML for the other device. Each dir="auto" is replaced by the direction: Chromium 157 looks
+	-- at all of an element's content again for each element that its parser adds to it, so a long document took it quadratic time.
+	local function handed_out_html(body, pause)
+		--: is(body, tree.Element); is(pause, Optional(Function({}, {})))
+		--: returns(String)
 		body.name, body.attributes.class = "div", "body"
+		if body.attributes.dir == "auto" then body.attributes.dir = user_agent_styles.is_content_right_to_left(body) and "rtl" or "ltr" end
 		for _, element in ipairs(tree.list_descendant_elements(body)) do
+			if pause then pause() end
 			local at = element.attributes
 			if element.name == "img" then at["data-src"], at.src = at.src, nil end
 			if at.href and not links.is_followed(at.href) then at.href = nil end
+			if at.dir == "auto" then at.dir = user_agent_styles.is_content_right_to_left(element) and "rtl" or "ltr" end
 		end
-		local rendered = { html = html.serialize(body), css = css, next = after } --: is(rendered, rendered_texts.Rendered)
-		return rendered
+		return html.serialize(body, pause)
+	end
+	local function read_rendered(text, format, file, after, instead, told)
+		--: is(text, String); is(format, String); is(file, Optional(files.File)); is(after, Optional(String)); is(instead, document_page_converter.GetImageReplacement); is(told, results.ResultCallback(rendered_texts.Rendered))
+		--: returns(results.Operation)
+		local body_html = ""
+		return rendered_of(text, format, file, instead, told, function(body, pause) body_html = handed_out_html(body, pause) end, function()
+			local rendered = { html = body_html, css = css, next = after } --: is(rendered, rendered_texts.Rendered)
+			told(results.success(rendered))
+		end)
 	end
 	local own = { read = function(what, told)
 		local path = path_of(what.file)
@@ -163,11 +184,11 @@ return function(o)
 			local steps = results.create_operation_sequence()
 			steps.set_current_operation(chat_pieces.read(file, what.from, function(piece)
 				if piece.discriminator ~= "done" then return told(piece) end
-				steps.set_current_operation(rendered_of(piece.value.markdown, "chat_markdown", nil, instead, told, function(body) told(results.success(handed_out(body, piece.value.next))) end))
+				steps.set_current_operation(read_rendered(piece.value.markdown, "chat_markdown", nil, piece.value.next, instead, told))
 			end))
 			return steps.operation
 		end
-		return rendered_of(what.text, what.format, file, instead, told, function(body) told(results.success(handed_out(body, nil))) end)
+		return read_rendered(what.text, what.format, file, nil, instead, told)
 	end, read_beginning = function(wanted, told)
 		local file, one, steps = wanted.file, readers[wanted.format == CHAT and "chat_markdown" or wanted.format], results.create_operation_sequence()
 		if not one then return fail(told, UNKNOWN) end
@@ -181,7 +202,8 @@ return function(o)
 				element.name, element.attributes = "span", {}
 				if alt then tree.append_child(element, tree.create_text(alt)) end
 			end
-			told(results.success(handed_out(body, nil)))
+			local rendered = { html = handed_out_html(body, nil), css = css, next = nil } --: is(rendered, rendered_texts.Rendered)
+			told(results.success(rendered))
 		end
 		if wanted.format == CHAT then
 			steps.set_current_operation(file.read_part({ from_byte = 0, byte_count = recognized.MOST_BYTES }, function(begins)
@@ -213,7 +235,7 @@ return function(o)
 		read(way.BEGINS)
 		return steps.operation
 	end, find_block = function(wanted, told)
-		return rendered_of(wanted.text, wanted.format, nil, nil, told, function(body, sources, document)
+		return rendered_of(wanted.text, wanted.format, nil, nil, told, function() end, function(body, sources, document)
 			local count, block = 0, nil --: is(count, Number); is(block, Optional(documents.TextBlock))
 			for _, node in ipairs(body.child_nodes) do
 				if node.discriminator == "element" then

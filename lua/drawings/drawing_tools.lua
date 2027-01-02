@@ -96,6 +96,13 @@ local USAGE_HINT_BY_TOOL_ID = { draw_select = "Click to select, drag to move, do
 local REMOVAL_KEYS = { delete = true, backspace = true, ["shift+delete"] = true } --: is(REMOVAL_KEYS, Set(String))
 
 -- Returns the second point as it is moved while Shift is held.
+-- The edit that gives an item another size where it is.
+local function create_item_resize_edit(item_id, rectangle, width, height)
+	--: is(item_id, String); is(rectangle, boards.RotatedRectangle); is(width, Number); is(height, Number)
+	--: returns(boards.Edit)
+	return { discriminator = "place", id = item_id, rectangle = { x = rectangle.x, y = rectangle.y, width = width, height = height, turned_radians = rectangle.turned_radians } }
+end
+
 local function constrain_point(draft_kind, start, stop)
 	--: is(draft_kind, DraftKind); is(start, Point); is(stop, Point)
 	--: returns(Point)
@@ -272,11 +279,14 @@ function M.new(options)
 				local text_size = item.style.text_size
 				if text_size and not content.is_wrapped then
 					local width, height = options.measure_text(new_text, text_size)
-					edits[#edits + 1] = { discriminator = "place", id = item.id, rectangle = { x = rectangle.x, y = rectangle.y, width = width, height = height, turned_radians = rectangle.turned_radians } }
+					edits[#edits + 1] = create_item_resize_edit(item.id, rectangle, width, height)
 				end
 			elseif content.discriminator == "group" then new_content = { discriminator = "group", text = new_text }
-			elseif content.discriminator == "shape" then new_content = { discriminator = "shape", shape = content.shape, text = new_text ~= "" and new_text or nil }
-			elseif content.discriminator == "line" then new_content = { discriminator = "line", relative_points = content.relative_points, source_end = content.source_end, target_end = content.target_end, text = new_text ~= "" and new_text or nil, is_square = content.is_square }
+			elseif content.discriminator == "shape" then new_content = { discriminator = "shape", shape = content.shape, text = new_text ~= "" and new_text or nil, outline_mirroring = content.outline_mirroring }
+			elseif content.discriminator == "line" then
+				local new_line = boards.copy_line(content)
+				new_line.text = new_text ~= "" and new_text or nil
+				new_content = new_line
 			else end
 			if new_content then edits[#edits + 1] = { discriminator = "what", id = item.id, content = new_content } end
 			options.apply_edits(edits, "change text")
@@ -300,7 +310,7 @@ function M.new(options)
 		for _, item in ipairs(get_selected_items()) do
 			local style, rectangle, text_size = item.style, item.rectangle, nil --: is(text_size, Optional(Number))
 			local content = item.content
-			local new_style = { color = style.color, fill = style.fill, line_width = style.line_width, opacity = style.opacity, text_size = style.text_size, dash = style.dash, align = style.align, is_rounded = style.is_rounded } --: is(new_style, boards.ItemStyle)
+			local new_style = boards.copy_item_style(style)
 			if changed_setting == "color" then new_style.color = style_sheets.format_hex_color(stroke_color)
 			elseif changed_setting == "fill" then
 				if content.discriminator ~= "shape" then continue end
@@ -315,7 +325,7 @@ function M.new(options)
 			local text_content = content.discriminator == "text" and content or nil
 			if text_size and text_content and not text_content.is_wrapped then
 				local width, height = options.measure_text(text_content.text, text_size)
-				edits[#edits + 1] = { discriminator = "place", id = item.id, rectangle = { x = rectangle.x, y = rectangle.y, width = width, height = height, turned_radians = rectangle.turned_radians } }
+				edits[#edits + 1] = create_item_resize_edit(item.id, rectangle, width, height)
 			end
 		end
 		if #edits > 0 then options.apply_edits(edits, edit_label) end
@@ -491,7 +501,7 @@ function M.new(options)
 		for _, item in ipairs(board.items) do if not ids_to_erase or not ids_to_erase[item.id] then items[#items + 1] = item end end
 		local draft_item = current_draft and current_draft.draft_kind ~= "text" and create_item_from_draft("", current_draft, board) or nil
 		if draft_item then items[#items + 1] = draft_item end
-		return { items = items, supported_features = board.supported_features, background = board.background }, item_translation
+		return boards.replace_board_items(board, items), item_translation
 	end, draw = function(list, scale, accent_color, handle_color) if active_tool_id == "draw_select" or not active_tool_id and options.is_selection_tool_default then selection.draw(list, scale, accent_color, handle_color) end end, change_line_width_by_steps = function(step_count)
 		if not can_change() then return end
 		local index = 1

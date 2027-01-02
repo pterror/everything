@@ -2,6 +2,7 @@
 --
 -- inflate(memory) -> { decoder, decompress, crc32 }. memory: bind.memory
 -- decoder(): Returns a decoder for data that arrives in chunks. It detects the format. Several gzip members can follow each other.
+--   ignore_input_after_first_stream(): The first stream or member ends the data, and what follows it isn't looked at. Before the first push.
 --   push(data, emit): Decodes the next chunk and calls emit(chunk) with the results. Returns true, or nil and an error message.
 --   finish(): Has to be called after the last chunk. Returns true, or nil and an error message if the data is incomplete.
 -- decompress(data, max_size): Returns the decoded data, or nil and an error message. More than max_size decoded bytes are an error.
@@ -137,7 +138,7 @@ return function(memory)
 	--     at input_position.
 	--   output, output_size: The last decoded bytes. emitted_size of them were passed to emit.
 	--   total_size: How many bytes of the current member were emitted, modulo 2^32.
-	--   step: What to decode next: "header", "block", "stored", "codes" or "trailer".
+	--   step: What to decode next: "header", "block", "stored", "codes" or "trailer". "ignore": nothing, whatever follows.
 	--   checksum, checksum_high: The CRC-32 of a gzip member, or the two sums of the Adler-32 of zlib data.
 	--   literal_codes, distance_codes: Tables of build_code_table, with their widths.
 	--   remaining_stored_bytes: Of the current stored block.
@@ -146,10 +147,15 @@ return function(memory)
 	Decoder.__index = Decoder
 
 	function inflate.create_decoder()
-		return setmetatable({ input = "", input_position = 1, bit_buffer = 0, bit_count = 0, output = new_bytes(CHUNK_SIZE + WINDOW_SIZE + MAX_MATCH_LENGTH), output_size = 0,
+		return setmetatable({ is_input_after_first_stream_ignored = false, input = "", input_position = 1, bit_buffer = 0, bit_count = 0, output = new_bytes(CHUNK_SIZE + WINDOW_SIZE + MAX_MATCH_LENGTH), output_size = 0,
 			emitted_size = 0, total_size = 0, step = "header", is_gzip = false, is_last_block = false, checksum = 0, checksum_high = 0, remaining_stored_bytes = 0,
 			code_lengths = new_bytes(320), literal_codes = new_shorts(32768), distance_codes = new_shorts(32768),
 			literal_code_width = 0, distance_code_width = 0, is_finished = false, error_message = "" }, Decoder)
+	end
+
+	function Decoder:ignore_input_after_first_stream()
+		--: returns()
+		self.is_input_after_first_stream_ignored = true
 	end
 
 	-- Returns the next bits of the input, at most 16, or nil if the input ends before.
@@ -522,7 +528,7 @@ return function(memory)
 		elseif self.is_gzip and expected_size ~= self.total_size then
 			return "incorrect length check"
 		end
-		self.step, self.is_finished = "header", true
+		self.step, self.is_finished = self.is_input_after_first_stream_ignored and "ignore" or "header", true
 		return CONTINUE
 	end
 
@@ -536,6 +542,10 @@ return function(memory)
 		self.input_position = 1
 		while self.input_position <= #self.input or self.bit_count > 0 or not self.is_finished do
 			local step, saved_position, saved_bit_buffer, saved_bit_count = self.step, self.input_position, self.bit_buffer, self.bit_count
+			if step == "ignore" then
+				self.input_position, self.bit_buffer, self.bit_count = #self.input + 1, 0, 0
+				break
+			end
 			if step == "header" and saved_position <= #self.input then
 				self.is_finished = false
 			end

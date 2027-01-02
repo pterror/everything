@@ -7,6 +7,7 @@
 local libc = require("c.libc")
 local memories = require("bind.memory")
 local asks = require("pdog.open_requests")
+local launch_tokens = require("linux.launch_token")
 local request_socket = require("linux.request_socket")
 local json = require("web.json")
 
@@ -71,8 +72,7 @@ return function(o)
 			local there = sockets_there()
 			return there[turn % math.max(#there, 1) + 1] or folder .. "/asked/answer.socket"
 		end
-		local token = o.environment("XDG_ACTIVATION_TOKEN")
-		if token == "" then token = nil end
+		local token = launch_tokens.find_launch_token(o.environment)
 		-- An argument that isn't a JSON object is a path, so that the command can stand for an editor. Paths are seen from here, not from where the program was started.
 		local fields = {} --: is(fields, Map(String, Json))
 		if given:find("^%s*{") then

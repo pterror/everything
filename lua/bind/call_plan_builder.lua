@@ -95,7 +95,7 @@ local WORDS = {}
 for word, question, shape in ([[
 	is_string:what:s is_length_of:what:ps is_size_of:what:ps is_count_of:what:psv are_below:each:sp are_together_between:sum:svvp* has_length_times:what:sppv has_length:what:sv is_one:what:s is_length_at:what:ps is_size_at:what:ps
 	is_string_at:what:s is_field_of:part:se is_null_before:before:s releases_at:keeps:s is_never_for:only:sfv*
-	has_length_from_both:what:sffp is_data_for:what:sp has_size_at:what:sa is_list_of_strings:what:s has_length_from:what:sfpp* is_place_in:what:sp
+	has_length_from_both:what:sffp is_data_for:what:sp has_size_at:what:sa is_list_of_strings:what:s has_length_from:what:sfpp* is_place_in:what:sp moves_pointer_forward:advances:s
 	is_handle:handle:sk points_to:target:st is_plain:target:s is_same:same:sp
 	keeps_nothing:keeps:s is_kept_by:keeps:sp releases:keeps:s is_kept_forever:keeps:s releases_on_success:keeps:s
 	is_kept_in:keeps:spkp* empties_place:empties:skp*
@@ -137,17 +137,17 @@ local UNBUILT = {
 local FITS = {}
 --: is(FITS, Map(String, Fit))
 for word, about, other in ([[
-	is_string_at:H: is_place_in:H:TM is_written_on_failure:H: is_field_of:OF: is_null_before:H: releases_at:O: is_never_for:IONA:
-	is_string:TA: is_length_of:MTA:N is_size_of:MTA:N is_count_of:A:N has_length_times:A:N are_below:MA:NA are_together_between:M:MA is_length_at:MT:P is_size_at:MT:P has_length:MPHA: has_length_from:MA: has_length_from_both:M: is_one:MPHOA:
+	is_string_at:H: is_place_in:H:TM moves_pointer_forward:T: is_written_on_failure:H: is_field_of:OF: is_null_before:H: releases_at:O: is_never_for:IONA:
+	is_string:TA: is_length_of:MTAH:N is_size_of:MTA:N is_count_of:A:N has_length_times:A:N are_below:MA:NA are_together_between:M:MA is_length_at:MTH:P is_size_at:MT:P has_length:MPHA: has_length_from:MA: has_length_from_both:M: is_one:MPHOA:
 	is_sealed:M: is_from:M: is_list_of_strings:M: is_never:NMPA:
-	is_data_for:DA:COD has_size_at:MA: is_handle:OHA: points_to:MA: is_plain:MA: is_same:OMT:OMT
+	is_data_for:DA:COD has_size_at:MA: is_handle:OHA: points_to:MA: is_plain:MAH: is_same:OMT:OMT
 	keeps_nothing:OMTPHANF: is_not_captured:OMTPHAF: is_kept_by:OMTA:OIH is_kept_in:TM:O empties_place:O: is_kept_forever:M: releases:O: takes_reference:O:
 	only_reads:OMTPHAF: only_writes:OMPHAF: reads_and_writes:OMPHAF: may_be_null:OMTPHCDAIF: never_null:OMTPHCDAI:
 	is_between:NMPA: takes_any:NMTPA: is_one_of:NMPA: is_flags:NMPA: is_boolean:NMPA:
-	is_released_by:OHA: points_into:OMTH:OMT is_valid_until:OMTH: is_static:OMTHA: is_valid_during:OA:C is_called_during:C: is_called_forever:C: is_called_on_other_threads:C: is_called_on_same_thread:C:
+	is_released_by:OHAMT: points_into:OMTH:OMT is_valid_until:OMTH: is_static:OMTHA: is_valid_during:OA:C is_called_during:C: is_called_forever:C: is_called_on_other_threads:C: is_called_on_same_thread:C:
 	is_checked_by:IVMNA: is_only_for:IONA: is_below:N:IOA belongs_to:IA:I is_another:IA:IA is_only_through:I: is_never_after:IO: is_unfinished_until:O:I is_finished:O: is_true:N: is_false:N: is_unit:V: are_apart:VA:VA are_apart_in_turn:MA: is_at_most:NAF:NA is_finite:NMPA:
 	writes_output_through:A: is_bits:NA: is_only_handed_back:DAC: starts_threads:NA:
-	is_zero_on_success:N: writes_to:O: never_writes_to:O: is_new:OH: is_new_or_kept_by:O:O is_called_until:C:OI
+	is_zero_on_success:N: writes_to:O: never_writes_to:O: is_new:OHMT: is_new_or_kept_by:O:O is_called_until:C:OI
 	is_called_through:C:O
 	is_answer_after_error:C: takes_any_answer:C: answers_between:C: takes_any_order:O: needs_order:O: is_always_ready:O:
 	is_always_same:O: tells_version:T:
@@ -184,13 +184,21 @@ Deriver.__index = Deriver
 local function holds(claim, version)
 	--: is(claim, Claim); is(version, String)
 	--: returns(Boolean)
+	local source_concluded_for_every_kernel, was_seen_in_other_code = nil, false
+	--: is(source_concluded_for_every_kernel, Optional(String))
 	for _, evidence in ipairs(claim.evidence) do
-		if evidence.how == "from" or evidence.how == "documented" or evidence.how == "concluded_for_every_kernel"
+		if evidence.how == "from" or evidence.how == "documented"
 			or evidence.how == "seen_in_code" and evidence.source .. " " .. evidence.version == version then
 			return true
+		elseif evidence.how == "concluded_for_every_kernel" then
+			source_concluded_for_every_kernel = evidence.source
 		end
 	end
-	return false
+	-- A conclusion for every kernel says nothing about other code that the claim was seen in, such as musl's.
+	for _, evidence in ipairs(claim.evidence) do
+		was_seen_in_other_code = was_seen_in_other_code or evidence.how == "seen_in_code" and evidence.source ~= source_concluded_for_every_kernel
+	end
+	return source_concluded_for_every_kernel ~= nil and not was_seen_in_other_code
 end
 
 -- The index of the parameter that a name in a claim refers to, and the rest of the name.
@@ -2317,6 +2325,17 @@ function Deriver:pointer(param, subject)
 	-- `const` in the header counts as a claim by the library.
 	local is_read = to.const or element.const or direction ~= nil and direction.word == "only_reads"
 	local kind = self:kind_at(param.type, subject)
+	if self:answer(subject, "advances") then
+		return self:derive_forward_moving_pointer_parameter(plan, to, what, direction, subject)
+	elseif what and (what.word == "is_length_at" or what.word == "is_length_of") and self:is_output_for_caller_freed_memory(subject) then
+		-- C writes the address of memory that the caller frees. Deriver:results copies it.
+		plan.how, plan.least, plan.type, plan.nullable = "place", 1, "void *", false
+		if not (direction and direction.word == "only_writes") then
+			self:lack("`" .. plan.label .. "` isn't an address that C only writes", "only_writes(it)", subject, nil)
+		end
+		self:keep(plan, subject, false, direction, true)
+		return plan, ""
+	end
 	if element.kind == "pointer" then
 		for _, fact in ipairs(self.facts) do
 			plan.is_at = plan.is_at or fact.subject == subject and fact.word == "releases_at"
@@ -2355,11 +2374,10 @@ function Deriver:pointer(param, subject)
 			local of = tonumber(length.subject:match("^p(%d+)$") or "") or 0
 			if length.word ~= "is_length_at" and length.word ~= "is_size_at" or not is_number(to) then
 				self:unsupported("`" .. plan.label .. "` is an address, not a length", subject)
-			elseif of > 0 then
+			elseif of > 0 and not self:is_output_for_caller_freed_memory(length.subject) then
 				plan.how = "count"
 				-- The wrapper counts the elements that Lua sees, which are bytes with is_plain.
-				local own = self.params[of]
-				local memory, target = own and resolve(own.type).to, self:answer(length.subject, "target")
+				local memory, target = self:find_type_counted_by_length_parameter(of), self:answer(length.subject, "target")
 				local is_one_byte = memory and declarations.size(memory) == 1
 				local is_bytes = target ~= nil and target.word == "is_plain"
 				if not is_one_byte and is_bytes ~= (length.word == "is_size_at") then
@@ -2507,6 +2525,62 @@ function Deriver:pointer(param, subject)
 	return plan, plan.nullable and "Optional(" .. text .. ")" or text
 end
 
+-- Whether a parameter is the address of a pointer into which C writes memory that the caller frees.
+function Deriver:is_output_for_caller_freed_memory(subject)
+	--: is(subject, String)
+	--: returns(Boolean)
+	local own = self.params[tonumber(subject:match("^p(%d+)$") or "") or 0]
+	local to = own and resolve(own.type).to
+	if not to or resolve(to).kind ~= "pointer" or self:kind_at(to, subject) then
+		return false
+	end
+	local lives = self:answer(subject, "lives")
+	return lives ~= nil and lives.word == "is_released_by"
+end
+
+-- The type that the length of a parameter counts: what it points to, or, if C moves the pointer there forward, what that one points to.
+function Deriver:find_type_counted_by_length_parameter(index)
+	--: is(index, Number)
+	--: returns(Optional(Type))
+	local own = self.params[index]
+	local to = own and resolve(own.type).to
+	if to and self:answer("p" .. index, "advances") then
+		return resolve(to).to
+	end
+	return to
+end
+
+-- moves_pointer_forward(p): p is the address of a pointer into a text that C only reads and doesn't keep. C moves that pointer forward, at most to
+-- the end. In Lua it's the text and how many bytes of it are behind the pointer, and the new number is a result.
+function Deriver:derive_forward_moving_pointer_parameter(plan, to, what, direction, subject)
+	--: is(plan, Param); is(to, Type); is(what, Optional(Fact)); is(direction, Optional(Fact)); is(subject, String)
+	--: returns(Param, String)
+	plan.how, plan.type, plan.least, plan.nullable = "position_in_string", "const char *", 1, false
+	local pointer = resolve(to)
+	local text = pointer.kind == "pointer" and pointer.to or nil
+	local is_bytes = what ~= nil and (what.word == "is_length_of" or what.word == "is_size_of" or what.word == "is_length_at"
+		or what.word == "is_size_at")
+	if not text or resolve(text).size ~= 1 and not (resolve(text).kind == "void" and self:answer(subject, "target")) then
+		self:unsupported("`" .. plan.label .. "` isn't the address of a pointer to bytes in the header", subject)
+	elseif not (text.const or resolve(text).const) and not (direction and direction.word == "only_reads") then
+		self:lack("no claim says that C doesn't write where `" .. plan.label .. "` points", "only_reads(it)", subject, nil)
+	end
+	if direction and direction.word == "only_writes" then
+		self:unsupported("C reads the pointer in `" .. plan.label .. "`, so it doesn't only write it", subject)
+	end
+	if not what or not is_bytes and what.word ~= "is_string" then
+		self:lack("no claim says how far C may read from `" .. plan.label .. "`", "is_string(it), or is_length_of(..., it), is_length_at(..., it)",
+			subject, nil)
+	end
+	plan.has_separate_length_parameter = is_bytes
+	self:check_content(subject)
+	self:keep(plan, subject, true, direction, false)
+	if plan.keep ~= "nothing" then
+		self:unsupported("C keeps `" .. plan.label .. "`, which it moves forward, and that isn't supported", subject)
+	end
+	return plan, "String, Number"
+end
+
 -- A struct that C takes by value.
 function Deriver:value(plan, record, subject)
 	--: is(plan, Param); is(record, Record); is(subject, String)
@@ -2589,8 +2663,7 @@ function Deriver:parameter(index, param)
 		plan.how = "length"
 		for _, length in ipairs(lengths) do
 			local of = tonumber(length.subject:match("^p(%d+)$") or "") or 0
-			local own = self.params[of]
-			local memory = own and resolve(own.type).to
+			local memory = self:find_type_counted_by_length_parameter(of)
 			local fact = self:answer(length.subject, "target")
 			local struct = fact ? fact.word == "points_to" ? fact.rest[1] : nil : nil
 			local pointed = struct and (self.header:type(struct.text) or self.header:type("struct " .. struct.text)) or memory
@@ -2731,8 +2804,10 @@ function Deriver:returned_pointer(type, params, failure)
 	local first = lives and lives.rest[1]
 	local text = ""
 	-- With is_same, the result is the memory that was passed in, and is_released_by only applies without it.
-	if lives and lives.word == "is_released_by" and first and not same then
-		self:unsupported("Lua would have to free memory that C allocated, which isn't supported", subject)
+	-- Memory that the caller has to free is copied and freed right after the call, so Lua never holds C's address.
+	local release = lives and lives.word == "is_released_by" and first and not same and first.text or nil
+	if release and not self:kind_at(type, subject) then
+		self:require_new_to_free(subject)
 	end
 	local own = self.own_field
 	if own and (own.length ~= "" or own.count > 0) and to then
@@ -2759,11 +2834,17 @@ function Deriver:returned_pointer(type, params, failure)
 		if resolve(to).size ~= 1 then
 			self:unsupported("the result isn't a string in the header", subject)
 		end
+		if release then
+			result.freed = self:released_by(release, type, subject)
+		end
 	else
 		local length = what.rest[1]
 		result.memory = self:memory_at(to, subject)
 		text = result.memory
-		result.how = lives and lives.word == "is_valid_until" and "copy" or "window"
+		result.how = (release or lives and lives.word == "is_valid_until") and "copy" or "window"
+		if release then
+			result.freed = self:released_by(release, type, subject)
+		end
 		if lives and lives.word == "points_into" then
 			self:lies_in(result, lives, params, subject)
 		end
@@ -2817,6 +2898,9 @@ function Deriver:returned_pointer(type, params, failure)
 			self:unsupported("the length of the result isn't in an output parameter of its own", subject)
 		end
 		local layout = self.library.layouts[result.memory]
+		if release and layout and layout.has_addresses then
+			self:unsupported("the result contains addresses of memory that may be freed with it, which isn't supported", subject)
+		end
 		if result.how == "window" and layout and layout.has_addresses then
 			-- Lua could write addresses into memory that belongs to the library.
 			self:unsupported("the result contains addresses, which isn't supported", subject)
@@ -3017,15 +3101,40 @@ function Deriver:results(type, params, failure)
 		local subject = "p" .. index
 		local own = self.params[index]
 		local to = own and resolve(own.type).to
-		if to and (param.how == "count" or param.how == "exchange"
+		if to and (param.how == "count" or param.how == "exchange" or param.how == "position_in_string"
 			or param.how == "place" and #self:lengths_for(subject) == 0) then
 			local handle = is_number(to) and self:answer(subject, "handle") or nil
 			local kind = handle and handle.rest[1]
 			local result = make.create_result("number", index)
 			local text = "Number"
+			local what = self:answer(subject, "what")
 			result.type, result.count = param.type, param.how == "place" and math.max(param.least, 1) or 1
 			result.wide = declarations.size(to) == 8 and resolve(to).kind ~= "float"
-			if resolve(to).record and not is_number(to) then
+			if param.how == "position_in_string" then
+				result.how, result.length = "offset", index
+			elseif what and (what.word == "is_length_at" or what.word == "is_length_of") and self:is_output_for_caller_freed_memory(subject) then
+				local lives = self:answer(subject, "lives")
+				local release = lives and lives.rest[1]
+				local length = what.rest[1] or NO_ARGUMENT
+				result.how, result.nullable = "copy", true
+				result.memory = self:memory_at(resolve(to).to or to, subject)
+				result.freed = self:released_by((release or NO_ARGUMENT).text, to, subject)
+				self:require_new_to_free(subject)
+				text = "Optional(" .. result.memory .. ")"
+				local count_param = params[index_in(what, 1)]
+				if what.word == "is_length_at" and count_param and count_param.how == "place" then
+					result.length = index_in(what, 1)
+				elseif what.word == "is_length_of" and length.text == "result" and is_number(type) then
+					result.length = -1
+				else
+					self:unsupported("the length of `" .. param.label .. "` is neither in an output parameter of its own nor C's result", subject)
+				end
+				local layout = self.library.layouts[result.memory]
+				if layout and layout.has_addresses then
+					self:unsupported("`" .. param.label .. "` receives memory that contains addresses, which isn't supported", subject)
+				end
+				self:mark_memory_to_free_after_failure(result, subject)
+			elseif resolve(to).record and not is_number(to) then
 				local own_kind = self:kind_at(own and own.type or to, subject) or ""
 				result.how, result.kind, result.is_own, text = "handle", own_kind, true, own_kind
 				self:owned_by(result, own and own.type or to, params, subject)
@@ -3033,7 +3142,7 @@ function Deriver:results(type, params, failure)
 				result.how, result.kind, text = "handle", self:number_kind(kind.text, subject), kind.text
 				self:owned_by(result, nil, params, subject)
 			elseif param.type == "const char *" and (self:answer(subject, "what") or NO_FACT).word == "is_place_in" then
-				local of = index_in(self:answer(subject, "what") or NO_FACT, 1)
+				local of = index_in(what or NO_FACT, 1)
 				local base = params[of]
 				result.how, result.length = "offset", of
 				if not base or base.nullable or base.how ~= "string" and base.how ~= "bytes" and not (base.how == "memory" and base.memory == "Bytes") then
@@ -3045,6 +3154,8 @@ function Deriver:results(type, params, failure)
 				result.how, result.nullable, text = "string", true, "Optional(String)"
 				if release then
 					result.freed = self:released_by(release.text, to, subject)
+					self:require_new_to_free(subject)
+					self:mark_memory_to_free_after_failure(result, subject)
 				elseif not lives or lives.word ~= "is_static" then
 					-- It's copied immediately, so static texts need nothing else.
 					self:lack("no claim says who releases the string in `" .. param.label .. "`", "is_released_by(it, ...)", subject, nil)
@@ -3081,6 +3192,25 @@ function Deriver:results(type, params, failure)
 		table.remove(texts, 1)
 	end
 	return results, texts
+end
+
+-- A text or memory is only freed if the call created it. Otherwise it could be what was passed in, which would then be freed twice.
+function Deriver:require_new_to_free(subject)
+	--: is(subject, String)
+	--: returns()
+	local new = self:answer(subject, "new")
+	if not new or new.word ~= "is_new" then
+		self:lack("no claim says that the call creates what `" .. self:show(subject) .. "` receives, which is freed", "is_new(it)", subject, nil)
+	end
+end
+
+-- is_written_on_failure(p) for memory that the caller frees: after a failure, it's freed before the call returns.
+function Deriver:mark_memory_to_free_after_failure(result, subject)
+	--: is(result, Result); is(subject, String)
+	--: returns()
+	if self:answer(subject, "both") then
+		result.is_both = true
+	end
 end
 
 -- Derives one function, or one case of it. name: "open" or "open.O_CREAT"
@@ -3241,7 +3371,7 @@ function Deriver:call(name)
 		plans[index] = plan
 		if text ~= "" then
 			plan.index = call.arguments + 1
-			call.arguments = call.arguments + (plan.how == "bits" and 2 or 1)
+			call.arguments = call.arguments + ((plan.how == "bits" or plan.how == "position_in_string") and 2 or 1)
 			arguments[#arguments + 1] = text
 		end
 		has_places = has_places or plan.how == "place" or plan.how == "count" or plan.how == "exchange"
@@ -3808,7 +3938,7 @@ function Deriver:remember_calls(plans, call)
 	end
 end
 
-local ROLES = { part = "F", id = "I", value = "V", handed = "D", handle = "O", memory = "M", window = "M", copy = "M", string = "T", text = "M", bytes = "M", offset = "P", strings = "M", place = "P", count = "P", exchange = "P",
+local ROLES = { position_in_string = "T", part = "F", id = "I", value = "V", handed = "D", handle = "O", memory = "M", window = "M", copy = "M", string = "T", text = "M", bytes = "M", offset = "P", strings = "M", place = "P", count = "P", exchange = "P",
 	callback = "C", null = "D" }
 --: is(ROLES, Map(String, String))
 
@@ -3821,7 +3951,8 @@ function Deriver:role(subject, call)
 	local param = self.params[at and tonumber(at) or 0]
 	if plan and param and path == "" then
 		for _, result in ipairs(call.results) do
-			if at and result.from == tonumber(at) and result.from > 0 and result.how ~= "number" and result.how ~= "boolean" then
+			if at and result.from == tonumber(at) and result.from > 0 and result.how ~= "number" and result.how ~= "boolean"
+				and plan.how ~= "position_in_string" then
 				return "H"
 			end
 		end
@@ -3964,7 +4095,8 @@ function Deriver:check_plan(plans, call)
 		end
 		for _, size in ipairs(plan.sizes) do
 			local memory = plans[size.of]
-			if not memory or memory.how ~= "memory" and memory.how ~= "bytes" or plan.how == "count" and not memory.writes then
+			if not memory or memory.how ~= "memory" and memory.how ~= "bytes" and memory.how ~= "position_in_string"
+				or plan.how == "count" and not memory.writes and memory.how ~= "position_in_string" then
 				self:unsupported("`" .. plan.label .. "` is the length of something that isn't memory for it", subject)
 			end
 		end

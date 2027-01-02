@@ -679,7 +679,7 @@ function T.differences_give_back_what_they_were_made_from()
 		local new = "s" .. (old:sub(2, from) .. ("b"):rep(random(9) - 1) .. old:sub(to + 1)):sub(1, random(20000))
 		local difference = packed.encode_difference(old, new)
 		if difference then
-			eq(packed.apply_difference(difference, new), old)
+			eq(packed.apply_differences({ difference }, new), old)
 			assert(#difference < #old)
 		end
 	end

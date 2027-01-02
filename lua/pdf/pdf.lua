@@ -25,6 +25,7 @@ local memories = require("bind.memory")
 local message = require("sandboxed_process.message")
 local pixel_images = require("draw.pixel_image")
 local processes = require("sandboxed_process.process")
+local hash = require("web.hash")
 
 local M = {}
 
@@ -102,7 +103,7 @@ function M.reader(o)
 		local running = process
 		-- If this fails, the process has ended, which the next question tells.
 		for _, numbers in ipairs(asks) do running:send_request(numbers, "font", OPEN_MS, function() end) end
-		local hex = (password or ""):gsub(".", function(letter) return ("%02x"):format(letter:byte() or 0) end)
+		local hex = hash.hex_from_bytes((password or ""))
 		running:send_request({ size }, "open " .. hex, OPEN_MS, function(answer, stops)
 			--: is(answer, Optional(message.Message)); is(stops, Optional(String))
 			local numbers = answer and answer.numbers

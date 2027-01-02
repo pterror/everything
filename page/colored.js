@@ -4,13 +4,8 @@
 // API, the text isn't colored.
 import * as code_colors from "./ui/code_colors.js";
 import { foreign_elements } from "./browser_client/dom_update.js";
-/** @import { Colors } from "./pdog/text_colors.js" */
-/** @import { Operation, Result } from "./results.js" */
-
-/**
- * ask: Requests the syntax highlighting of a text.
- * @typedef {{ ask: (text: string, told: (result: Result<Colors>) => void) => Operation }} Colored
- */
+/** @typedef {import("./writing/syntax_highlighter.js").HighlightedRange} HighlightedRange */
+/** @typedef {import("./writing/syntax_highlighter.js").HighlightingSession} HighlightingSession */
 
 /** Longer texts (UTF-16 code units) aren't colored, because each request sends the whole text. */
 const LONGEST = 2 ** 18;
@@ -123,26 +118,25 @@ export function places_in(text) {
 
 /** Requests and draws the colors of one text. */
 class Coloring {
-	#colored;
+	#session;
 	#text = document.createTextNode("");
 	#ink = "";
-	/** @type {Colors | undefined} */
-	#colors;
+	#is_closed = false;
+	/** @type {HighlightedRange[] | undefined} */
+	#highlighted;
 	/** @type {{ highlight: Highlight, range: Range }[]} */
 	#ranges = [];
-	/** @type {Operation | undefined} */
-	#running;
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	#timer;
 
-	/** @param {Colored} colored */
-	constructor(colored) {
-		this.#colored = colored;
+	/** @param {HighlightingSession} session */
+	constructor(session) {
+		this.#session = session;
 	}
 
-	/** @param {Colored} colored */
-	is_of(colored) {
-		return this.#colored === colored;
+	/** @param {HighlightingSession} session */
+	is_of(session) {
+		return this.#session === session;
 	}
 
 	/**
@@ -153,7 +147,7 @@ class Coloring {
 	show(text, ink) {
 		if (text !== this.#text) {
 			this.#text = text;
-			this.#colors = undefined;
+			this.#highlighted = undefined;
 			this.#clear();
 			this.#ask();
 		}
@@ -164,23 +158,23 @@ class Coloring {
 
 	/** Must be called after an edit. Requests the colors again after a delay. Until they arrive, the ranges keep their colors. */
 	changed() {
-		this.#colors = undefined;
+		this.#highlighted = undefined;
 		clearTimeout(this.#timer);
 		this.#timer = setTimeout(() => this.#ask(), RESTS_MS);
 	}
 
 	close() {
+		// The session belongs to its field, which can be shown again, so it isn't closed here.
+		this.#is_closed = true;
 		clearTimeout(this.#timer);
-		this.#running?.cancel();
 		this.#clear();
 	}
 
 	#ask() {
-		this.#running?.cancel();
 		const text = this.#text.data;
-		this.#running = this.#colored.ask(text, (result) => {
-			if (result.discriminator !== "done" || text !== this.#text.data) return;
-			this.#colors = result.value;
+		this.#session.request_highlights(0, Number.MAX_SAFE_INTEGER, (ranges) => {
+			if (this.#is_closed || text !== this.#text.data) return;
+			this.#highlighted = ranges;
 			this.#draw();
 		});
 	}
@@ -191,14 +185,13 @@ class Coloring {
 	}
 
 	#draw() {
-		const colors = this.#colors;
-		if (!colors || !this.#ink) return;
+		const highlighted = this.#highlighted;
+		if (!highlighted || !this.#ink) return;
 		this.#clear();
 		const [red = 0, green = 0, blue = 0] = (this.#ink.match(/\d+/g) ?? []).map(Number);
-		const by_name = code_colors.get_syntax_colors(0xff000000 + red * 65536 + green * 256 + blue), of_names = colors.names.map((name) => color_of(by_name, name));
-		const { token_ranges } = colors, place = places_in(this.#text.data);
-		for (let i = 0; i + 2 < token_ranges.length; i += 3) {
-			const from = place(token_ranges[i] ?? 0), to = place(token_ranges[i + 1] ?? 0), color = of_names[(token_ranges[i + 2] ?? 0) - 1];
+		const by_name = code_colors.get_syntax_colors(0xff000000 + red * 65536 + green * 256 + blue), place = places_in(this.#text.data);
+		for (const { start_byte, end_byte, highlight_name } of highlighted) {
+			const from = place(start_byte), to = place(end_byte), color = color_of(by_name, highlight_name);
 			if (color === undefined) continue;
 			const range = document.createRange(), highlight = highlight_of(color);
 			range.setStart(this.#text, from);
@@ -217,7 +210,7 @@ class ColoredField {
 	#sizes = new ResizeObserver(() => this.#place());
 	#scrolled = () => this.#follow();
 
-	/** @param {HTMLTextAreaElement} node @param {Colored} colored */
+	/** @param {HTMLTextAreaElement} node @param {HighlightingSession} colored */
 	constructor(node, colored) {
 		this.#node = node;
 		this.#coloring = new Coloring(colored);
@@ -232,7 +225,7 @@ class ColoredField {
 		this.#text.data = node.value;
 	}
 
-	/** @param {Colored} colored */
+	/** @param {HighlightingSession} colored */
 	is_of(colored) {
 		return this.#coloring.is_of(colored);
 	}
@@ -257,18 +250,18 @@ class ColoredField {
 		this.#sizes.disconnect();
 		this.#over.remove();
 		this.#node.removeEventListener("scroll", this.#scrolled);
-		delete this.#node.dataset.colored;
+		delete this.#node.dataset["colored"];
 	}
 
 	#place() {
 		const node = this.#node, over = this.#over;
 		if (!node.isConnected) return;
-		delete node.dataset.colored;
+		delete node.dataset["colored"];
 		const ink = getComputedStyle(node).color;
 		lay_over(node, over);
 		over.style.color = ink;
 		node.style.setProperty("--ink", ink);
-		node.dataset.colored = "";
+		node.dataset["colored"] = "";
 		this.#follow();
 		this.#coloring.show(this.#text, ink);
 	}
@@ -284,13 +277,13 @@ class ColoredText {
 	#node;
 	#coloring;
 
-	/** @param {HTMLElement} node @param {Colored} colored */
+	/** @param {HTMLElement} node @param {HighlightingSession} colored */
 	constructor(node, colored) {
 		this.#node = node;
 		this.#coloring = new Coloring(colored);
 	}
 
-	/** @param {Colored} colored */
+	/** @param {HighlightingSession} colored */
 	is_of(colored) {
 		return this.#coloring.is_of(colored);
 	}
@@ -311,7 +304,7 @@ export class ColoredTexts {
 	/** @type {Map<HTMLElement, ColoredField | ColoredText>} */
 	#all = new Map();
 
-	/** @param {{ node: HTMLElement, coloring: Colored }[]} texts All current ones, in fields or not. The others are closed. */
+	/** @param {{ node: HTMLElement, coloring: HighlightingSession }[]} texts All current ones, in fields or not. The others are closed. */
 	update(texts) {
 		if (!("highlights" in CSS)) return;
 		const wanted = new Map(texts.flatMap(({ node, coloring }) => (node instanceof HTMLTextAreaElement ? node.value : node.textContent).length <= LONGEST ? [[node, coloring]] : []));

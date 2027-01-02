@@ -23,6 +23,7 @@ local still_true = require("annotated_lua.still_true")
 local syntax = require("annotated_lua.syntax")
 local typed = require("annotated_lua.typed")
 local source_file = require("annotated_lua.source_file")
+local third_party_and_generated_files = require("annotated_lua.third_party_and_generated_files")
 
 -- In seconds: how long something runs until others have their turn.
 local SLICE = 0.01
@@ -31,18 +32,6 @@ local MOST_BYTES = 48 * 1024 * 1024
 -- The levels at which something runs, the first first.
 local ASKED, PROBLEMS, USES = 1, 2, 3
 
-local foreign = {}
-for _, folder in ipairs(repository.foreign) do
-	foreign[#foreign + 1] = folder .. "/"
-end
-local function is_foreign(path)
-	for _, folder in ipairs(foreign) do
-		if path:sub(1, #folder) == folder then
-			return true
-		end
-	end
-	return false
-end
 local function is_typed(path)
 	return (typed(repository, path))
 end
@@ -301,7 +290,7 @@ return function(outside, options)
 			return known, view
 		end
 		local list, facts, chunk, names, check, _
-		if is_foreign(path) then
+		if third_party_and_generated_files.is_third_party_path(repository, path) then
 			list, chunk = {}, syntax.parse(text)
 			names = chunk and texts.find_names(path, chunk)
 		elseif is_typed(path) then
@@ -715,7 +704,7 @@ return function(outside, options)
 			return add_uses(places, other, name, targets)
 		end
 		for _, other in ipairs(is_own and { path } or texts.paths()) do
-			local why = not is_foreign(other) and look_in(other) or nil
+			local why = not third_party_and_generated_files.is_third_party_path(repository, other) and look_in(other) or nil
 			if why then
 				return { discriminator = "not now", error_message = why, retry_after_ms = nil }
 			end

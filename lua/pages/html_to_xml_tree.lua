@@ -2,6 +2,7 @@
 -- Error handling is simpler than in the HTML standard: Elements that are closed in the wrong order or that aren't allowed at their place,
 -- such as text between table rows, stay where the source has them. pages.html_tree follows the standard.
 local xml = require("net.xml")
+local html_tokenizer = require("pages.html_tokenizer")
 
 local M = {}
 
@@ -31,14 +32,10 @@ local SCOPE_BOUNDARIES_BY_START_TAG = { li = create_name_set("ul ol menu"), dt =
 local P_SCOPE_BOUNDARIES = create_name_set("button table td th caption li object marquee template div section article body")
 -- Elements that would be nested deeper become siblings.
 local MAX_DEPTH = 512
--- Numeric character references from 128 to 159 mean characters of Windows-1252 (HTML standard, 13.2.5.85).
-local CODE_POINTS_BY_C1_CONTROL = { [128] = 8364, [130] = 8218, [131] = 402, [132] = 8222, [133] = 8230, [134] = 8224, [135] = 8225, [136] = 710, [137] = 8240, [138] = 352, [139] = 8249, [140] = 338, [142] = 381, [145] = 8216, [146] = 8217, [147] = 8220, [148] = 8221, [149] = 8226, [150] = 8211, [151] = 8212, [152] = 732, [153] = 8482, [154] = 353, [155] = 8250, [156] = 339, [158] = 382, [159] = 376 }
---: is(CODE_POINTS_BY_C1_CONTROL, Map(Number, Number))
-
 local function character_from_number(number)
 	--: is(number, Number)
 	--: returns(String)
-	local code_point = CODE_POINTS_BY_C1_CONTROL[number] or number
+	local code_point = html_tokenizer.CODE_POINTS_BY_C1_CONTROL[number] or number
 	if code_point == 0 or code_point > 0x10FFFF or code_point >= 0xD800 and code_point < 0xE000 then code_point = 0xFFFD end
 	if code_point < 128 then return string.char(code_point) end
 	if code_point < 2048 then return string.char(192 + math.floor(code_point / 64), 128 + code_point % 64) end

@@ -40,7 +40,7 @@
 --:     part = String, part_of = Number, is_at = Boolean, required = Number, values = List(Number), sizes = List(Size), memory = String, least = Number, writes = Boolean,
 --:     nullable = Boolean, kind = String, keep = String, keeper = Number, refers = Boolean, leads = Boolean,
 --:     is_read = Boolean, callback = Optional(Callback), reads = List(String), wide = Boolean, is_new = Boolean,
---:     never = List(Number), pieces = List(Piece), threads = Number, origin = String, is_sealed = Boolean, is_on_stack = Boolean, slot = Slot, addresses_written_by_c = List(AddressWrittenByC), output_writer_targets = List(OutputWriterTarget) }
+--:     never = List(Number), has_separate_length_parameter = Boolean, pieces = List(Piece), threads = Number, origin = String, is_sealed = Boolean, is_on_stack = Boolean, slot = Slot, addresses_written_by_c = List(AddressWrittenByC), output_writer_targets = List(OutputWriterTarget) }
 --   how: what the wrapper passes to C:
 --     "number": an integer from lo to hi. "float": from lo to hi, or any. "flags": a combination of complete `masks`, which must include
 --       all of `required`; if there are `values`, the remaining bits must equal one of these. "choice": one of
@@ -54,6 +54,8 @@
 --     "room", only in a callback: a memory for Lua to fill, which C receives after the callback
 --     "value": the first element of a memory of the layout `memory`, by value. "id": of the kind `kind`. "bits": 64 bits, from two
 --       Numbers. "handed": an integer in place of an address that C only passes back
+--     "position_in_string": the address of a pointer into a String, from the String and how many bytes of it are behind the pointer.
+--     has_separate_length_parameter: another parameter says how long the String is, so it can contain zeros
 --   part: an access of fields.lua: C receives this field of the object, or its address, instead of the object; or "". is_at: C receives a pointer to
 --     the object's address
 --   never: excluded numbers between lo and hi
@@ -71,7 +73,7 @@
 --:     count = Number, is_new = Boolean, except = Number, wide = Boolean, is_own = Boolean, length_call = String, factor_call = String, less = Number,
 --:     is_sealed = Boolean, freed = String, length_with = List(Number), is_both = Boolean }
 --   length_with: parameters that length_call takes after that one. is_both: C writes it after a failure, too, and it's released then
---   freed: the C function that ends a text created for us after it's copied, or ""
+--   freed: the C function that frees what C allocated for us, called right after it's copied, or ""
 --   how: "number", "boolean", "done" (always true, because the only alternative is a failure), "string", "handle"; "text": the elements as a String; "offset": of an address
 --     in the parameter `length`; "copy": a copy of the
 --     elements; "window": C's own memory, valid as long as the owners; "value": a struct returned by value; "id"; "bits": 64 bits
@@ -85,6 +87,7 @@
 --     unless the parameter `except` already contains it, or 0.
 --     wide: can exceed what a Number can represent. is_own: the object is a struct in our memory: the one that C
 --     returned, or the one in the out parameter
+--     length can be -1 for a "copy": C's result is the count
 --: Failure = { how = String, value = Number, name = String }
 --   how: "never", "value", "null", or "object": the one that the function `name` returns. "error": any number but 0, which is
 --     also the reason. "below": less than `value`; also the reason
@@ -144,7 +147,7 @@ local plan = {}
 function plan.param(how, label)
 	--: is(how, String); is(label, String)
 	--: returns(Param)
-	return { how = how, label = label, index = 0, type = "", lo = 0, hi = 0, masks = {}, required = 0, values = {}, never = {}, sizes = {}, part = "", part_of = 0, is_at = false,
+	return { how = how, label = label, index = 0, type = "", lo = 0, hi = 0, masks = {}, required = 0, values = {}, never = {}, has_separate_length_parameter = false, sizes = {}, part = "", part_of = 0, is_at = false,
 		memory = "", least = 0, writes = false, nullable = false, kind = "", keep = "nothing", keeper = 0, refers = false,
 		leads = false, is_read = false, reads = {}, wide = false, is_new = false, pieces = {}, threads = -1, origin = "", is_sealed = false,
 		is_on_stack = false, slot = { of = 0, name = "", index = 0 }, addresses_written_by_c = {}, output_writer_targets = {} }

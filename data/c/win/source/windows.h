@@ -27,7 +27,7 @@ struct win_window {
 	// Where it goes with the next picture. is_ahead: what is drawn isn't to be seen before that. Under the lock.
 	POINT goes_to;
 	bool goes, is_ahead;
-	bool is_shown, is_hidden, is_tracked, is_typing, is_bar, wants_frame;
+	bool is_shown, is_hidden, is_hidden_by_program, is_tracked, is_typing, is_bar, wants_frame;
 	int buttons;
 	HIMC typing;
 	wchar_t half; // the first half of a pair that came alone

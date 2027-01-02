@@ -34,6 +34,22 @@ local M = {}
 --: Open = { key = String, wait = sessions.Wait, request = Optional(sessions.Request) }
 --: Live = { session = sessions.Session, permissions = sessions.Permissions, add = Function({ sessions.Entry }, {}), change = Function({ sessions.Entry }, {}), writing = Function({ Boolean, String }, {}), set_working = Function({ Boolean }, {}), ask_permission = Function({ String, AskedPermission }, {}), ask_question = Function({ String, List(sessions.Question), Reply, Optional(SayIt) }, {}), is_waiting_for = Function({ String }, { Boolean }), lose = Function({ String, String }, {}), settle = Function({ String }, {}), end_it = Function({ String }, {}), is_ended = Function({}, { Boolean }), wait_until_idle = Function({ Told }, { Running }) }
 
+-- A message that was sent to the program and that it hasn't said it got.
+--: UnansweredSentMessage = { told = results.ResultCallback(sessions.Entry), is_over = Boolean }
+--: is_data_type(UnansweredSentMessage)
+
+-- Answers all messages that the program, which has ended, never said it got.
+function M.report_sent_messages_as_unclear(sent_messages)
+	--: is(sent_messages, Map(String, UnansweredSentMessage))
+	--: returns()
+	for _, message in pairs(sent_messages) do
+		if not message.is_over then
+			message.is_over = true
+			message.told({ discriminator = "unclear", error_message = "the program ended before it said whether it got that" })
+		end
+	end
+end
+
 local AT_ONCE = 50
 local NOT_OPEN = "it isn't open any more"
 

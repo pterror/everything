@@ -39,6 +39,7 @@ local board_views = require("pdog.board_views")
 local board_views_codec = require("pdog.board_views_codec")
 local text_colors = require("pdog.text_colors")
 local text_colors_codec = require("pdog.text_colors_codec")
+local resource_opener = require("pdog.resource_opener")
 local text_helping = require("pdog.text_helping")
 local text_helping_codec = require("pdog.text_helping_codec")
 local tiles_codec = require("image.tiles_codec")
@@ -48,10 +49,10 @@ local M = {}
 
 --: local Json = json.Json
 --: Notebooks = Function({}, { List(shared_notebooks.Shared) })
---: Beginning = { folder = folders.Folder, documents = rendered_texts.RenderedTexts, name = String, notebooks = Notebooks, shows = Optional(String), can_change = Optional(Boolean), files = Optional(remote_files.RemoteFiles), removed = Optional(folders.Folder), edits = Optional(picture_edits.PictureEdits), models = Optional(model_views.ModelViews), fonts = Optional(font_views.FontViews), waveforms = Optional(waveforms.Waveforms), spectrograms = Optional(spectrograms.SpectrogramImages) }
+--: Beginning = { folder = folders.Folder, documents = rendered_texts.RenderedTexts, name = String, notebooks = Notebooks, shows = Optional(String), can_change = Optional(Boolean), files = Optional(remote_files.RemoteFiles), removed = Optional(folders.Folder), edits = Optional(picture_edits.PictureEdits), models = Optional(model_views.ModelViews), fonts = Optional(font_views.FontViews), waveforms = Optional(waveforms.Waveforms), spectrograms = Optional(spectrograms.SpectrogramImages), archive_opener = Optional(resource_opener.Opener) }
 --: is_data_type(Beginning)
 --: local json_codec_types = require("web.json_codec_types")
---: Options = { file_byte_range_codec = json_codec_types.FileByteRangeCodec, file_json_codec = json_codec_types.FileJsonCodec, web = servers.WebServer, port = Number, places = List(String), bases = List(String), devices = List(devices_of.Device), keep = Function({ List(devices_of.Device) }, {}), begin = Function({ String, String, Boolean }, { Optional(Beginning), Optional(String) }), search = Function({ looking.Root, Notebooks }, { searches.Search }), tiles = tiles_of.ImageTileReader, colors = text_colors.TextColors, boards = Function({ carried.Endpoint }, { board_views.BoardViews }), helping = text_helping.TextHelping, script = String, look = Function({}, { Map(String, Json) }), background = Function({ String }, { folders.Folder }) }
+--: Options = { create_resource_opener_json_codec = Function({ carried.Endpoint }, { carried.JsonCodec(resource_opener.Opener) }), file_byte_range_codec = json_codec_types.FileByteRangeCodec, file_json_codec = json_codec_types.FileJsonCodec, web = servers.WebServer, port = Number, places = List(String), bases = List(String), devices = List(devices_of.Device), keep = Function({ List(devices_of.Device) }, {}), begin = Function({ String, String, Boolean }, { Optional(Beginning), Optional(String) }), search = Function({ looking.Root, Notebooks }, { searches.Search }), tiles = tiles_of.ImageTileReader, colors = text_colors.TextColors, boards = Function({ carried.Endpoint }, { board_views.BoardViews }), helping = text_helping.TextHelping, script = String, look = Function({}, { Map(String, Json) }), background = Function({ String }, { folders.Folder }) }
 --: is_data_type(Options)
 --: extends(Options, json_codec_types.FileByteRangeCodecNeed)
 --: extends(Options, json_codec_types.FileJsonCodecNeed)
@@ -152,6 +153,8 @@ function M.serve(o)
 			begins[name] = function(side) return folder_codec.Folder(side).write(o.background(path), name) end
 			return name
 		end)
+		local archive_opener = one.archive_opener
+		if archive_opener then begins.open = function(side) return o.create_resource_opener_json_codec(side).write(archive_opener, "open") end end
 		local models = one.models
 		if models then begins.models = function(side) return model_views_codec.ModelViews(side).write(models, "models") end end
 		local fonts = one.fonts

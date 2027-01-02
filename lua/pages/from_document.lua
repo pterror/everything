@@ -50,6 +50,10 @@ del { background: REMOVED }
 .spoken { color: SPOKEN }
 .substituted { display: inline-block; border-bottom: 1px dotted FAINT }
 details { margin: 0.8em 0 }
+.group[title="term"] { font-weight: bold }
+.group[title="term"] > p { margin-bottom: 0 }
+.group[title="definition"] { margin-left: 2em }
+.group[title="definition"] > :first-child { margin-top: 0.2em }
 summary { cursor: pointer; color: FAINT }
 summary > p { display: inline; margin: 0 }
 .unknown { color: FAINT; border: 1px dashed LINE; padding: 0.3em 0.7em }

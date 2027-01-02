@@ -8,6 +8,7 @@ local container_formats = require("files.container_formats")
 local files = require("files.file")
 local tar_headers = require("files.formats.tar_headers")
 local results = require("results")
+local unix_permissions = require("files.unix_permissions")
 
 --: local Operation = results.Operation
 local EventLoopWithUnixTime = {} --: is_interface(EventLoopWithUnixTime)
@@ -82,11 +83,7 @@ local function header_with_program_mode(header, is_program)
 	--: is(header, String); is(is_program, Boolean)
 	--: returns(String)
 	local mode = read_number_field(header, 100, 8)
-	local new_mode = mode - mode % 512
-	for _, permission_shift in ipairs({ 64, 8, 1 }) do
-		local permissions = math.floor(mode / permission_shift) % 8
-		new_mode = new_mode + permission_shift * (permissions - permissions % 2 + (is_program and permissions >= 4 and 1 or 0))
-	end
+	local new_mode = unix_permissions.get_unix_mode_with_execute_permissions(mode, is_program)
 	return replace_field(header, 100, ("%07o\0"):format(new_mode % 8 ^ 7))
 end
 

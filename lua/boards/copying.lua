@@ -9,6 +9,7 @@
 --     What the board can't have (its holds) is left out, or loses what it can't keep: a shape with a text becomes that text, a turned item is upright. Lines hold on to the copies, as changing.copies has it
 --     Colors stay between boards that both have fills or both have none: where there are none, as in JSON Canvas, the color is that of the whole card, and the black of a line would make a black card
 local boards = require("boards.board")
+local circular_arcs = require("boards.circular_arcs")
 local board_codec = require("boards.board_codec")
 local carried = require("web.codec")
 local changing = require("boards.dependent_edits")
@@ -38,8 +39,7 @@ function M.read(text)
 	--: is(text, String)
 	--: returns(Optional(Board))
 	local worked, board = pcall(function() return kind.read(saved_board.from_saved(json.parse(text) or error("no JSON", 0))) end)
-	if not worked then board = nil end
-	return board
+	return worked and board or nil
 end
 
 function M.text_from_board(board)
@@ -80,11 +80,35 @@ local function suited(item, board, letters, has_colors)
 		size = size or letters
 	end
 	local shape = new.discriminator == "shape" and new or nil
-	if shape and shape.text and not can("shape text") then new = { discriminator = "shape", shape = shape.shape, text = nil } end
+	local color, line_width = look.color, look.line_width
+	if shape then
+		local is_kind_supported = can("all shape kinds") or shape.shape == "ellipse" or shape.shape == "diamond"
+		-- A sticky note has no outline, and its color is that of its fill.
+		if shape.shape == "sticky_note" and not is_kind_supported then color, line_width = look.label_text_color or look.fill, 1 end
+		new = { discriminator = "shape", shape = is_kind_supported and shape.shape or "rectangle", text = can("shape text") and shape.text or nil, outline_mirroring = is_kind_supported and shape.outline_mirroring or nil }
+	end
+	local is_rounded, line = look.is_rounded, new.discriminator == "line" and new or nil
+	if line and line.is_circular_arc and not can("circular arcs") then
+		local corners = boards.copy_line(line)
+		corners.is_circular_arc, is_rounded = nil, true
+		new = corners
+	elseif line and not line.is_circular_arc and #line.relative_points > 2 and not can("line corners") then
+		-- An arc through the middle of the line.
+		local first, middle, last = line.relative_points[1], line.relative_points[math.floor(#line.relative_points / 2) + 1], line.relative_points[#line.relative_points]
+		if first and middle and last then
+			local absolute_points = {} --: is(absolute_points, List(boards.Point))
+			for i, point in ipairs({ first, circular_arcs.find_arc_middle(first, last, circular_arcs.measure_arc_bulge(first, middle, last)), last }) do absolute_points[i] = { x = place.x + point.x, y = place.y + point.y } end
+			local rectangle, relative_points = changing.boxed(absolute_points)
+			local arc = boards.copy_line(line)
+			arc.relative_points, arc.is_square, arc.is_circular_arc = relative_points, false, true
+			new, place, width, height = arc, rectangle, rectangle.width, rectangle.height
+		end
+	else end
 	local groups = {} --: is(groups, List(String))
 	return { id = item.id, rectangle = { x = place.x, y = place.y, width = width, height = height, turned_radians = can("turned") and place.turned_radians or 0 }, content = new,
-		style = { color = has_colors and can("color") and look.color or nil, fill = can("fill") and look.fill or nil, line_width = can("line_width") and look.line_width or nil, opacity = can("opacity") and look.opacity or nil, text_size = can("text_size") and size or nil,
-			dash = can("dash") and look.dash or nil, align = can("align") and look.align or nil, is_rounded = can("is_rounded") and look.is_rounded },
+		style = { color = has_colors and can("color") and color or nil, fill = can("fill") and look.fill or nil, line_width = can("line_width") and line_width or nil, opacity = can("opacity") and look.opacity or nil, text_size = can("text_size") and size or nil,
+			dash = can("dash") and look.dash or nil, align = can("align") and look.align or nil, is_rounded = can("is_rounded") and is_rounded,
+			label_text_color = can("label_text_color") and look.label_text_color or nil, vertical_text_align = can("vertical_text_align") and look.vertical_text_align or nil },
 		metadata = { groups = can("groups") and own.groups or groups, frame = can("frames") and own.frame or nil, link = can("links") and own.link or nil, is_locked = can("locked") and own.is_locked } }
 end
 
@@ -111,7 +135,9 @@ function M.fit(source, board, new_id, x, y, letters)
 		local own, is = item.metadata, item.content.discriminator
 		-- A frame that didn't come along is on another board, or elsewhere: it belongs to the one that it lies in now.
 		if own.frame and not is_new[own.frame] or not own.frame and is ~= "group" and is ~= "line" then
-			item.metadata = { groups = own.groups, frame = changing.frame_at(board, item.rectangle, nil), link = own.link, is_locked = own.is_locked }
+			local new_metadata = boards.copy_item_metadata(own)
+			new_metadata.frame = changing.frame_at(board, item.rectangle, nil)
+			item.metadata = new_metadata
 		end
 	end
 	return edits, new, #source.items - #new

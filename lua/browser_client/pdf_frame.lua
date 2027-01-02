@@ -20,7 +20,7 @@ return function(browser, make_element_document_view)
 		frame.src = address()
 		-- In a shadow root, which page updates don't change. A frame that is removed and inserted again loads again, so leave it in place.
 		local view = make_element_document_view(function(node)
-			--: is(node, browsers.Element)
+			--: is(node, browsers.HTMLElement)
 			local root = node.shadowRoot or node.attachShadow({ mode = "open" })
 			if element.parentNode ~= root then root.replaceChildren(element) end
 		end)

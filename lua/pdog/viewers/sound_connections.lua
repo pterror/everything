@@ -21,7 +21,7 @@
 -- Undo: connecting, disconnecting, forgetting and moving an end are each a Step, which the window undoes and does again (way.Change). A step holds keys of things: after
 --   a program started its audio again they're others, and the step says that it can't be undone.
 -- How loud: the things that give and are shown are followed (SoundGraph.levels) while this is drawn, and not otherwise: each drawing notes its time, and a following
---   that wasn't drawn for UNSEEN_MS ends. What takes has no level of its own: it shows the loudest of what comes in.
+--   whose drawing is outstanding for UNSEEN_MS ends. What takes has no level of its own: it shows the loudest of what comes in.
 -- Stripes in the color of the meters run along a line while sound flows, wider and faster the louder it is as it's heard (in dB); a silent line is thin and still.
 --   A line that the session manager made is fainter than one that a person made.
 local changes = require("object_store.change_tracking")
@@ -134,12 +134,12 @@ local SILENCE = -48
 local FALL = 1.6
 -- What is quieter counts as silence: -48 dB.
 local QUIET = 0.004
--- While something moves, it says so this long after it was drawn (ms): the screen's next frame is later than that (pdog.audio_level_animation). While nothing moves, it's
--- drawn again every IDLE_MS, so that a following nobody sees is noticed after UNSEEN_MS.
-local FRAME, IDLE_MS, UNSEEN_MS = 4, 1000, 2500
--- How old the titles of windows may be while it's drawn (ms).
-local TITLES_MS = 2000
+-- How long after a drawing it's drawn again while a meter falls (ms).
+local METER_REDRAW_INTERVAL_MS = 1000
+-- How long a drawing may be outstanding before nobody sees this, and how long after a drawing the next one is requested to find that out while only silence is told (ms).
+local UNSEEN_MS, VISIBILITY_CHECK_INTERVAL_MS = 2500, 30000
 local POINTS = 24
+
 -- Units of the plane, from a tile's top: where what it says small begins.
 local SMALL_AT = 25
 -- Units of the plane: the picture of a program above its places.
@@ -252,16 +252,16 @@ return function(o, of)
 		-- The keys of what was disconnected here: they stay shown while this is open, though no sound may go through them any more.
 		local keeps = {} --: is(keeps, Set(String))
 		if first then keeps[first] = true end
-		-- peaks: as they were told last, by the key of what gives. levels: as they are drawn, falling. drawn_ms: when levels were made. seen_ms: when it was last drawn.
-		local peaks, levels, drawn_ms, seen_ms = {}, {}, nil, nil --: is(peaks, Map(String, Number)); is(levels, Map(String, Number)); is(drawn_ms, Optional(Number)); is(seen_ms, Optional(Number))
-		local followed, following_levels, is_ticking, frames = "", nil, false, 0 --: is(following_levels, Optional(results.Operation))
+		-- peaks: as they were told last, by the key of what gives. levels: as they are drawn, falling. drawn_ms: when levels were made. seen_ms: when it was last drawn. drawing_requested_ms: since when a drawing for levels is outstanding.
+		local peaks, levels, drawn_ms, seen_ms, drawing_requested_ms = {}, {}, nil, nil, nil --: is(drawing_requested_ms, Optional(Number)); is(peaks, Map(String, Number)); is(levels, Map(String, Number)); is(drawn_ms, Optional(Number)); is(seen_ms, Optional(Number))
+		local followed, following_levels, is_redraw_scheduled, has_started_requesting_window_titles = "", nil, false, false --: is(following_levels, Optional(results.Operation))
 		local rules = nil --: is(rules, Optional(Rules))
 		-- flows: by the key of a line, how far its stripes have moved, in units of the plane. flowed_ms: when they last moved.
 		local flows, flowed_ms = {}, nil --: is(flows, Map(String, Number)); is(flowed_ms, Optional(Number))
-		-- windows: of all programs, as they were told last. asked_ms: when they were asked for. icons: by what a thing says of itself; icons_asked: those that were asked for.
-		local windows, asked_ms = {}, nil --: is(windows, List(other_windows.WindowIdentity)); is(asked_ms, Optional(Number))
+		-- windows: of all programs, as they were told last. icons: by what a thing says of itself; icons_asked: those that were asked for.
+		local windows = {} --: is(windows, List(other_windows.WindowIdentity))
 		local icons, icons_asked = {}, {} --: is(icons, Map(String, pixel_images.PixelImage)); is(icons_asked, Set(String))
-		local lay_again = function() end
+		local request_missing_program_icons, request_window_titles_repeatedly = function() end, function() end
 
 		local function changed()
 			noted:record_change("")
@@ -284,6 +284,15 @@ return function(o, of)
 			local now = following_levels
 			if now then now.cancel() end
 			following_levels, followed, peaks = nil, "", {}
+		end
+		-- Ends the following instead if the drawing before is still outstanding, as nobody sees this then.
+		local function request_drawing_of_levels()
+			--: returns()
+			local time = around.now_ms()
+			local requested = drawing_requested_ms or time
+			if time - requested > UNSEEN_MS then return stop_levels() end
+			drawing_requested_ms = requested
+			changed()
 		end
 		-- Follows how loud the givers that are shown are, if those are others than before.
 		local function follow_levels()
@@ -309,32 +318,35 @@ return function(o, of)
 				end
 				local is_read, measured = pcall(function() return o.sound_connection_json_codecs.measured_peak_levels_json_codec.read(json_list_filtering.remove_unreadable_list_items(json.parse_surrogateescape(event.value), { is_peak_level })) end)
 				if not is_read then measured = nil end
-				for _, one in ipairs(measured and measured.levels or {}) do peaks[one.endpoint_key] = max(0, min(1, one.peak)) end
-				changed()
+				local do_levels_need_drawing = false
+				for _, one in ipairs(measured and measured.levels or {}) do
+					local audible_peak = one.peak < QUIET and 0 or min(1, one.peak)
+					-- While a steady sound is heard, the stripes move.
+					do_levels_need_drawing = do_levels_need_drawing or audible_peak > 0 or audible_peak ~= (peaks[one.endpoint_key] or 0)
+					peaks[one.endpoint_key] = audible_peak
+				end
+				if do_levels_need_drawing or around.now_ms() - (seen_ms or 0) >= VISIBILITY_CHECK_INTERVAL_MS then request_drawing_of_levels() end
 			end)
 		end
-		local tick
-		-- Called when it's drawn: it's seen, so it follows; and it's drawn again, soon while something moves.
+		local function redraw_moving_meters()
+			--: returns()
+			is_redraw_scheduled = false
+			if not is_closed then request_drawing_of_levels() end
+		end
+		-- Called when it's drawn: it's seen, so it follows; and it's drawn again while something moves.
 		local function saw(moves)
 			--: is(moves, Boolean)
 			--: returns()
-			seen_ms = around.now_ms()
+			seen_ms, drawing_requested_ms = around.now_ms(), nil
 			follow_levels()
-			lay_again()
-			if is_ticking then return end
-			is_ticking = true
-			around.timers:schedule_after(moves and FRAME or IDLE_MS, tick)
-		end
-		tick = function()
-			is_ticking = false
-			if is_closed then return end
-			local last = seen_ms
-			if not last or around.now_ms() - last > UNSEEN_MS then return stop_levels() end
-			frames = frames + 1
-			changed()
-			-- If nothing draws it now, this ends the following a little later.
-			is_ticking = true
-			around.timers:schedule_after(IDLE_MS, tick)
+			request_missing_program_icons()
+			if not has_started_requesting_window_titles then
+				has_started_requesting_window_titles = true
+				request_window_titles_repeatedly()
+			end
+			if not moves or is_redraw_scheduled then return end
+			is_redraw_scheduled = true
+			around.timers:schedule_after(METER_REDRAW_INTERVAL_MS, redraw_moving_meters)
 		end
 		-- How loud each tile is now: what it gives, falling; one that only takes shows the loudest of what comes in over busy lines.
 		local function levels_now()
@@ -373,8 +385,8 @@ return function(o, of)
 			for i, key in ipairs(order) do places[key] = i end
 			changed()
 		end
-		-- Asks for the icons that weren't asked for yet, and for the windows' titles if they're older than TITLES_MS: titles change without the graph changing.
-		lay_again = function()
+		-- Asks for the icons that weren't asked for yet.
+		request_missing_program_icons = function()
 			for _, tile in ipairs(laid.tiles) do
 				local names, sign = sound_connections.icon_names(tile.thing)
 				if tile.thing.kind == "program" and not icons_asked[sign] then
@@ -386,12 +398,15 @@ return function(o, of)
 					end)
 				end
 			end
-			local time = around.now_ms()
-			if asked_ms and time - asked_ms < TITLES_MS then return end
-			asked_ms = time
+		end
+		-- Asks for the windows' titles again and again: they change without the graph changing.
+		request_window_titles_repeatedly = function()
+			--: returns()
+			if is_closed then return end
+			around.timers:schedule_after(other_windows.WINDOW_TITLE_POLLING_INTERVAL_MS, request_window_titles_repeatedly)
 			o.windows(function(all)
 				local now = graph
-				if is_closed or not all or not now then return end
+				if is_closed or not all or not now or other_windows.have_same_window_identities(all, windows) then return end
 				windows = all
 				took(now)
 			end)

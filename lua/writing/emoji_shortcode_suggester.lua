@@ -1,4 +1,5 @@
 -- Suggests emoji while a shortcode is typed (writing.typed_text_suggester): after ":" and at least two characters of a shortcode.
+local binary_search = require("binary_search")
 local emoji_shortcode_lists = require("writing.emoji_shortcode_list")
 local typed_text_suggesters = require("writing.typed_text_suggester")
 
@@ -13,11 +14,7 @@ local function list_emoji_shortcode_suggestions(emoji_shortcode_list, typed_shor
 	local replaced_byte_count = #typed_shortcode_start + 1
 	typed_shortcode_start = typed_shortcode_start:lower()
 	local sorted_emoji_shortcodes = emoji_shortcode_list.sorted_emoji_shortcodes
-	local low, high = 1, #sorted_emoji_shortcodes + 1
-	while low < high do
-		local middle = math.floor((low + high) / 2)
-		if (sorted_emoji_shortcodes[middle] or "") < typed_shortcode_start then low = middle + 1 else high = middle end
-	end
+	local low = binary_search.find_index_of_first_text_not_less_than(sorted_emoji_shortcodes, typed_shortcode_start)
 	-- One suggestion for each emoji, by the first of its shortcodes that fits. Skin tones only once they're asked for, as each would be there six times.
 	local includes_skin_tone_shortcodes, is_emoji_suggested = typed_shortcode_start:find("_t") ~= nil, {} --: is(is_emoji_suggested, Set(String))
 	local emoji_shortcode = sorted_emoji_shortcodes[low]

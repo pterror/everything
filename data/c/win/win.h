@@ -355,3 +355,8 @@ int win_tray_next(void);
 #define WIN_TRAY_CHOSEN 16 // this and more: the item of the menu, counted from 0
 // Shows a menu where the person asked for it. items: each followed by a line break; an empty one is a line between two others, and is counted, too
 int win_tray_menu(const char *items);
+
+// Hiding a window completely --------------------------------------------------------------------------------
+
+// Off the screen and out of the task bar until is_hidden is 0, also if it wasn't shown yet. Its size, place and state stay.
+int win_window_set_hidden_by_program(win_window *window, int is_hidden);

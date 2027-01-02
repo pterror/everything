@@ -96,7 +96,7 @@ local function compare(scale)
 	for name, zoom in pairs({ index = 1, zoomed = scale }) do directory.write(name .. ".html", (table.concat(out):gsub("body{", "body{zoom:" .. zoom .. ";"))) end
 
 	local shots, names = {}, { "ours", "chromium", "chromium with a GPU", "firefox" }
-	local s = raster.create_surface(support.memory, w * scale, h * scale, support.blend_premultiplied_pixels_source_over)
+	local s = raster.create_surface(support.memory, w * scale, h * scale, support.pixel_row_blender)
 	local on = cpu_painter.get_surface_painter(s)
 	on:fill(0, 0, w * scale, h * scale, 0xffffffff)
 	for i, c in ipairs(cases) do

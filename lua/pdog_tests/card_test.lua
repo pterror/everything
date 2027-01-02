@@ -11,7 +11,7 @@ local T = {}
 function T.each_buffer_gets_to_whoever_asked_for_it()
 	local nothing = function() end
 	local answers = {}
-	local card = cards.create_gpu_process({ c = support.libc, memory = support.memory, architecture = "x86_64", root = support.root, now_ms = support.now_ms, log = nothing, files = support.files, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over,
+	local card = cards.create_gpu_process({ c = support.libc, memory = support.memory, architecture = "x86_64", root = support.root, now_ms = support.now_ms, log = nothing, files = support.files, pixel_row_blender = support.pixel_row_blender,
 		getenv = nothing, get_shader_cache_path = nothing, on_unusable = nothing, socket_event_loop = { watch_descriptor = nothing, schedule = nothing } })
 	card.painter, card.connection = {}, { send = nothing, close = nothing, receive = function() return table.remove(answers, 1) end }
 	local got, id = {}, card:allocate_image_id()

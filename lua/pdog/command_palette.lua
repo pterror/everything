@@ -237,12 +237,12 @@ function M.open(o)
 			end
 			if #offered > 0 then add(offered) end
 		end
-		local asked, rest, is_named = sources.addressed(o.sources, words)
-		local folded, ready, stops = {}, {}, {} --: is(folded, List(String)); is(ready, List({ source = sources.Source, asked = sources.Asked, place = Number })); is(stops, List(results.Operation))
-		for word in texts.lowercase_ascii(rest):gmatch("%S+") do folded[#folded + 1] = word end
+		local queries, has_explicit_scope = sources.assign_search_texts(o.sources, words)
+		local ready, stops = {}, {} --: is(ready, List({ search_source_query = sources.SearchSourceQuery, asked = sources.Asked, place = Number })); is(stops, List(results.Operation))
 		local place_of = {} --: is(place_of, Map(String, Number))
 		for place, source in ipairs(o.sources) do place_of[source.id] = place end
-		for _, source in ipairs(asked) do
+		for _, query in ipairs(queries) do
+			local source = query.queried_source
 			local now = opened_by[source.id]
 			if not now and not whys[source.id] then
 				local new, why = source.open({ copy = function(text)
@@ -252,19 +252,21 @@ function M.open(o)
 				now = new
 				if new then opened_by[source.id] = new else whys[source.id] = why or "It isn't available." end
 			end
-			if now then ready[#ready + 1] = { source = source, asked = now, place = place_of[source.id] or 0 }
-			elseif is_named then said = (said and said .. " " or "") .. source.label .. ": " .. (whys[source.id] or "") end
+			if now then ready[#ready + 1] = { search_source_query = query, asked = now, place = place_of[source.id] or 0 }
+			elseif query.is_queried_source_named then said = (said and said .. " " or "") .. source.label .. ": " .. (whys[source.id] or "") end
 		end
 		-- An address that no source has is said, instead of nothing being found.
-		if is_named and #asked == 0 then said = "No such source." end
+		if has_explicit_scope and #queries == 0 then said = "No such source." end
 		local left, is_any, chosen = #ready, false, o.chosen
 		is_searching = left > 0
 		if left == 0 then add({}) end
 		-- Whoever asks again stops these; what comes from them afterwards is no more about what is shown.
 		local mine, is_stopped = looking, false
-		for i, one in ipairs(ready) do mine[i] = one.source.label end
+		for i, one in ipairs(ready) do mine[i] = one.search_source_query.queried_source.label end
 		for _, one in ipairs(ready) do
-			local id, label, is_ended = one.source.id, one.source.label, false
+			local source, search_text, folded, is_ended = one.search_source_query.queried_source, one.search_source_query.text_for_queried_source, {}, false --: is(folded, List(String))
+			local id, label = source.id, source.label
+			for word in texts.lowercase_ascii(search_text):gmatch("%S+") do folded[#folded + 1] = word end
 			local function ended(why)
 				--: is(why, Optional(String))
 				--: returns()
@@ -279,16 +281,16 @@ function M.open(o)
 				if left == 0 then is_searching = false end
 				if left == 0 and not is_any then add({}) elseif (why or is_slow) and changed then changed() end
 			end
-			local function ask() local running = one.asked.ask(rest, function(entries)
+			local function ask() local running = one.asked.ask(search_text, function(entries)
 				local items = {} --: is(items, List(palettes.PaletteItem))
 				for i, entry in ipairs(entries) do
 					local item = entry.item
 					local own = id .. " " .. item.key
-					if not item.is_first and not item.is_creation_offer and #folded > 0 then item.rank = sources.rank(entry.fit or sources.fit(item.label, folded) or 5, chosen and chosen.score(rest, own) or 0, one.place, #o.sources) end
+					if not item.is_first and not item.is_creation_offer and #folded > 0 then item.rank = sources.rank(entry.fit or sources.find_best_name_fit({ item.label, unpack(item.alternative_palette_item_names or {}) }, folded) or 5, chosen and chosen.score(search_text, own) or 0, one.place, #o.sources) end
 					if chosen and not item.is_creation_offer then
 						local run = item.run
 						item.run = function()
-							chosen.choose(rest, own)
+							chosen.choose(search_text, own)
 							run()
 						end
 					end
@@ -299,7 +301,7 @@ function M.open(o)
 				add(items)
 			end, ended, function() if again then again() end end)
 			if running then stops[#stops + 1] = running end end
-			if one.source.is_at_once then ask() else later(function() if not is_stopped then ask() end end) end
+			if source.is_at_once then ask() else later(function() if not is_stopped then ask() end end) end
 		end
 		local wake = o.schedule
 		if wake and #mine > 0 then wake(tell_slow, asked_at + SLOW_MS) end

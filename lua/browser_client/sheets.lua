@@ -44,7 +44,7 @@ local function without_rows(page)
 end
 
 function M.new(browser, pictures, root)
-	--: is(browser, browsers.Window); is(pictures, filling_css.GetPictureResource); is(root, browsers.Element)
+	--: is(browser, browsers.Window); is(pictures, filling_css.GetPictureResource); is(root, browsers.HTMLElement)
 	--: returns(Function({ things.Page }, { Boolean }))
 	local worn = nil --: is(worn, Optional(String))
 	return function(page)

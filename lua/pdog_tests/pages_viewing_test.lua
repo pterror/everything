@@ -73,7 +73,7 @@ local function shown(world, source, options)
 	local get_screen = function() return { width = 1920, height = 1080, device_pixel_ratio = 1 } end
 	local borrowed = options.engine and engine_element.create(viewing, { engine = options.engine, when = options.when, load_page_resource = nil, runs_scripts = false, get_accessible_name = function() return "Bulbs" end, is_dark = function() return false end, font_size_px = 16, open_link = function() end }) or nil
 	local part = document_element.create(viewing, { engine_element = borrowed, get_accessible_name = function() return "Bulbs" end, ui_state = kept, scroll_position_key = "bulbs", focus_ring_color = 0xFF1A5FB4, get_screen = get_screen })
-	local trial = trials.new({ user_preferences = persons.new(all.create_font_list({ bundled }), 1, false), glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = kept, width = options.w or 500, height = options.h or 300, clock = clock,
+	local trial = trials.new({ user_preferences = persons.new(all.create_font_list({ bundled }), 1, false), glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = kept, width = options.w or 500, height = options.h or 300, clock = clock,
 		create_root_element = function() return part:create_element("document", false) end })
 	return { borrowed = borrowed, viewing = viewing, part = part, trial = trial, followed = followed, kept = kept, world = world }
 end
@@ -268,6 +268,31 @@ function CHECKS.sized_pictures(world, source, eq)
 end
 
 -- Where the window limits the width of a picture, a document's picture keeps the shape that its sizes give it. A page does what its rules say, as in browsers, which only limit the width.
+-- The window asks for the height of the document in each pass of its main loop. A change that this recorded would cause the next pass.
+function CHECKS.measuring_the_height(world, source, eq)
+	local own = shown(world, source, { w = 500, h = 300 })
+	local function get_shown_height(viewing)
+		local height = 0
+		for _, key in ipairs(viewing:list_leaf_keys()) do height = height + viewing:get_leaf_layout(key).height end
+		return height
+	end
+	local viewing, viewport = own.viewing, own.viewing.viewport
+	local change_count, height_at_first, pixels_at_first = viewing.changes.version, get_shown_height(viewing), pixels(own)
+	for _, width in ipairs({ viewport.width, 200, 900, 200 }) do
+		local measured_height = viewing:measure_content_height(width, math.huge)
+		-- Another view of the same document, which has that width.
+		local other = shown(world, source, { w = 500, h = 300 }).viewing
+		other:set_viewport({ width = width, height = viewport.height, screen_width = viewport.screen_width, screen_height = viewport.screen_height, device_pixel_ratio = viewport.device_pixel_ratio })
+		eq(measured_height, get_shown_height(other), "the height at a width of " .. width)
+	end
+	eq(viewing:measure_content_height(200, 50), 50)
+	eq(viewing.changes.version, change_count, "measuring records no change")
+	eq(viewing.viewport, viewport)
+	eq(get_shown_height(viewing), height_at_first)
+	own.trial:process_pending_changes()
+	eq(differing(pixels(own), pixels_at_first), 0, "what is shown stays as it is")
+end
+
 function CHECKS.limited_pictures(world, source, eq)
 	local text = '<img src="b.png" width="4000" height="1000" style="max-width: 100%">'
 	local green_pixels = support.memory.UInt32s(64 * 64)
@@ -361,7 +386,7 @@ function CHECKS.searched(world, source, eq)
 	local page = { title = "Notes", style_sheet = require("ui.style_sheets").create_style_sheet({}), header_elements = {}, main_element = { discriminator = "group", key = "all", children = {
 		{ discriminator = "document", key = "one", document_name = "bulbs", accessible_name = "Bulbs" }, { discriminator = "document", key = "two", document_name = "long", accessible_name = "The UI" } } } }
 	ours.part.options.ui_state, long.part.options.ui_state = kept, kept:get_scoped_state("long")
-	local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = kept, width = 700, height = 600, clock = { now_ms = 0 },
+	local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = kept, width = 700, height = 600, clock = { now_ms = 0 },
 		create_root_element = require("ui.window_renderer").new({ user_preferences = person, ui_state = kept, get_page = function() return page end, get_document_view = function(name) return by_name[name] end }) })
 	local function status()
 		local found = nil
@@ -448,7 +473,7 @@ function CHECKS.in_a_page_of_ours(world, source, eq)
 			names[#names + 1] = name
 			return own.part
 		end })
-		local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = kept, width = 600, height = 260, clock = { now_ms = 0 }, create_root_element = root })
+		local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = kept, width = 600, height = 260, clock = { now_ms = 0 }, create_root_element = root })
 		eq(names[#names], "bulbs")
 		local whole, heading = trial:get_node("document", "Bulbs"), trial:get_node("heading", "Winter storage")
 		eq(whole.width > 500 and whole.width < 600, true, "its bar is beside it")

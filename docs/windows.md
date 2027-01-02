@@ -92,6 +92,7 @@ The last line has to be "It holds." Otherwise we need the whole output and the W
 | | Would use | |
 |---|---|---|
 | The lens over screens of different scales | a lens window for each | how logical pixels continue from one screen to the next has to be decided |
+| Hiding all windows | `ShowWindow(SW_HIDE)`, written in `windows/window_hiding.lua` | `set_windows_hidden` is connected once `win.dll` is rebuilt. Without the tray icon, the way back is starting the program again and choosing "Show all windows" |
 | Recording sound | WASAPI | Windows doesn't ask the user before such a program records, so it needs `audio_io/app_recordings.lua` |
 | Blur | a second window below, or DirectComposition | above |
 | Terminals | ConPTY (`CreatePseudoConsole`) | fits `terminals/starting.lua` |

@@ -1,4 +1,6 @@
 -- Encodes the parts of ZIP archives. Section numbers refer to APPNOTE.TXT 6.3.10 of PKWARE.
+local days = require("times.days")
+
 local M = {}
 
 -- An entry as the central directory describes it (4.3.12). next_entry_offset: Where the next entry, or the central directory, begins.
@@ -41,17 +43,7 @@ M.uint64_bytes_from_number = uint64_bytes_from_number
 function M.dos_time_from_unix_seconds(unix_seconds)
 	--: is(unix_seconds, Number)
 	--: returns(String)
-	local days = math.floor(unix_seconds / 86400)
-	-- Howard Hinnant's civil_from_days.
-	local days_since_march_0000 = days + 719468
-	local era = math.floor(days_since_march_0000 / 146097)
-	local day_of_era = days_since_march_0000 - era * 146097
-	local year_of_era = math.floor((day_of_era - math.floor(day_of_era / 1460) + math.floor(day_of_era / 36524) - math.floor(day_of_era / 146096)) / 365)
-	local day_of_year_from_march = day_of_era - (365 * year_of_era + math.floor(year_of_era / 4) - math.floor(year_of_era / 100))
-	local month_from_march = math.floor((5 * day_of_year_from_march + 2) / 153)
-	local day = day_of_year_from_march - math.floor((153 * month_from_march + 2) / 5) + 1
-	local month = month_from_march < 10 and month_from_march + 3 or month_from_march - 9
-	local year = year_of_era + era * 400 + (month <= 2 and 1 or 0)
+	local year, month, day = days.date_from_day_number(math.floor(unix_seconds / 86400))
 	if year < 1980 then return uint16_bytes_from_number(0) .. uint16_bytes_from_number(33) end
 	local second_of_day = math.floor(unix_seconds % 86400)
 	return uint16_bytes_from_number(math.floor(second_of_day / 3600) * 2048 + math.floor(second_of_day / 60) % 60 * 32 + math.floor(second_of_day % 60 / 2)) .. uint16_bytes_from_number((year - 1980) * 512 + month * 32 + day)

@@ -6,6 +6,7 @@
 --
 -- When the clocks go forward, what would have been in the hour that never was is due just then, and when they go back, it's due once: for times that say the hour and the minute. Those with a "*" there
 -- go by the clock as it is.
+local days = require("times.days")
 local http = require("net.http")
 local local_times = require("schedules.local_times")
 
@@ -104,8 +105,8 @@ function M.list_due_times(times, zone, from, to, most)
 		all[#all + 1] = at
 	end
 	local first, last = zone.date(from), zone.date(to)
-	local start = http.unix_day_from_date(first.year, first.month, first.day)
-	local count = math.min(http.unix_day_from_date(last.year, last.month, last.day) - start, LONGEST_DAYS)
+	local start = days.day_number_from_date(first.year, first.month, first.day)
+	local count = math.min(days.day_number_from_date(last.year, last.month, last.day) - start, LONGEST_DAYS)
 	for i = 0, count do
 		if #all >= most then break end
 		local noon = zone.date((start + i) * DAY + DAY / 2 - zone.offset_seconds((start + i) * DAY))

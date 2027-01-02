@@ -5,9 +5,11 @@ local create_synchronous_language_assistant = require("annotated_lua.synchronous
 local create_code_lookup_commands = require("annotated_lua.code_lookup_commands")
 local create_source_declaration_reader = require("annotated_lua.source_declaration_reader")
 local create_function_type_matcher = require("annotated_lua.function_type_matching")
+local create_duplicated_code_finder = require("annotated_lua.duplicated_code_finder")
 local new_names = require("annotated_lua.names")
 local repository = require("pdog.conventions")
 local syntax = require("annotated_lua.syntax")
+local visit_child_syntax_nodes = require("annotated_lua.visit_child_syntax_nodes")
 local name_search_scoring = outside.library("code_lookup.name_search_scoring")
 outside.library("results")
 outside.library("writing.language_assistant")
@@ -79,11 +81,14 @@ local language_assistant = create_synchronous_language_assistant(new_language_as
 
 local written_lines = {}
 local syntax_dependencies = { parse_lua_source = syntax.parse, syntax_node_children = syntax.children }
-local _, resolve_module_name = new_names(repository, outside.names, list_lua_file_paths())
+local check_lua_names, resolve_module_name = new_names(repository, outside.names, list_lua_file_paths())
 local commands = create_code_lookup_commands({
 	list_lua_file_paths = list_lua_file_paths, read_repository_file = read_repository_file,
 	list_top_folder_names = function() return {} end,
-	declaration_reader = create_source_declaration_reader(syntax_dependencies), declaration_reader_version = "test",
+	declaration_reader = create_source_declaration_reader({ parse_lua_source = syntax.parse, visit_child_syntax_nodes = visit_child_syntax_nodes }), declaration_reader_version = "test",
+	duplicated_code_finder = create_duplicated_code_finder({ parse_lua_source = syntax.parse, syntax_node_children = syntax.children,
+		resolve_lua_names = function(path, syntax_tree) return (check_lua_names(path, syntax_tree)) end }),
+	is_generated_source = function(source) return source:find("^%-%- Generated") ~= nil end, is_third_party_path = function() return false end,
 	function_type_matcher = create_function_type_matcher(syntax_dependencies),
 	score_name_match = name_search_scoring.create_name_match_scorer({ { "area", "surface" } }),
 	split_into_lowercase_words = name_search_scoring.split_into_lowercase_words,
@@ -131,6 +136,16 @@ expect("show-declaration", { "shapes.lua:square_area" }, { "function shapes.squa
 expect("preview-declaration-removal", { "shapes.square_area" }, { "lua/main.lua:4", "nothing else needs afterwards: 2 declarations", "multiply_by_itself" })
 expect("preview-declaration-removal", { "unused_function" }, { "used in 0 places", "nothing else needs afterwards: 0 declarations" })
 expect("query-code", { 'for _, path in ipairs(list_transitively_requiring_files("lua/shapes.lua")) do print(path) end' }, { "lua/describe_shape.lua\nlua/main.lua" })
+
+-- Added last, as the other commands answer from what they read first.
+local size_reporting_source = "\nlocal function report_size(size)\n\tlocal width, height = size.width, size.height\n\tif width > height then width, height = height, width end\n\tlocal area = width * height\n\tprint(area, width, height, size.name)\n\tif area > 100 then print(\"large\", size.name, width + height, area / 2) end\nend\nreturn report_size\n"
+sources_by_path["lua/report_one.lua"] = "-- One." .. size_reporting_source
+sources_by_path["lua/report_two.lua"] = "-- Two." .. size_reporting_source
+sources_by_path["lua/report_made.lua"] = "-- Generated." .. size_reporting_source
+expect("find-duplicated-code", {}, { "1 group of copies", "2 copies of statements", "lua/report_one.lua:2-9", "lua/report_two.lua:2-9", "1 generated ones left out" }, { "report_made" })
+expect("find-duplicated-code", { "--include-generated-files" }, { "3 copies of statements", "lua/report_made.lua:2-9" })
+expect("find-duplicated-code", { "lua/shapes.lua" }, { "0 groups of copies" })
+expect("find-duplicated-code", { "lua/nothing.lua" }, { "no searched Lua file at lua/nothing.lua" })
 
 outside.print(("code_lookup_test.lua: %d tests, %d failures"):format(test_count, failure_count))
 return failure_count == 0

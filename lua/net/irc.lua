@@ -15,6 +15,7 @@ local schema = require("net.json_schema")
 local services = require("net.service")
 local streams = require("net.streams")
 local types = require("net.service_types")
+local utf8 = require("unicode.utf8")
 
 local M = {}
 
@@ -168,8 +169,7 @@ local function json_from_texts(texts)
 	-- Some clients still write Latin-1.
 	for i, text in ipairs(texts) do items[i] = json.is_utf8(text) and text or text:gsub("[\128-\255]", function(byte_text)
 		--: is(byte_text, String)
-		local byte = byte_text:byte() or 0
-		return string.char(0xC0 + math.floor(byte / 64), 0x80 + byte % 64)
+		return utf8.encode_code_point(byte_text:byte() or 0)
 	end) end
 	return { discriminator = "list", items = items }
 end

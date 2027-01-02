@@ -12,6 +12,7 @@ local services = require("net.service")
 local sftp = require("net.sftp")
 local sftp_folder = require("folders.sftp_folder")
 local streams = require("net.streams")
+local hash = require("web.hash")
 
 local M = {}
 
@@ -117,7 +118,7 @@ function M.create_remote_folders(options)
 		local server_name = remote_address.server_key_from_address(address)
 		local known_server, connection = servers_by_name[server_name], connections_by_name[server_name]
 		if known_server and connection then return known_server, connection end
-		local token = (event_loop.random_bytes(16):gsub(".", function(random_byte) return ("%02x"):format(random_byte:byte() or 0) end))
+		local token = (hash.hex_from_bytes(event_loop.random_bytes(16)))
 		local ssh_connector = options.create_ssh_connector(ssh_arguments_from_address(address), token)
 		-- Blocked until allow_login_to_address is called.
 		local new_server = { token = token, current_state = { discriminator = "away", error_message = "Not connected to “" .. address.host .. "”." }, is_login_blocked = true, login_connection = nil, host = address.host } --: is(new_server, ServerConnection)

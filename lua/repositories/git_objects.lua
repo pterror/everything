@@ -8,6 +8,7 @@
 --
 -- Not read: references in reftables, objects of other repositories (objects/info/alternates), and version 1 of pack indexes, which Git hasn't written by itself since 2007. Then there is nothing to compare with.
 -- Checksums aren't compared, as a wrong text only leads to wrong marks.
+local hash = require("web.hash")
 local bit = require("bit")
 
 local M = {}
@@ -45,12 +46,12 @@ end
 local function hex(bytes)
 	--: is(bytes, String)
 	--: returns(String)
-	return (bytes:gsub(".", function(one) return ("%02x"):format(one:byte() or 0) end))
+	return (hash.hex_from_bytes(bytes))
 end
 local function binary(text)
 	--: is(text, String)
 	--: returns(String)
-	return (text:gsub("%x%x", function(two) return string.char(tonumber(two, 16) or 0) end))
+	return (hash.bytes_from_hex(text))
 end
 local function is_id(text)
 	--: is(text, String)

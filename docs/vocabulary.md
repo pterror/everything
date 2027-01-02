@@ -1,7 +1,25 @@
 # Vocabulary
 
 Which term to use in names, comments, docs and interface texts. One concept has one term everywhere, and one term has one meaning. If a term is missing,
-add it here before using it; don't choose one in a single file.
+add it here before using it; don't choose one in a single file. In files that follow the vocabulary, a word also needs an entry in
+`lua/pdog/vocabulary.lua` ("The name check").
+
+## The name check
+
+`lua/annotated_lua/check_names.lua` holds the files that `data/conventions/paths_following_vocabulary.txt` lists (files, and folders, which end in `/`) to
+`lua/pdog/vocabulary.lua`. Add a file or folder when it's rebuilt. Other files aren't held to it; to list them:
+
+```
+git ls-files -z '*.lua' | bin/pdog start=annotated_lua.run check_names.lua --list-files-not-following-vocabulary
+```
+
+An entry is one word with its meaning, other spellings of the word (`word_forms`, such as the plural) and words that names must not use for it
+(`word_aliases`, each with what to write instead). A name in a listed file is refused if one of its words (split at `_` and at capital letters) is an
+alias or isn't defined. The check covers the file's path, locals, parameters, functions, and the types and fields that the file declares.
+
+A field that code writes (a table key, `value.field = …`, `function module.field`) counts as a use of a name declared elsewhere, and passes, if a type in
+a file outside the list, or any file that others named or a program generated, has a field of that name. A field that only untyped code outside the list
+has can't be recognized this way.
 
 The user decided: names have to be *correct* from the words alone, whether or not they're short, common or used elsewhere; different meanings get
 different names and the same meaning the same one, also for locals and parameters; a bare `type` is ambiguous (`c_type`, `lua_type`, `media_type`,

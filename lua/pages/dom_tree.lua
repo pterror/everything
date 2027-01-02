@@ -64,8 +64,8 @@ function M.append_child(parent, node)
 	node.parent, node.child_index = parent, #parent.child_nodes
 end
 
-local function find_descendants(element, name)
-	--: is(element, Element); is(name, Optional(String))
+local function find_descendants(element, name, pause)
+	--: is(element, Element); is(name, Optional(String)); is(pause, Optional(Function({}, {})))
 	--: returns(List(Element))
 	local elements = {}
 	--: is(elements, List(Element))
@@ -74,6 +74,7 @@ local function find_descendants(element, name)
 		--: returns()
 		for _, node in ipairs(ancestor.child_nodes) do
 			if node.discriminator == "element" then
+				if pause then pause() end
 				if not name or node.name == name then elements[#elements + 1] = node end
 				visit(node)
 			else continue end
@@ -83,18 +84,18 @@ local function find_descendants(element, name)
 	return elements
 end
 
--- Returns all descendants in document order.
-function M.list_descendant_elements(element)
-	--: is(element, Element)
+-- Returns all descendants in document order. pause: called regularly.
+function M.list_descendant_elements(element, pause)
+	--: is(element, Element); is(pause, Optional(Function({}, {})))
 	--: returns(List(Element))
-	return find_descendants(element, nil)
+	return find_descendants(element, nil, pause)
 end
 
--- Returns the descendants with this name in document order.
-function M.list_descendant_elements_by_name(element, name)
-	--: is(element, Element); is(name, String)
+-- Returns the descendants with this name in document order. pause: called regularly.
+function M.list_descendant_elements_by_name(element, name, pause)
+	--: is(element, Element); is(name, String); is(pause, Optional(Function({}, {})))
 	--: returns(List(Element))
-	return find_descendants(element, name)
+	return find_descendants(element, name, pause)
 end
 
 -- Returns the text of all descendants, as `textContent` in the DOM.

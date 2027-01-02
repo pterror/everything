@@ -2,19 +2,19 @@ Made by lua/bind/from_headers/write_bindings.lua. docs/c.md, "What is kept betwe
 version win 1
 entry win win 1 windows-x86_64 win.h ; data/c/win/ data/c/LIBC/ ; data/c/claims/win/looked-up.claims ; ;
 file a713143f305ce3ab
-input beec2de3a85eed56 data/c/claims/win/looked-up.claims
+input fa8e4aca7743fa3f data/c/claims/win/looked-up.claims
 input - data/c/win/stddef.h
-input 972d05b822cb1dfe data/c/win/win.h
+input befddda48afe3faa data/c/win/win.h
 input 72faca084c790765 data/c/windows/stddef.h
 input 742e23507aab4a72 lua/bind/argument_checks.lua
 input 2b6ad1ddfa4b730b lua/bind/binding_cache.lua
 input bb5bb781510af67a lua/bind/binding_generator.lua
 input 134bbc89a6c5d693 lua/bind/c_platform.lua
-input 7d616f98e4c34c94 lua/bind/call_plan.lua
-input 9c1bbd6b29ad02e9 lua/bind/call_plan_builder.lua
+input d0a3f675b5643775 lua/bind/call_plan.lua
+input aaf84aedcf7bba7c lua/bind/call_plan_builder.lua
 input 578ff54b07e38fb4 lua/bind/claims.lua
 input e0970bc1e1194cac lua/bind/comments.lua
-input 625c9e0d6e3340c3 lua/bind/core.lua
+input fb342238bfeb0e6f lua/bind/core.lua
 input d2bfc19c3cb3a983 lua/bind/declarations.lua
 input 3296f246213b78af lua/bind/expressions.lua
 input 97d69926de7f55c0 lua/bind/fields.lua
@@ -24,13 +24,13 @@ input d3c02bd645ba1295 lua/bind/integers.lua
 input 96a8392ffa848cfb lua/bind/library.lua
 input c1ad5f7105e289a0 lua/bind/lifetimes.lua
 input e8cbea8bc933239b lua/bind/preprocess.lua
-input 303c244911673201 lua/bind/raw.lua
+input e05ab1f0c99c0ccf lua/bind/raw.lua
 input c90a6e62bbafdabf lua/bind/raw_linux.lua
 input ada7660794d933a6 lua/bind/raw_windows.lua
 input acb75d8b6ada93c6 lua/bind/records.lua
 input d372734d9f58ee27 lua/bind/struct_calling_convention.lua
 input e87c20981c98756c lua/bind/tokens.lua
-input 367fbc78cf390d5b lua/bind/wrappers.lua
+input 65701519851fa4e0 lua/bind/wrappers.lua
 needs Bytes	
 needs Doubles	
 needs Floats	
@@ -152,6 +152,7 @@ needs win_window_open	declare release_win_window_close;declare win_window_open;k
 needs win_window_pointer	declare win_window_pointer;kind win_window;
 needs win_window_present	declare win_window_present;kind win_window;
 needs win_window_put	declare win_window_put;kind win_window;
+needs win_window_set_hidden_by_program	declare win_window_set_hidden_by_program;kind win_window;
 needs win_window_shape	declare win_window_shape;kind win_window;
 needs win_window_shift	declare win_window_shift;kind win_window;
 needs win_window_take_keyboard	declare win_window_take_keyboard;kind win_window;
@@ -272,14 +273,15 @@ call win_window_open	64417 857
 call win_window_pointer	65275 600
 call win_window_present	65876 513
 call win_window_put	66390 769
-call win_window_shape	67160 590
-call win_window_shift	67751 645
-call win_window_take_keyboard	68397 531
-call win_window_takes	68929 1039
-call win_window_to_desktop	69969 603
-call win_window_typing	70573 876
-call win_write	71450 779
-call win_written	72230 654
+call win_window_set_hidden_by_program	67160 672
+call win_window_shape	67833 590
+call win_window_shift	68424 645
+call win_window_take_keyboard	69070 531
+call win_window_takes	69602 1039
+call win_window_to_desktop	70642 603
+call win_window_typing	71246 876
+call win_write	72123 779
+call win_written	72903 654
 declare release_win_close	void @release_win_close(void *) __asm__("win_close");
 declare release_win_list_close	void @release_win_list_close(void *) __asm__("win_list_close");
 declare release_win_listener_close	void @release_win_listener_close(void *) __asm__("win_listener_close");
@@ -402,6 +404,7 @@ declare win_window_open	void * @win_window_open(int32_t, void *, const char *) _
 declare win_window_pointer	int32_t @win_window_pointer(void *, int32_t) __asm__("win_window_pointer");
 declare win_window_present	int32_t @win_window_present(void *) __asm__("win_window_present");
 declare win_window_put	int32_t @win_window_put(void *, int32_t, int32_t, int32_t, int32_t) __asm__("win_window_put");
+declare win_window_set_hidden_by_program	int32_t @win_window_set_hidden_by_program(void *, int32_t) __asm__("win_window_set_hidden_by_program");
 declare win_window_shape	int32_t @win_window_shape(void *, double) __asm__("win_window_shape");
 declare win_window_shift	int32_t @win_window_shift(void *, int32_t, int32_t) __asm__("win_window_shift");
 declare win_window_take_keyboard	int32_t @win_window_take_keyboard(void *) __asm__("win_window_take_keyboard");
@@ -430,7 +433,7 @@ release win_trash_close	release_win_trash_close
 release win_unshut	release_win_unshut
 release win_watch_close	release_win_watch_close
 release win_window_close	release_win_window_close
-values 72885
+values 73558
 
 -- win_about
 local core, library = ...
@@ -2638,6 +2641,26 @@ return function(window, x, y, w, h)
 	local call = C
 	if library.callback_count > 0 or window.cell.leads_back then call = core.calling(library, C, core.list(window)) end
 	local result = call(window.cell.pointer, x, y, w, h)
+	if result < 0 then
+		core.raise()
+		return nil, tonumber(result)
+	end
+	local o1 = tonumber(result)
+	core.raise()
+	return o1
+end
+
+-- win_window_set_hidden_by_program
+local core, library = ...
+local C = library.find("win_window_set_hidden_by_program")
+
+return function(window, is_hidden)
+	core.sweep()
+	core.handle("win_window_set_hidden_by_program, window", library.kinds.win_window, window)
+	core.whole("win_window_set_hidden_by_program, is_hidden", is_hidden, -2147483648, 2147483647)
+	local call = C
+	if library.callback_count > 0 or window.cell.leads_back then call = core.calling(library, C, core.list(window)) end
+	local result = call(window.cell.pointer, is_hidden)
 	if result < 0 then
 		core.raise()
 		return nil, tonumber(result)

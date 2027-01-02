@@ -5,7 +5,9 @@ local outside = ...
 local source_file = require("annotated_lua.source_file")
 local syntax = require("annotated_lua.syntax")
 local top_signatures = require("annotated_lua.top_signatures")
+local create_native_path_unchanged_file_writer = require("annotated_lua.saving_over_unchanged_files").create_native_path_unchanged_file_writer
 local source_edits = outside.library("text.source_edits")
+local write_native_path_if_unchanged = create_native_path_unchanged_file_writer(source_edits, outside.programs, outside.sha256)
 
 local writes, paths, shows_dropped = true, {}, false
 for _, argument in ipairs(outside.arguments) do
@@ -22,15 +24,6 @@ for _, argument in ipairs(outside.arguments) do
 	end
 end
 
-local disk
-local function put(path, known, text)
-	disk = disk or outside.programs().files
-	local own, why = disk.path_from_native_path(path)
-	if not own then
-		return nil, why or "it isn't there"
-	end
-	return source_edits.write_if_unchanged(disk, outside.sha256, own, known, text)
-end
 local function lines_of(text)
 	return select(2, text:gsub("\n", ""))
 end
@@ -61,7 +54,7 @@ for _, path in ipairs(paths) do
 			or #top_signatures(text, again).edits > 0 and "doing it again would change it" or outside.compile(source) ~= outside.compile(text) and "its bytecode would be another" or nil
 		local good = why == nil
 		if good and writes then
-			good, why = put(path, outside.sha256(source), text)
+			good, why = write_native_path_if_unchanged(path, outside.sha256(source), text)
 		end
 		if good then
 			counts.files, counts.moved = counts.files + 1, counts.moved + #found.moved

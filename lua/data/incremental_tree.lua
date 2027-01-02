@@ -41,27 +41,6 @@ local LEAST, MOST_READ = 32768, 8
 local MOST = 65536
 
 local holds_others = language.holds_others
-local function moved(one, by)
-	--: is(one, Entry); is(by, Number)
-	--: returns(Entry)
-	local comma = one.comma
-	return { key = one.key, node_type = one.node_type, name = one.name, name_from = one.name_from + by, name_to = one.name_to + by, value_from = one.value_from + by, value_to = one.value_to + by, start_byte = one.start_byte + by, end_byte = one.end_byte + by, first = one.first + by, full_end_byte = one.full_end_byte + by,
-		index = one.index, count = one.count, comma = comma and comma + by, has_above = one.has_above, trailing_comment = one.trailing_comment, error_message = one.error_message, info_message = one.info_message }
-end
-
--- The entry with this key in a document that is read, or nil.
-local function entry_in(doc, key)
-	--: is(doc, Doc); is(key, String)
-	--: returns(Optional(Entry))
-	local inside = doc.get_container_content(WHOLE, "")
-	while true do
-		local one = inside.item(inside.item_of(key) or 0)
-		if not one or one.key == key then return one end
-		if not holds_others(one) then return nil end
-		inside = doc.get_container_content(one.value_from, one.key)
-	end
-end
-
 -- What was made of a document of any such language, for what is asked with it. The document has it, and tells it here when it's asked: in a weak table by document it would never be
 -- freed, as its functions lead back to the document.
 local answer = nil --: is(answer, Optional(Made))
@@ -124,7 +103,7 @@ function M.language(whole, o)
 			--: returns(Inside)
 			local doc = doc_of(part.core)
 			if part.path == "" then return doc.get_container_content(WHOLE, "") end
-			local one = entry_in(doc, part.path)
+			local one = language.find_document_entry_by_key(doc, part.path)
 			return one and doc.get_container_content(one.value_from, one.key) or doc.get_container_content(WHOLE, "")
 		end
 		-- Whether the text of a part has this in a place where one of its own names can be.
@@ -194,7 +173,7 @@ function M.language(whole, o)
 		local function from_part(part, all, one, is_own)
 			--: is(part, Part); is(all, Whole); is(one, Entry); is(is_own, Boolean)
 			--: returns(Entry)
-			local out = moved(one, part.from)
+			local out = language.copy_document_entry_with_shifted_byte_positions(one, part.from)
 			out.key = key_from(part, all, one.key)
 			if is_own and one.index > 0 then out.index = one.index + part.entries_before end
 			return out
@@ -202,7 +181,7 @@ function M.language(whole, o)
 		local function to_part(part, all, one)
 			--: is(part, Part); is(all, Whole); is(one, Entry)
 			--: returns(Entry)
-			local out = moved(one, -part.from)
+			local out = language.copy_document_entry_with_shifted_byte_positions(one, -part.from)
 			out.key = key_to(part, all, one.key)
 			if one.index > 0 and not out.key:find("/", #part.path + 2, true) then out.index = one.index - part.entries_before end
 			return out
@@ -361,13 +340,13 @@ function M.language(whole, o)
 			-- Where one begins with another that is cut, the part has both in it.
 			local path, now = first.path, holder --: is(now, Optional(Whole))
 			while now and now ~= all do path, now = path:match("^(.*)/") or "", now.over end
-			local begin, inner = entry_in(doc_of(first.core), path), last.inner
+			local begin, inner = language.find_document_entry_by_key(doc_of(first.core), path), last.inner
 			-- In TOML, each part has the way to where it is in it, and so what ends there.
 			local deepest = inner and leaf_of(inner, true)
 			if deepest and deepest.path ~= "/0" then last, inner = deepest, nil end
-			local ending = inner and frame_of(inner) or entry_in(doc_of(last.core), last == deepest and "/0" or last.path)
+			local ending = inner and frame_of(inner) or language.find_document_entry_by_key(doc_of(last.core), last == deepest and "/0" or last.path)
 			assert(begin and ending)
-			local out = moved(begin, first.from)
+			local out = language.copy_document_entry_with_shifted_byte_positions(begin, first.from)
 			out.key, out.count = all.key, (size_of(all))
 			local over, over_part, off = all.over, all.over_part, inner and 0 or last.from
 			-- What a comment behind the last one ends is a part of what that one is in, but not of its value.
@@ -401,7 +380,7 @@ function M.language(whole, o)
 						if i == 1 then items[#items + 1], entries[1] = frame, frame end
 						if i == 1 then break end
 					elseif i == 1 or is_past then
-						local own = moved(one, part.from)
+						local own = language.copy_document_entry_with_shifted_byte_positions(one, part.from)
 						if one.node_type == "comment" then own.key = "/~c" .. #items + 1 end
 						items[#items + 1] = own
 						if own.index > 0 then entries[#entries + 1] = own end
@@ -484,7 +463,7 @@ function M.language(whole, o)
 			local form = new and o.form(new, part.path)
 			if not form and new ~= text then
 				-- It may stand differently among the others than alone.
-				local held = new and entry_in(whole.read(pieces.from_text(new), nil, nil), part.path)
+				local held = new and language.find_document_entry_by_key(whole.read(pieces.from_text(new), nil, nil), part.path)
 				if part.path ~= "" and (not held or held.count == 0) then return nil, NOT_HERE end
 			end
 			local made = {} --: is(made, List(edits.TextReplacement))
@@ -525,7 +504,7 @@ function M.language(whole, o)
 		local function has_name(all, name)
 			--: is(all, Whole); is(name, String)
 			--: returns(Boolean)
-			return inside_of(all).item_of(all.key .. "/" .. name:gsub("~", "~0"):gsub("/", "~1")) ~= nil
+			return inside_of(all).item_of(all.key .. "/" .. language.escape_name_for_document_entry_key(name)) ~= nil
 		end
 		-- The part and what is behind it in it, for what is new in one that is cut or in a part; nil if that can't be said of a single one.
 		local function to_place(at, key, after, new)
@@ -801,7 +780,7 @@ function M.language(whole, o)
 		if from < part.from or to >= part.to or from == part.from and part.from > 0 or #new > MOST then return nil end
 		local core, form, count, names = core_of(new), o.form(new, part.path)
 		if is_broken then
-			if not o.is_alone(new) or #doc_of(core).mistakes(nil) == 0 or not entry_in(doc_of(core), part.path) then return nil end
+			if not o.is_alone(new) or #doc_of(core).mistakes(nil) == 0 or not language.find_document_entry_by_key(doc_of(core), part.path) then return nil end
 			count = nil
 		else
 			local form_was, _, names_were = o.form(part.core.text, part.path)

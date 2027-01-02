@@ -215,7 +215,8 @@ return function(formatted_text_view_constructor, o)
 			local all = { discriminator = "group", key = "several", style_rule = look.several, children = children } --: is(all, things.PageElement)
 			return { title = "", style_sheet = look, header_elements = is_whole and { all } or {}, main_element = is_whole and { discriminator = "text", key = "nothing", text = "" } or all }
 		end
-		if not is_whole and several.count > MOST then children[1] = several.tiles() end
+		local create_tiles = several.tiles
+		if not is_whole and several.count > MOST and create_tiles then children[1] = create_tiles() end
 		local said = { { discriminator = "text", key = "count", style_rule = look.count, text = json.serialize_number(several.count) .. " items" } } --: is(said, List(things.PageElement))
 		-- Until it has stayed the same for a moment, only how many they are is said.
 		if not now or now.count ~= several.count then

@@ -28,9 +28,7 @@ function M.create_displayed_dimensions_finder(metadata_containers)
 		for _, block in ipairs(found_metadata.blocks) do
 			if block.block_type == "exif" then
 				local worked, orientation = pcall(function()
-					local tiff = tiff_structure.parse_tiff(block.bytes, false)
-					local tag = tiff_structure.find_tag(tiff, "Image", tiff_structure.ORIENTATION_TAG)
-					return tag and tiff_structure.read_numbers(tiff, tag)[1] or 1
+					return tiff_structure.read_orientation_from_tiff_bytes(block.bytes)
 				end)
 				if worked and orientation > 4 and orientation <= 8 then return height, width end
 				break

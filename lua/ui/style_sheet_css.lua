@@ -167,9 +167,9 @@ M.BASE_CSS = [[
 	[type="radio"]:checked::before { clip-path: circle(25%); }
 
 	[type="range"] { accent-color: currentcolor; cursor: pointer; }
-	/* A meter (ui.markup): a bar in the text's color up to the value, --at. */
-	[role="meter"] { display: block; block-size: .375em; min-inline-size: 3em; border-radius: .1875em; background: linear-gradient(to right, currentcolor var(--at), color-mix(in srgb, currentcolor 30%, transparent) var(--at)); }
-	[role="meter"]:dir(rtl) { background: linear-gradient(to left, currentcolor var(--at), color-mix(in srgb, currentcolor 30%, transparent) var(--at)); }
+	/* A meter (ui.markup): a bar in the text's color up to the value, --at, and --track behind the rest. */
+	[role="meter"] { display: block; block-size: .375em; min-inline-size: 3em; border-radius: .1875em; background: linear-gradient(to right, currentcolor var(--at), var(--track, color-mix(in srgb, currentcolor 30%, transparent)) var(--at)); }
+	[role="meter"]:dir(rtl) { background: linear-gradient(to left, currentcolor var(--at), var(--track, color-mix(in srgb, currentcolor 30%, transparent)) var(--at)); }
 	/* What moves with the sound: browser_client.audio_element_player sets its shape. On ::before, so that all of the button takes clicks. */
 	/* A slider with a waveform (ui.markup): the track is the waveform, in the text's color up to the value. The thumb stays where the colors meet, unseen. */
 	[type="range"][data-wave] { appearance: none; background: none; block-size: 1.75em; margin: 0; }

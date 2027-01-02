@@ -30,6 +30,12 @@ return function(c)
 			one.at = target.from
 			list[#list + 1] = one
 		end
+		-- Declares a constant with this value before the assignment, and returns the expression that reads it.
+		local function declare_temporary_javascript_constant(name_hint, value)
+			local binding = names.bind(c.scope, name_hint)
+			list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = value, at = target.from }
+			return c.name_of(binding)
+		end
 		if target.type == "Chain" then
 			c.refuse(target, "syntax", "'?.'")
 			return
@@ -73,12 +79,7 @@ return function(c)
 				elseif is_end and kinds["nil"] then
 					-- Lua adds nothing then.
 					js = js or c.value(node)
-					local name = js
-					if js.k ~= "name" then
-						local binding = names.bind(c.scope, "item")
-						list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = js, at = target.from }
-						name = c.name_of(binding)
-					end
+					local name = js.k == "name" and js or declare_temporary_javascript_constant("item", js)
 					put({ k = "if", test = differs(name, UNDEFINED), body = { { k = "run", value = { k = "call",
 						f = field(object, "push"), args = { name } } } } })
 					return
@@ -106,14 +107,10 @@ return function(c)
 				-- Lua finds the table and the key before the value.
 				local function find_first()
 					if c.is_moved(target.object, node) then
-						local binding = names.bind(c.scope, "map")
-						list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = object, at = target.from }
-						object = c.name_of(binding)
+						object = declare_temporary_javascript_constant("map", object)
 					end
 					if c.is_moved(key, node) then
-						local binding = names.bind(c.scope, "key")
-						list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = at, at = target.from }
-						at = c.name_of(binding)
+						at = declare_temporary_javascript_constant("key", at)
 					end
 				end
 				local function store(js_value)
@@ -147,12 +144,7 @@ return function(c)
 						put({ k = "if", test = js or c.test(node), body = { store() }, orelse = { remove } })
 					else
 						js = js or c.value(node)
-						local name = js
-						if js.k ~= "name" then
-							local binding = names.bind(c.scope, "value")
-							list[#list + 1] = { k = "declare", keyword = "const", target = binding, value = js, at = target.from }
-							name = c.name_of(binding)
-						end
+						local name = js.k == "name" and js or declare_temporary_javascript_constant("value", js)
 						put({ k = "if", test = differs(name, UNDEFINED), body = { store(name) }, orelse = { remove } })
 					end
 				end
@@ -191,23 +183,37 @@ return function(c)
 		local keyword = locals[id].count > 0 and "let" or "const"
 		local needs_type = false
 		local stripped = node and strip(node)
+		local function has_empty_table()
+			local found = false
+			each(stripped, function(one) found = found or one.type == "Table" and #one.items == 0 end)
+			return found
+		end
+		local function has_function_with_parameters()
+			local found = false
+			each(stripped, function(one) found = found or one.type == "Function" and #one.params > 0 end)
+			return found
+		end
 		if not stripped or stripped.type == "Nil" then
 			needs_type = true
 		elseif stripped.type == "Table" then
-			local has_parameters = false
-			each(stripped, function(one) has_parameters = has_parameters or one.type == "Function" and #one.params > 0 end)
-			needs_type = #stripped.items == 0 or facts.stated(id) ~= nil or has_parameters or keyword == "let"
+			needs_type = #stripped.items == 0 or facts.stated(id) ~= nil or has_function_with_parameters() or keyword == "let"
+		elseif stripped.type == "Binary" and (stripped.op == "and" or stripped.op == "or") and has_function_with_parameters() then
+			-- In `found and function(size) ... end` nothing tells TypeScript the types of the parameters.
+			needs_type = true
 		elseif stripped.type == "Function" then
 			needs_type = keyword == "let"
 		elseif keyword == "let" then
 			-- Of another local, TypeScript knows what is written there.
 			local other = c.id_of(stripped)
-			needs_type = c.type_text(id) ~= c.found_text(node) or other and c.gets_nil(id) and not writer.is_optional(c.type_text(other))
+			-- The constants of a browser object have the type of their one number in TypeScript.
+			needs_type = c.type_text(id) ~= c.found_text(node) or stripped.type == "Index" and c.type_text(id) == "number" or other and c.gets_nil(id) and not writer.is_optional(c.type_text(other))
 				or (c.binding_of[stripped] or c.binding_of[c.id_of(stripped)] or {}).is_this
 		elseif facts.stated(id) then
 			local text = c.type_text(id)
 			-- Without arguments, TypeScript doesn't know what a generic function was called for, and takes `any`.
-			needs_type = text ~= writer.value(c.type_of(node)) or stripped.type == "Call" and #stripped.args == 0 and text:find("<", 1, true) ~= nil
+			-- Of the `new Map()` in `known or { all = {} }`, only the annotation tells TypeScript what it holds.
+			needs_type = stripped.type == "Binary" and (stripped.op == "and" or stripped.op == "or") and has_empty_table()
+				or text ~= writer.value(c.type_of(node)) or stripped.type == "Call" and #stripped.args == 0 and text:find("<", 1, true) ~= nil
 		end
 		if not needs_type then
 			return keyword, nil
@@ -843,6 +849,14 @@ return function(c)
 				list[#list + 1] = { k = "set", target = { k = "array", items = left }, value = { k = "array", items = js }, at = node.from }
 			end
 			list[#list + 1] = { k = "continue", at = node.from }
+			return
+		end
+		-- `return told(why)` in a function that gives nothing: TypeScript rejects a function where one way through returns a value and another returns
+		-- nothing.
+		if only and c.current.count == 0 and not c.current.is_loop and c.current.func and facts.function_type(c.current.func)
+			and (only.type == "Call" or only.type == "MethodCall") then
+			statement_of.CallStatement(list, { call = only, from = node.from })
+			if (list[#list] or {}).k ~= "throw" then list[#list + 1] = { k = "return" } end
 			return
 		end
 		-- What the checker says of a function that gives on what another gives can be less than that.

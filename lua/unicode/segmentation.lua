@@ -1,12 +1,12 @@
 -- Text segmentation according to UAX #29: extended grapheme clusters and default word boundaries. The rules in comments are those of UAX
 -- #29.
 local data = require("unicode.segmentation_data")
+local code_point_properties = require("unicode.code_point_properties")
 
 local M = {}
 
 local floor = math.floor
 local starts, values = data.starts, data.values
-local range_count = #starts
 
 local function create_index_by_name(list)
 	local index_by_name = {}
@@ -17,27 +17,7 @@ local GRAPHEME_CLUSTER_BREAK, WORD_BREAK, INDIC_CONJUNCT_BREAK = create_index_by
 
 local OTHER = 0
 
-local function find_value(code_point)
-	local low, high = 1, range_count
-	while low < high do
-		local middle = floor((low + high + 1) / 2)
-		local start = starts[middle]
-		if start and start <= code_point then low = middle else high = middle - 1 end
-	end
-	return values[low] or OTHER
-end
-
-local value_cache = {}
-for code_point = 0, 255 do value_cache[code_point] = find_value(code_point) end
-
-local function get_value(code_point)
-	local packed_value = value_cache[code_point]
-	if not packed_value then
-		packed_value = find_value(code_point)
-		value_cache[code_point] = packed_value
-	end
-	return packed_value
-end
+local get_value = code_point_properties.create_code_point_property_value_lookup(starts, values, OTHER)
 
 -- Returns whether the General_Category of a code point is Letter or Number: letters of all scripts, ideographs, kana, digits and other
 -- numbers. For moving and selecting by words, a segment between two word boundaries is a word if it contains such a code point. Other

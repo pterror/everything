@@ -10,6 +10,14 @@ local syntax = require("annotated_lua.syntax")
 local tests, failures = 0, 0
 local data = { provided = require("annotated_lua.luajit"), annotation_names = repository.annotation_names, module_roots = { { "lua/", "lua/" } }, unrestricted_files = {} }
 
+local function report_test_case_if_lines_differ(name, found, wanted)
+	local got, expected = table.concat(found, "\n"), table.concat(wanted, "\n")
+	if got ~= expected then
+		failures = failures + 1
+		outside.print("FAIL " .. name .. "\n  expected: " .. expected .. "\n  got: " .. got)
+	end
+end
+
 -- files: { path, source, is_others? }[]. lists: { types?, members? }: the text of the lists of exceptions. own?: conventions instead of the repository's
 -- wanted: what is reported, each "file:text" of the mistake and, after " / ", of its other place
 local function expect(name, files, lists, wanted, own)
@@ -32,11 +40,7 @@ local function expect(name, files, lists, wanted, own)
 		local function shown(place) return place.file .. ":" .. texts[place.file]:sub(place.from, place.to) end
 		found[index] = shown(one) .. (one.places and " / " .. shown(one.places[1]) or "")
 	end
-	local got, expected = table.concat(found, "\n"), table.concat(wanted, "\n")
-	if got ~= expected then
-		failures = failures + 1
-		outside.print("FAIL " .. name .. "\n  expected: " .. expected .. "\n  got: " .. got)
-	end
+	report_test_case_if_lines_differ(name, found, wanted)
 end
 
 local POINT = { "lua/a.lua", "--: Point = { x = Number, y = Number }\nreturn {}" }
@@ -58,6 +62,8 @@ expect("the same field in another file", { POINT, { "lua/b.lua", 'local a = requ
 expect("the same field by an alias, before the type", { POINT, { "lua/b.lua", 'local a = require("a")\n--: local Point = a.Point\n--: extends(Space, Point)\n--: Space = { x = Number, y = Number }\nreturn a' } }, {}, {})
 expect("one, two and three dimensions", { { "lua/a.lua", "--: Line = { x = Number }\n--: Plane = { x = Number, y = Number }\n--: Space = { x = Number, y = Number, z = Number }\n"
 	.. "--: extends(Plane, Line)\n--: extends(Space, Plane)\nreturn {}" } }, {}, {})
+expect("the same field in an interface", { POINT, { "lua/b.lua", 'local a = require("a")\nlocal Space = {} --: is_interface(Space)\nSpace.x = {} --: is_interface_field(Space.x, Number)\n'
+	.. "--: extends(Space, a.Point)\nreturn a" } }, {}, {})
 expect("the same field of generic types", { { "lua/a.lua", "--: function Signal(T) return { get = Function({}, { T }) } end\n"
 	.. "--: function Setting(T) return { get = Function({}, { T }), set = Function({ T }, {}) } end\n--: extends(Setting(T), Signal(T))\nreturn {}" } }, {}, {})
 local OTHERS = { "lua/a.lua", "--: Point = { x = Number }\nreturn {}", true }
@@ -119,11 +125,7 @@ local function expect_interfaces(name, sources, interface_list, load_list, wante
 	assert(not check.errors()[1], check.errors()[1] and check.errors()[1].message)
 	local declarations, found = check.convention_declarations(), {}
 	for index, one in ipairs((conventions.check(repository.conventions, { undeclared_interface = declarations.undeclared_interface, loaded_implementation = declarations.loaded_implementation }, read))) do found[index] = one.file .. ":" .. read(one.file):sub(one.from, one.to) end
-	local got, expected = table.concat(found, "\n"), table.concat(wanted, "\n")
-	if got ~= expected then
-		failures = failures + 1
-		outside.print("FAIL " .. name .. "\n  expected: " .. expected .. "\n  got: " .. got)
-	end
+	report_test_case_if_lines_differ(name, found, wanted)
 end
 local IMPLEMENTATION = "local clocks = require(\"clock\")\nlocal clock = { get_time = function() end } --: is(clock, clocks.Clock)\nreturn clock"
 local UNDECLARED = { ["lua/clock.lua"] = "--: Clock = { get_time = Function({}, {}) }\nreturn {}", ["lua/system_clock.lua"] = IMPLEMENTATION }

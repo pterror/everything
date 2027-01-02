@@ -21,7 +21,8 @@ The types are in `lua/results.lua`. This is how the code works now; returning an
 
 - No function blocks. An asynchronous function returns an `Operation`, which can be canceled, and calls its `ResultCallback` exactly once, later.
 - A result is `done`, `failed` (retrying won't help), `not now`, `unclear` or `stopped`. Never report `failed` if the operation may have
-  happened: that is `unclear`, and so is a cancellation that comes too late to know the outcome.
+  happened: that is `unclear`, and so is a cancellation that comes too late to know the outcome. A function that only reads never ends with
+  `unclear`: a lost answer is `not now` or `failed`.
 - A function that can succeed and still lose something returns the losses with the value, and a list returns items it can't read as losses.
   Otherwise "can't be read" would look like "doesn't exist". Text a user wrote goes only into a loss's `identifying_content`, so that logs can
   leave it out.
@@ -70,6 +71,11 @@ harmless.
   it, and fail unless exactly that amount is confirmed.
 - **Weather** services get positions rounded to two decimals, about 1 km.
 - **A web service** is implemented as the interface that fits it, such as `Mailbox` or `Store`. `Page` is the fallback.
+- **Files of games** (`lua/game_engine_files/`; concluded by an LLM): a change replaces only the bytes of the changed values in a save, script or
+  JSON file, because writing the whole file again would change number formats, shared objects or what we don't understand. GameMaker's `data.win`
+  doesn't say reliably which version wrote it, so its reader takes a layout only if it explains every byte of a chunk, and otherwise fails. A changed
+  `data.win` is written again as a whole, as a value of another size moves everything after it. Before that, its unchanged values have to give exactly
+  the bytes that it has.
 
 ## From elsewhere
 

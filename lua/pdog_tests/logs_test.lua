@@ -113,16 +113,7 @@ end
 
 local tests = neighbors.each(support, IMPLS, CHECKS)
 
-local function with(f)
-	return function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() f(world) end, function(e) return type(e) == "table" and e or support.traceback(e) end)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
-
-tests.years_that_no_line_says = with(function(world)
+tests.years_that_no_line_says = neighbors.create_test_in_new_neighbors_world(support, function(world)
 	local own = file(world, plain, false, false)
 	-- Writes made.log as if that had last happened at this time in ZONE.
 	local function write_at(year, month, day, hour, content)
@@ -145,7 +136,7 @@ tests.years_that_no_line_says = with(function(world)
 	support.eq(shown(found[2].at_unix_seconds, "%d-%d-%d"), "2022-12-31")
 end)
 
-tests.what_rfc_5424_says_besides = with(function(world)
+tests.what_rfc_5424_says_besides = neighbors.create_test_in_new_neighbors_world(support, function(world)
 	local own = file(world, plain, false, false)
 	own.own.write("made.log", '<165>1 2003-10-11T22:14:15.5Z host.example evntslog - ID47 [a@1 iut="3" q="a \\"b\\" \\] c"][b@2] \239\187\191An event [1]\n<11>1 2003-10-11T22:14:16Z - - - - -\n')
 	local found = find(world, own, {})
@@ -160,7 +151,7 @@ tests.what_rfc_5424_says_besides = with(function(world)
 	support.eq(table.concat(fields, "; "), 'facility=20; host=host.example; message id=ID47; a@1 iut=3; a@1 q=a "b" ] c')
 end)
 
-tests.a_file_that_becomes_an_older_one = with(function(world)
+tests.a_file_that_becomes_an_older_one = neighbors.create_test_in_new_neighbors_world(support, function(world)
 	local own = file(world, plain, false, false)
 	local entries = make(world, own, 450)
 	local first = world.value(function(told) return own.log.find_entries({}, told) end)

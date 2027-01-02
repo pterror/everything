@@ -2,7 +2,7 @@
 --
 --   json_items.write(text, root, name, wanted, dropped, pause) -> the new text, or nil and why. pause: as in boards.reader. root: the Place of all of it (boards.json_places), in which the places of the items don't have to be open. name: of the list in the outermost object; it's added if necessary
 --     wanted: all items in their order. dropped: the numbers of those in the list that go. All others stay where they are
---     Wanted: number: which one in the list it is; nil: a new one. set: its fields that change; for a new one, all it has. gone: names of fields that go
+--     Wanted: number: which one in the list it is; nil: a new one. set: its fields that change; for a new one, all it has. gone: names of fields that go. inner_changes: as json_places.object_with has it; not for a new one
 --   json_items.different(was, now) -> set, gone: what changes the fields `was` into `now`
 local json = require("web.json")
 local json_places = require("boards.json_places")
@@ -11,7 +11,7 @@ local M = {}
 
 --: local Json = json.Json
 --: Fields = Map(String, Json)
---: Wanted = { number = Optional(Number), set = Fields, gone = Set(String) }
+--: Wanted = { number = Optional(Number), set = Fields, gone = Set(String), inner_changes = Optional(Map(String, json_places.ObjectChange)) }
 
 function M.different(was, now)
 	--: is(was, Fields); is(now, Fields)
@@ -41,8 +41,8 @@ function M.write(text, root, name, wanted, dropped, pause)
 		local place = list and one.number and list.items[one.number]
 		if place and one.number then
 			by_number[one.number] = i
-			if next(one.set) == nil and next(one.gone) == nil then continue end
-			local new = json_places.object_with(text, place, one.set, one.gone)
+			if next(one.set) == nil and next(one.gone) == nil and not one.inner_changes then continue end
+			local new = json_places.object_with(text, place, one.set, one.gone, one.inner_changes)
 			if not new then return nil, "another text" end
 			changes.put(place, new)
 		else

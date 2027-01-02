@@ -26,6 +26,9 @@ another program is only another way to open it.
 - **A source doesn't order its results against other sources.** The search window does: first by how well the text fits the name, then by what was
   chosen before (for this text, then for any text), then by the order of the sources. Where sources report their own scores, the scores aren't
   comparable, and a slow source moves the top result.
+- **A scope word at the start doesn't exclude the other sources.** In "task manager", "Tasks in notes" is asked for "manager" and every other source for the whole text, as the
+  word can be the beginning of a name. Only `in:task` asks nothing else.
+- **What other systems call an action** is in its `alternative_action_names` and ranks like its label. A match of its other search words ranks below everything found by name.
 - **An answer,** such as the result of a calculation, comes first and the other results stay: "1 in 2" may also be a file name.
 - **A late result can still go above what is shown** and take the selection. Enter pressed before there were any results runs the first one that
   arrives, but never one that creates something.
@@ -82,10 +85,11 @@ There is no Windows implementation. The places to read are the Start menu folder
 The app has to be running, or a key press starts all of it and restores its windows first. "Keep running when all windows are closed" (off by
 default) avoids that.
 
-The search window is an ordinary floating window. It could instead be pinned above all windows with the keyboard ([screens.md](screens.md), "Pinned
-to the screen"): with layer-shell that's the `overlay` layer with `exclusive` keyboard focus, which every version of the protocol has. GNOME has no
-layer-shell, and an ordinary window there only gets the focus with an activation token. On Windows, PowerToys Run notes that such a window "might not
-get focus when triggered from an elevated window".
+The search window closes on a press outside of it ([screens.md](screens.md), "Presses outside of a window"). On Hyprland and GNOME, on X11 and on
+Windows it is an ordinary floating window. On other Wayland compositors with layer-shell it is pinned above all windows with the keyboard
+([screens.md](screens.md), "Pinned to the screen"): the `overlay` layer with `exclusive` keyboard focus, which every version of the protocol has, over
+transparent surfaces that cover every screen and receive the presses beside it. GNOME has no layer-shell, and an ordinary window there only gets the
+focus with an activation token. On Windows, PowerToys Run notes that its window "might not get focus when triggered from an elevated window".
 
 ## 5. Reasons for the choices in the open questions
 
@@ -99,7 +103,6 @@ These belong to "Launcher" in [questions.md](questions.md). Where a choice is ab
 - **Scope words** are the ones from the user's own launcher (`pkg`, `game`, `steam`), which they already type.
 - **No matching of letters out of order:** the app's search matches words and parts of words, the same in every source, and ordering by what was
   chosen before covers most of what fuzzy matching is for.
-- **No transparent surface over the screen** just to catch a click beside the search window.
 - **No passwords as a source:** they're never displayed or cached ([settled.md](settled.md)).
 - **Other actions of a result** would be the menu that a right-click opens, opened for the selected result with the menu key. Its look is decided
   with the user on something they can try.

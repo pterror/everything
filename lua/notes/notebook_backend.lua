@@ -167,6 +167,28 @@ function Notation.do_task(note_content, changed_task, task_action)
 end
 
 -- Kept as it was given.
+M.NOTE_CHANGED_SINCE_LOADED_MESSAGE = "it has changed since it was loaded"
+M.NOTE_NO_LONGER_EXISTS_MESSAGE = "it no longer exists"
+
+-- The line break that a text uses: "\r\n" if it has one, otherwise "\n".
+function M.detect_line_break(content)
+	--: is(content, String)
+	--: returns(String)
+	return content:find("\r\n", 1, true) and "\r\n" or "\n"
+end
+
+-- The first of "Untitled", "Untitled 1", "Untitled 2" and so on that no note has.
+function M.find_unused_untitled_note_title(is_title_taken)
+	--: is(is_title_taken, Function({ String }, { Boolean }))
+	--: returns(String)
+	local title, number = "Untitled", 0
+	while is_title_taken(title) do
+		number = number + 1
+		title = "Untitled " .. number
+	end
+	return title
+end
+
 function M.create_write_result(key)
 	--: is(key, String)
 	--: returns(Wrote)

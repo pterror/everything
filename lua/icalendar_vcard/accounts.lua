@@ -62,6 +62,26 @@ local function add(place, random, component, name, told)
 	return steps.operation
 end
 
+-- make(path, name): the object for one collection. Tells one for each collection that takes this component.
+local function list_dav_collections_as_objects(place, component, make, told)
+	--: is(place, dav_cards.Place); is(component, String); is(make, Function({ String, String }, { T })); is(told, results.ResultCallback(List(T)))
+	--: returns(Running)
+	return list(place, component, function(listed)
+		if listed.discriminator ~= "done" then return told(listed) end
+		local all = {}
+		--: is(all, List(T))
+		for i, collection in ipairs(listed.value) do all[i] = make(collection.path, collection.name) end
+		told(results.success(all))
+	end)
+end
+local function add_dav_collection_as_object(place, random_bytes, component, name, make, told)
+	--: is(place, dav_cards.Place); is(random_bytes, Function({ Number }, { String })); is(component, String); is(name, String); is(make, Function({ String, String }, { T })); is(told, results.ResultCallback(T))
+	--: returns(Running)
+	return add(place, random_bytes, component, name, function(added)
+		if added.discriminator == "done" then told(results.success(make(added.value, name))) else told(added) end
+	end)
+end
+
 function M.calendars(options)
 	--: is(options, Options)
 	--: returns(calendars.CalendarAccount)
@@ -74,15 +94,9 @@ function M.calendars(options)
 			local_time_zone = options.here, name = name, poll_ms = options.poll_ms, my_addresses = options.my_addresses })
 	end
 	return { list_calendars = function(told)
-		return list(place, "VEVENT", function(listed)
-			if listed.discriminator ~= "done" then return told(listed) end
-			local all = {}
-			--: is(all, List(calendars.Calendar))
-			for i, one in ipairs(listed.value) do all[i] = make(one.path, one.name) end
-			told(results.success(all))
-		end)
+		return list_dav_collections_as_objects(place, "VEVENT", make, told)
 	end, add_calendar = function(name, told)
-		return add(place, options.tools.random_bytes, "VEVENT", name, function(added) if added.discriminator == "done" then told(results.success(make(added.value, name))) else told(added) end end)
+		return add_dav_collection_as_object(place, options.tools.random_bytes, "VEVENT", name, make, told)
 	end }
 end
 
@@ -98,15 +112,9 @@ function M.tasks(options)
 			local_time_zone = options.here, name = name, poll_ms = options.poll_ms })
 	end
 	return { list_task_lists = function(told)
-		return list(place, "VTODO", function(listed)
-			if listed.discriminator ~= "done" then return told(listed) end
-			local all = {}
-			--: is(all, List(tasks.TaskList))
-			for i, one in ipairs(listed.value) do all[i] = make(one.path, one.name) end
-			told(results.success(all))
-		end)
+		return list_dav_collections_as_objects(place, "VTODO", make, told)
 	end, add_task_list = function(name, told)
-		return add(place, options.tools.random_bytes, "VTODO", name, function(added) if added.discriminator == "done" then told(results.success(make(added.value, name))) else told(added) end end)
+		return add_dav_collection_as_object(place, options.tools.random_bytes, "VTODO", name, make, told)
 	end }
 end
 
@@ -121,15 +129,9 @@ function M.address_books(options)
 		return kept_books.address_book({ dependencies = options.tools, card_store = dav_cards.create_card_store({ tools = options.tools, connection = options.connection, path = path, kind = "contacts" }), format = options.format, name = name, poll_ms = options.poll_ms })
 	end
 	return { list_address_books = function(told)
-		return list(place, "", function(listed)
-			if listed.discriminator ~= "done" then return told(listed) end
-			local all = {}
-			--: is(all, List(people.AddressBook))
-			for i, one in ipairs(listed.value) do all[i] = make(one.path, one.name) end
-			told(results.success(all))
-		end)
+		return list_dav_collections_as_objects(place, "", make, told)
 	end, add_address_book = function(name, told)
-		return add(place, options.tools.random_bytes, "", name, function(added) if added.discriminator == "done" then told(results.success(make(added.value, name))) else told(added) end end)
+		return add_dav_collection_as_object(place, options.tools.random_bytes, "", name, make, told)
 	end }
 end
 

@@ -5,6 +5,7 @@ local utf8 = require("unicode.utf8")
 local memories = require("bind.memory")
 local buffer_strings = require("windows.buffer_strings")
 local win = require("c.win")
+local percent_encoding = require("web.percent_encoding")
 
 -- Returns nil if the data can't be converted.
 --: FormatConverter = Function({ String }, { Optional(String) })
@@ -112,7 +113,7 @@ local function encode_file_list(uri_list)
 	for line in uri_list:gmatch("[^\r\n]+") do
 		local path = line:match("^file://localhost(/.*)$") or line:match("^file://(/.*)$")
 		if path then
-			path = path:gsub("%%(%x%x)", function(hex_digits) return string.char(tonumber(hex_digits, 16) or 0) end)
+			path = percent_encoding.decode(path)
 			native_paths[#native_paths + 1] = utf16_from_utf8((path:gsub("^/UNC/", "//"):gsub("^/(%a:)", "%1"):gsub("/", "\\"))) .. "\0\0"
 		elseif line:sub(1, 1) ~= "#" then return nil end
 	end

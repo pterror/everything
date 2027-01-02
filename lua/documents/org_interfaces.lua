@@ -6,8 +6,9 @@ local nested_markup = require("documents.nested_markup")
 local OrgParser = {} --: is_interface(OrgParser)
 -- Returns a Document that can be changed in place, and where its blocks and marks are in the text. Returns nil, nil and the reason if the
 -- text can't be parsed.
-function OrgParser.parse_org_text(org_text)
-	--: is(org_text, String)
+-- pause_if_slice_is_over: Called regularly, if it's given, so that a long text can be parsed in slices.
+function OrgParser.parse_org_text(org_text, pause_if_slice_is_over)
+	--: is(org_text, String); is(pause_if_slice_is_over, Optional(Function({}, {})))
 	--: returns(Optional(documents.Document), Optional(source_mapped_document.ParsedDocument), Optional(String))
 end
 

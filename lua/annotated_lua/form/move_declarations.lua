@@ -17,16 +17,10 @@ local patterns = require("annotated_lua.form.patterns")
 local rewrite = require("annotated_lua.form.rewrite")
 local source_file = require("annotated_lua.source_file")
 local syntax = require("annotated_lua.syntax")
+local list_edits = require("annotated_lua.form.list_edits")
 
 local walk = patterns.walk
 
-local function line_of(source, from) return tostring(source_file.place(source, from)):match("^%d+") end
-local function line_start(source, at)
-	while at > 1 and source:byte(at - 1) ~= 10 do at = at - 1 end
-	return at
-end
--- The last byte of the line that has this byte, with its line end
-local function line_end(source, at) return source:find("\n", at, true) or #source end
 
 -- The first name of `a`, `a.b` or `a.b.c`, and the one after it
 local function first_names(node)
@@ -127,11 +121,11 @@ return function(repository_reader)
 			return {}
 		end
 		local function add(node, subjects, from, to, is_local)
-			local block = { subjects = {}, node = node, from = line_start(source, from), to = to, is_local = is_local }
+			local block = { subjects = {}, node = node, from = list_edits.line_start(source, from), to = to, is_local = is_local }
 			for _, name in ipairs(subjects) do block.subjects[name] = true end
 			-- The comment lines directly above belong to it.
 			while block.from > 1 do
-				local above = line_start(source, block.from - 1)
+				local above = list_edits.line_start(source, block.from - 1)
 				local text = source:sub(above, block.from - 1)
 				if not text:find("^%-%-") or text:find("^%-%-:") then break end
 				block.from = above
@@ -149,22 +143,22 @@ return function(repository_reader)
 			local previous = blocks[#blocks]
 			if statement.type == "Annotation" then
 				-- What stands after a statement on its line says something about it.
-				if previous and line_start(source, statement.from) == line_start(source, previous.code_to or previous.to) then
+				if previous and list_edits.line_start(source, statement.from) == list_edits.line_start(source, previous.code_to or previous.to) then
 					previous.to = math.max(previous.to, statement.to)
 				else
 					for _, one in ipairs(statement.statements) do
 						local last = blocks[#blocks]
-						if last and line_start(source, one.from) <= last.to then
+						if last and list_edits.line_start(source, one.from) <= last.to then
 							for _, name in ipairs(subject_of(one, true)) do last.subjects[name] = true end
-							last.to = math.max(last.to, line_end(source, one.to))
+							last.to = math.max(last.to, list_edits.line_end(source, one.to))
 						else
-							add(one, subject_of(one, true), one.from, line_end(source, one.to))
+							add(one, subject_of(one, true), one.from, list_edits.line_end(source, one.to))
 						end
 					end
 				end
 			else
 				local subjects, is_local = subject_of(statement)
-				add(statement, subjects, statement.from, line_end(source, statement.to), is_local)
+				add(statement, subjects, statement.from, list_edits.line_end(source, statement.to), is_local)
 				blocks[#blocks].code_to = statement.to
 			end
 		end
@@ -179,7 +173,7 @@ return function(repository_reader)
 			return results[path]
 		end
 		local function add_problem(module, from, reason, to)
-			problems[#problems + 1] = { path = module.path, line = line_of(module.source, from), reason = reason, text = module.source:sub(from, to or from):match("[^\n]*") }
+			problems[#problems + 1] = { path = module.path, line = source_file.line(module.source, from), reason = reason, text = module.source:sub(from, to or from):match("[^\n]*") }
 		end
 		local function path_of(module)
 			return repository_reader.resolve("lua/", module) or "lua/" .. module:gsub("%.", "/") .. ".lua"
@@ -381,7 +375,7 @@ return function(repository_reader)
 				return edits_by_path[path]
 			end
 			local function add_place(from, to, move)
-				table.insert(result_of_file(path).places, { move = move, line = line_of(file.source, from), text = file.source:sub(line_start(file.source, from), line_end(file.source, to)):gsub("%s+$", "") })
+				table.insert(result_of_file(path).places, { move = move, line = source_file.line(file.source, from), text = file.source:sub(list_edits.line_start(file.source, from), list_edits.line_end(file.source, to)):gsub("%s+$", "") })
 			end
 			-- `M.a, M.b = a, b` no longer has what moved: the other files read it from its new module.
 			for _, statement in ipairs(is_source and file.chunk.body or {}) do
@@ -403,7 +397,7 @@ return function(repository_reader)
 						if targets[1] then
 							add_edit(edits_by_path[path], statement.from, statement.to, table.concat(targets, ", ") .. " = " .. table.concat(values, ", "))
 						else
-							add_edit(edits_by_path[path], line_start(file.source, statement.from), line_end(file.source, statement.to), "")
+							add_edit(edits_by_path[path], list_edits.line_start(file.source, statement.from), list_edits.line_end(file.source, statement.to), "")
 						end
 						add_place(statement.from, statement.to, moved.move)
 					end
@@ -454,11 +448,14 @@ return function(repository_reader)
 			for _, node in ipairs(file.nodes) do
 				if node.type == "Index" and node.key.type == "String" then is_followed[node.object] = true end
 			end
+			local function record_use_of_module_as_a_whole(path, file, node)
+				result_of_file(path).uses[#result_of_file(path).uses + 1] = { reason = "the module is used as a whole, which may reach what moved", line = source_file.line(file.source, node.from),
+					text = file.source:sub(list_edits.line_start(file.source, node.from), list_edits.line_end(file.source, node.from)):gsub("%s+$", "") }
+			end
 			for _, node in ipairs(file.nodes) do
 				local one = node.type == "Call" and not is_followed[node] and file.required_by_call[node]
 				if one and destination_of[one.file] then
-					result_of_file(path).uses[#result_of_file(path).uses + 1] = { reason = "the module is used as a whole, which may reach what moved", line = line_of(file.source, node.from),
-						text = file.source:sub(line_start(file.source, node.from), line_end(file.source, node.from)):gsub("%s+$", "") }
+					record_use_of_module_as_a_whole(path, file, node)
 				end
 			end
 			-- A file can load a module by another function than `require`, such as a program with its own loader. That isn't followed, so nothing can be moved from under it.
@@ -494,8 +491,7 @@ return function(repository_reader)
 					local required = file.requires[declaration]
 					local is_own_declaration = declaration == node
 					if required and destination_of[required.file] and not is_member_read[node] then
-						result_of_file(path).uses[#result_of_file(path).uses + 1] = { reason = "the module is used as a whole, which may reach what moved", line = line_of(file.source, node.from),
-							text = file.source:sub(line_start(file.source, node.from), line_end(file.source, node.from)):gsub("%s+$", "") }
+						record_use_of_module_as_a_whole(path, file, node)
 					end
 					if moved and declaration.name == node.name then
 						-- A reference to a moved local or type
@@ -619,7 +615,7 @@ return function(repository_reader)
 				if block.node.type ~= "Annotation" and source_module.annotated[block.node] and not text:find("^%s*%-%-") then text = "--: " .. text:gsub("^%s+", "") end
 				if text:sub(-1) ~= "\n" then text = text .. "\n" end
 				parts[#parts + 1] = text
-				table.insert(result_of_file(source_module.path).places, { move = block.destination.move, line = line_of(source_module.source, block.node.from), text = source_module.source:sub(block.node.from, block.node.to):match("[^\n]*") })
+				table.insert(result_of_file(source_module.path).places, { move = block.destination.move, line = source_file.line(source_module.source, block.node.from), text = source_module.source:sub(block.node.from, block.node.to):match("[^\n]*") })
 				edits_by_path[source_module.path] = edits_by_path[source_module.path] or {}
 				local to = block.to
 				local blank = source_module.source:match("^[ \t]*\n()", to + 1)
@@ -704,7 +700,7 @@ return function(repository_reader)
 							end
 						end
 						if was_used and not is_used then
-							add_edit(edits, line_start(file.source, one.statement.from), line_end(file.source, one.statement.to), "")
+							add_edit(edits, list_edits.line_start(file.source, one.statement.from), list_edits.line_end(file.source, one.statement.to), "")
 						end
 					end
 				end
@@ -724,15 +720,15 @@ return function(repository_reader)
 						end
 					end
 					if last then
-						local at = line_end(file.source, last.to) + 1
+						local at = list_edits.line_end(file.source, last.to) + 1
 						add_edit(edits, at, at - 1, table.concat(head, "\n") .. "\n")
 					else
-						local at = line_start(file.source, (first or file.chunk.body[1]).from)
+						local at = list_edits.line_start(file.source, (first or file.chunk.body[1]).from)
 						add_edit(edits, at, at - 1, table.concat(head, "\n") .. "\n")
 					end
 				end
 				if destination then
-					local at = line_start(file.source, file.return_statement.from)
+					local at = list_edits.line_start(file.source, file.return_statement.from)
 					local exports = interface_export_lines(destination)
 					add_edit(edits, at, at - 1, texts[path] .. "\n" .. (exports ~= "" and exports .. "\n" or ""))
 				end

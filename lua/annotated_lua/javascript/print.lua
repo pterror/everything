@@ -155,6 +155,7 @@ function expressions.name(node) return binding_name(node.binding) end
 function expressions.global(node) return node.name end
 function expressions.this() return "this" end
 function expressions.undefined() return "undefined" end
+function expressions.null() return "null" end
 function expressions.string(node) return quoted(node.value) end
 function expressions.number(node) return node.text or number_text(node.value) end
 function expressions.boolean(node) return tostring(node.value) end
@@ -285,7 +286,9 @@ end
 local function docs_of(all)
 	local lines = {}
 	for index, line in ipairs(all) do
-		lines[index] = type(line) == "table" and line[1] .. binding_name(line[2]) .. line[3] or line
+		local text = type(line) == "table" and line[1] .. binding_name(line[2]) .. line[3] or line
+		-- TypeScript reads no tags after a ``` in JSDoc until a second one.
+		lines[index] = (text:gsub("```", "\\`\\`\\`"))
 	end
 	if #lines == 1 then
 		return { "/** " .. lines[1] .. " */", HARD }

@@ -6,6 +6,7 @@
 --     measure(text, size) -> the width and height of such a text on a board
 --     go_on() -> makes what was left out, for so long again; whether that is all. Then it can be drawn
 local boards = require("boards.board")
+local displayed_text = require("boards.displayed_text")
 local display = require("draw.display_list")
 local harfbuzz = require("text.harfbuzz")
 local layouts = require("text.layout")
@@ -55,6 +56,7 @@ function M.new(font, now_ms)
 	--: returns(Drawn)
 	local known = weak_map() --: is(known, Map(Item, Kept))
 	local by_what = weak_map() --: is(by_what, Map(boards.ItemContent, Kept))
+	local kept_text_bytes = 0
 	local function laid(words, width)
 		--: is(words, painting.Words); is(width, Number)
 		--: returns(layouts.TextLayout)
@@ -98,12 +100,13 @@ function M.new(font, now_ms)
 	end
 
 	-- What was left out: from `at` on it isn't made yet.
-	local left, at, how, how_scale = {}, 1, nil, 1 --: is(left, List(Item)); is(how, Optional(BoardRenderOptions))
-	local function made(item, look, scale)
-		--: is(item, Item); is(look, BoardRenderOptions); is(scale, Number)
+	local left, at, how, left_shape_text_padding = {}, 1, nil, nil --: is(left, List(Item)); is(how, Optional(BoardRenderOptions)); is(left_shape_text_padding, Optional(Number))
+	local item_ids_with_unreadable_text = {} --: is(item_ids_with_unreadable_text, Set(String))
+	local function made(item, shape_text_padding, look)
+		--: is(item, Item); is(shape_text_padding, Optional(Number)); is(look, BoardRenderOptions)
 		--: returns(Optional(Kept), Boolean, Optional(Function({}, { Kept })))
 		local there, image, why = painting.get_item_resources(item, look.sources)
-		local is_far, before = painting.is_text_too_small(item, scale), known[item]
+		local is_far, before = item_ids_with_unreadable_text[item.id] == true, known[item]
 		if not before then
 			-- The same one at another place.
 			local other = by_what[item.content]
@@ -114,7 +117,8 @@ function M.new(font, now_ms)
 			local place = item.rectangle
 			local new = { look = item.style, x = place.x, y = place.y, width = place.width, height = place.height, list = display.new(), is_far = is_far, colors = look.colors, halo = look.text_halo, there = there, image = image, why = why } --: is(new, Kept)
 			known[item], by_what[item.content] = new, new
-			painting.item(pen_on(new.list, look.text_halo), item, look.colors, look.sources, is_far)
+			if not is_far then kept_text_bytes = kept_text_bytes + displayed_text.count_displayed_text_bytes(item) end
+			painting.item(pen_on(new.list, look.text_halo), item, shape_text_padding, look.colors, look.sources, is_far)
 			return new
 		end
 	end
@@ -127,7 +131,7 @@ function M.new(font, now_ms)
 		while look and at <= #left and now_ms() < until_ms do
 			local item = left[at]
 			if item then
-				local _, _, make = made(item, look, how_scale)
+				local _, _, make = made(item, left_shape_text_padding, look)
 				if make then make() end
 			end
 			at = at + 1
@@ -142,10 +146,13 @@ function M.new(font, now_ms)
 			if run and moved then all:group(run, { transform = { a = 1, b = 0, c = 0, d = 1, e = moved.dx, f = moved.dy } }) end
 			run = nil
 		end
-		left, at, how, how_scale = {}, 1, look, scale
+		left, at, how, left_shape_text_padding = {}, 1, look, board.shape_text_padding
+		if kept_text_bytes > displayed_text.MAX_KEPT_TEXT_BYTES then known, by_what, kept_text_bytes = weak_map(), weak_map(), 0 end
+		local visible_items = painting.visible(board, area, scale, moved)
+		item_ids_with_unreadable_text = painting.find_items_with_unreadable_text(visible_items, scale)
 		if look.background_color then all:shape({ x = area.x, y = area.y, width = area.w, height = area.h }, look.background_color) end
-		for _, item in ipairs(painting.visible(board, area, scale, moved)) do
-			local before, _, make = made(item, look, scale)
+		for _, item in ipairs(visible_items) do
+			local before, _, make = made(item, board.shape_text_padding, look)
 			if make and now_ms() > until_ms then left[#left + 1], is_whole = item, false elseif make then before = make() end
 			if not before then continue end
 			local place, opacity = item.rectangle, item.style.opacity

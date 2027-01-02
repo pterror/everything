@@ -73,7 +73,7 @@ return function(data_loss_json_codec, file_byte_range_codec, o)
 					local out = { bounds_min = now.bounds_min, bounds_max = now.bounds_max, warnings = lacks_of(now.warnings), subscribe_to_changes = function(callback)
 						now.subscribe_to_changes(callback)
 						on_pixels_needed[#on_pixels_needed + 1] = callback
-					end, load = nil, draw = function(projection, w, h, drawn)
+					end, load = nil, set_avatar_pose = now.set_shown_avatar_pose, draw = function(projection, w, h, drawn)
 						--: is(projection, cameras.Projection); is(w, Number); is(h, Number); is(drawn, Function({ Boolean, Optional(String), Optional(Number) }, {}))
 						now.draw(projection, w, h, { needs_pixel_image = frame_image.needs_pixel_image, can_use_shared_gpu_image = true }, function(frame, stops, frame_draw_duration_ms)
 							if frame and is_closed then
@@ -89,7 +89,7 @@ return function(data_loss_json_codec, file_byte_range_codec, o)
 					done(out, nil)
 				end)
 			end
-			told({ cameras = model.cameras, front = model.scene.front, warnings = lacks_of(model.warnings), create_renderer = show, surface = function(is, wants)
+			told({ cameras = model.cameras, front = model.scene.front, avatar_scene = model.scene.avatar and model.scene or nil, warnings = lacks_of(model.warnings), create_renderer = show, surface = function(is, wants)
 				local wanted_w, wanted_h = 0, 0
 				local draw = function(list, w, h, _, status)
 					local scale = status.pixels_per_unit or 1

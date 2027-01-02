@@ -11,36 +11,13 @@ local pictures = require("image.image_reader")
 local support = ...
 local eq, memory, c = support.eq, support.memory, support.libc
 
-local function fail(why) error(why, 0) end
-local sockets, _, pair = support.connections(fail)
-local idle, other_end = pair()
+local locked_process_harness = require("pdog_tests.locked_process_test_harness")(support)
+local sockets, signal, started, wait = locked_process_harness.socket_event_loop, locked_process_harness.signal_process, locked_process_harness.started_processes, locked_process_harness.wait_for_answer
+local wait_until = locked_process_harness.wait_until
+local fail, idle = locked_process_harness.raise_error, locked_process_harness.idle_socket
 local function read_file(path) return (support.files.read_file(path)) end
-local start, signal = support.locked(sockets, fail)
-local started = {}
-local its = pictures.create_image_reader({ files = support.files, memory = memory, root = support.root, event_loop = sockets, now_ms = support.now_ms, start_process = function(work)
-	local process, why = start(work)
-	started[#started + 1] = process
-	return process, why
-end })
+local its = pictures.create_image_reader({ files = support.files, memory = memory, root = support.root, event_loop = sockets, now_ms = support.now_ms, start_process = locked_process_harness.start_process })
 
-local function wait_until(is_done)
-	local give_up = support.now_ms() + 60000
-	while not is_done() do
-		assert(other_end.fd and support.now_ms() < give_up, "nothing happens")
-		idle:receive(16, 20)
-	end
-end
--- What ask(done) gives to done.
-local function wait(ask)
-	local value, why, is_done
-	ask(function(...)
-		value, why = ...
-		is_done = true
-	end)
-	assert(not is_done, "it was there before the request")
-	wait_until(function() return is_done end)
-	return value, why
-end
 local function path_of(name) return support.root .. "/data/tests/picture/" .. name end
 local function open(from) return assert(wait(function(done) its.open_image(type(from) == "string" and { path = path_of(from) } or from, done) end)) end
 local function read(picture, options) return assert(wait(function(done) picture:read(options or {}, done) end)) end
@@ -482,7 +459,7 @@ function T.half_a_file_shows_what_is_there()
 end
 
 function T.many_at_once()
-	started = {}
+	locked_process_harness.forget_started_processes()
 	local count, most = 0, 0
 	local requests = {}
 	for i = 1, 14 do
@@ -523,7 +500,7 @@ function T.more_that_are_open_than_processes()
 end
 
 function T.a_process_that_ends_is_an_error_and_then_there_is_a_new_one()
-	started = {}
+	locked_process_harness.forget_started_processes()
 	local picture = open("four.jpg")
 	signal(started[1], c.SIGKILL)
 	local image = wait(function(done) picture:read({}, done) end)

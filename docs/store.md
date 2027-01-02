@@ -9,8 +9,37 @@ Times were measured on a Ryzen 9 9900X with btrfs under heavy load, so treat the
 - A thing is an id and the statements about it. A statement has an address (thing, field, source, item) and a value. The source is empty for the user, otherwise a program's name. A program's statements are stored beside the user's and never replace them.
 - The current state never depends on history or sync, so both can be thinned out or lost.
 - A change's description refers to values instead of copying them, so erased data can't survive in it.
-- Overwritten values are kept; of long values only the replaced part. A year of saving a long text every 5 seconds for 8 hours a day, plus 2,000 other changes a day, takes 164 MB.
+- Overwritten values are kept; of long texts and long structured data only the replaced part. A year of saving a long text every 5 seconds for 8 hours a day, plus 2,000 other changes a day, takes 164 MB.
 - All text is UTF-8.
+
+## Structured data
+
+A field can hold lists, records, texts, numbers, booleans, and references to objects and contents, such as formatted text. It's one value: a change replaces all of it, and two authors' data isn't merged.
+
+- A reference is the `structured_data_reference` of a thing or content that the store handed out, and reads as a function that returns the thing or content. Knowing an id gives no access. It's a function because every list and record is a plain table, so nothing else can be taken for a reference.
+- Queries by links find references in the same field. Erasing and unused contents treat them like links and content fields.
+- Search finds the texts, joined per field. It leaves out field names, numbers, and the values of fields named `discriminator`, which say what kind of record it is. Other fixed words, such as a text style, are found until types say what is text.
+- The fields with a fixed meaning (`of`, `where`, `on`, `quote`, `gone`, `kind`, `title`) hold none.
+
+### Encoding
+
+`lua/object_store/record_encoding.lua` defines the bytes. Data that has been written with it has to stay readable. The choices:
+
+- **An edit changes bytes only where it is.** History keeps an old value as what lies between the common beginning and the common end of it and the next version. So nothing states the length or position of something else: no length prefixes, no tables of keys or references in front. Texts end with the byte 255, which UTF-8 never has.
+- **Equal data has equal bytes** (fields are ordered by name), so saving what hasn't changed writes nothing.
+- **References are found without decoding:** each begins with the byte 254, which occurs nowhere else.
+- **Older versions can use the store.** The difference has the format that texts already used, and a version without structured data applies it to any bytes. Because of that, there is only one replaced part per version: two edits far apart between two saves keep nearly everything between them, up to a whole copy. Typing changes one place.
+
+A record repeats its field names, about 100 bytes for a paragraph with one mark.
+
+### Older versions
+
+The format number is still 6. A version without structured data reads nothing from such a field, and keeps the value through changes, undo, restoring and copying of the history. It overwrites it with a whole copy in the history, and erases it with everything else. It doesn't know the two tables for structured data (`objects_with_structured_data`, `structured_data_references`), so:
+
+- what it indexes lacks the texts, and references in what it overwrote or restored are outdated;
+- what it erases leaves the numbers of the referenced objects in `structured_data_references`.
+
+The next time this version opens the store, or sees that another process wrote, it makes both up in the background. A version that runs at the same time can index an object again without its texts, and that lasts until the object is written again.
 
 ## Access and undo
 
@@ -31,7 +60,7 @@ Undo reverts the last change made in one undo history, also after a restart, and
 Deleting keeps the history, so it can be undone. `erase_objects` removes things for good: values, history (by all authors), parts, links, list and index entries, and contents that nothing else has ever referred to. Only the store manager has it, so a program that is handed a store can't erase anything. The caller asks the person first, or follows a rule they set.
 
 - SQLite overwrites deleted data (`secure_delete`), then the content files are deleted and the write-ahead log is emptied. This finishes a moment after the change, later under heavy writing, and after a crash at the next start.
-- The id, the fact and time of erasure, and links from other things remain. Change descriptions show "…" for its values.
+- The id, the fact and time of erasure, and links and references from other things remain. Change descriptions show "…" for its values.
 - Undo skips what was erased and reports it.
 - Not covered: SSDs and file systems such as btrfs write to new places, so old bytes can remain until reused. Backups and snapshots keep what they have. Stores converted from format 5 can have old copies in unused parts of the file (`VACUUM INTO` leaves them behind), and their older contents are never deleted.
 - When sync exists, erasing has to reach the other devices.
@@ -65,6 +94,7 @@ Large contents are files in `<store>-contents/`, named by their SHA-256; the dat
 
 No store operation should block a window.
 
+- Structured data is encoded, and written whole, at once. With formatted text of 270 KB a save after typing takes 3.6 ms (median; longest of 200: 19 ms). With 1.4 MB it takes 27 ms (median), 99 of 100 saves take under 60 ms, and single saves of 1,100 took 100 to 430 ms, with the disk shared with other work. Indexing takes 50 ms and 0.3 s in the background, during which changes wait. A save adds about 8 bytes to the history, and one in 1,000 a whole copy.
 - Large lists fill over time until `is_done`; after large changes the old list stays until the new one is ready. Poll every 20 ms. While a list is sorted by a field for the first time, it is ordered by title.
 - While another process writes, a change is tried for 50 ms and then queued. `close` waits until 5 seconds pass without progress; what is still queued then is lost and reported. Killing the program loses the queue.
 - Very large changes run in slices of about 30 ms and remain one change. Readers see the earlier state until it's done, other changes wait, and a failure leaves nothing changed.
@@ -86,7 +116,7 @@ Anything else can be converted by exporting and rewriting a store. These affect 
 2. A statement's address: thing, field, source, item.
 3. A change has a number and a place, and no number is reused. A copy restored from a backup is a new place.
 4. "Seen" means everything from a place up to a number.
-5. Value types: text, number, boolean, link, content, nothing. More can be added.
+5. Value types: text, number, boolean, link, content, structured data, nothing. More can be added.
 6. A field never changes its meaning or type. A new meaning needs a new name.
 7. A version keeps and passes on what it doesn't understand.
 8. A content is named by the SHA-256 of its bytes.

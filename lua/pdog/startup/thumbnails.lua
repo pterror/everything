@@ -54,7 +54,7 @@ return function(open_preview_cache, memory_allocator, app_settings, log_message,
 	end
 	local made = { around = around, forget = function(paths)
 		--: is(paths, List(String))
-		for _, path in ipairs(paths) do kept.forget_previews(path) end
-	end } --: is(made, smalls.Kept)
+		kept.forget_previews(paths)
+	end, finish_forgetting_thumbnails = function() kept.finish_forgetting_previews() end } --: is(made, smalls.Kept)
 	return made
 end

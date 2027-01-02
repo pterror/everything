@@ -20,17 +20,6 @@ local PRIORITIES = { { "high", "🔺" }, { "high", "⏫" }, { "normal", "🔼" }
 local AGAIN = "🔁"
 local DATE = "%s*(%d%d%d%d)%-(%d%d)%-(%d%d)"
 
-local function day_of(year, month, day)
-	--: is(year, Optional(String)); is(month, Optional(String)); is(day, Optional(String))
-	--: returns(Optional(days.Day))
-	local own = { year = tonumber(year or "") or 0, month = tonumber(month or "") or 0, day = tonumber(day or "") or 0 } --: is(own, days.Day)
-	return days.is_valid_day(own) and own or nil
-end
-local function date_written(day)
-	--: is(day, days.Day)
-	--: returns(String)
-	return ("%04d-%02d-%02d"):format(day.year, day.month, day.day)
-end
 -- The date behind such a sign, and the text without both.
 local function take_date(text, name)
 	--: is(text, String); is(name, String)
@@ -40,12 +29,20 @@ local function take_date(text, name)
 	for _, one in ipairs(DATES) do
 		if one[1] == name then
 			text = text:gsub("%s*" .. (one[2] or "") .. "\239?\184?\143?" .. DATE, function(year, month, day)
-				found = found or day_of(tostring(year), tostring(month), tostring(day))
+				found = found or days.create_day_if_date_exists(tostring(year), tostring(month), tostring(day))
 				return ""
 			end)
 		end
 	end
 	return found, text
+end
+
+-- Why this can't be the title of a task in a text, or nil.
+function M.find_task_title_problem(title)
+	--: is(title, String)
+	--: returns(Optional(String))
+	if title:find("[\r\n]") or not title:find("%S") then return "a task has to be a single line of text" end
+	return nil
 end
 
 function M.read(markdown_parser, box, take_tag)
@@ -96,7 +93,7 @@ function M.apply_task_change(markdown_serializer, content, task, doing, take_tag
 	elseif doing.discriminator == "finish" then
 		if not task.is_done then
 			box = "x"
-			if uses_dates then text = text .. " ✅ " .. date_written((clock.local_time_from_unix_seconds(clock.now_unix_seconds()))) end
+			if uses_dates then text = text .. " ✅ " .. days.format_day_as_iso_8601_date((clock.local_time_from_unix_seconds(clock.now_unix_seconds()))) end
 		end
 	elseif doing.discriminator == "reopen" then
 		box = " "
@@ -122,7 +119,8 @@ function M.apply_task_change(markdown_serializer, content, task, doing, take_tag
 				if not tag or ends ~= #one + 1 then return nil, ("%q can't be a tag there"):format(one) end
 			end
 		end
-		if title and (title:find("[\r\n]") or not title:find("%S")) then return nil, "a task has to be a single line of text" end
+		local title_problem = title and M.find_task_title_problem(title)
+		if title_problem then return nil, title_problem end
 		if title or labels then
 			head = noted.markdown_from_plain_text(markdown_serializer, title or task.title)
 			for _, one in ipairs(labels or task.labels) do head = head .. " #" .. one end
@@ -134,7 +132,7 @@ function M.apply_task_change(markdown_serializer, content, task, doing, take_tag
 		if due or changes.is_without_due then
 			local _, without = take_date(tail, "due")
 			tail = without
-			if due and due.discriminator == "day" then tail = tail .. " 📅 " .. date_written(due.day) end
+			if due and due.discriminator == "day" then tail = tail .. " 📅 " .. days.format_day_as_iso_8601_date(due.day) end
 		end
 		text = head .. tail
 	end

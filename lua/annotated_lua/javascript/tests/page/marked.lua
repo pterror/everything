@@ -192,7 +192,8 @@ function M.run(seed, count, line)
 			return { discriminator = "button", key = key, style_rule = look(), state_names = states(), text = text(), accessible_name = maybe(text()), picture_name = maybe("cat"), press = nothing,
 				is_disabled = roll(3) == 1, shortcuts = roll(2) == 1 and { KEYS[roll(#KEYS)] or "", "delete" } or nil, list_menu_items = menu(), opened_dialog_key = maybe("a dialog"), closed_dialog_key = maybe("a dialog") }
 		elseif kind == 6 then
-			local checked = ({ "true", "false", "mixed" })[roll(3)] or "false"
+			local picked = roll(3)
+			local checked = picked == 1 and "true" or picked == 3 and "mixed" or "false"
 			return { discriminator = "check", key = key, style_rule = look(), state_names = states(), text = text(), checked_state = checked, set_checked = nothing, is_disabled = roll(3) == 1 }
 		elseif kind == 7 then
 			local all = source()

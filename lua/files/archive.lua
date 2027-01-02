@@ -775,30 +775,19 @@ local function create_folder_content(options, archive_file, listing)
 			end, callback, continuation)
 		end
 		-- A name that contains "/" would be a different path.
-		local function run_if_name_is_valid(base_name, callback, continuation)
-			--: is(base_name, String)
-			--: is(callback, Function({ results.ErrorResult }, {}))
-			--: is(continuation, Function({}, { Operation }))
-			--: returns(Operation)
-			local error_message = folders.find_name_error(base_name)
-			if not error_message then return continuation() end
-			local error_result = results.failed(error_message)
-			event_loop.schedule(function() callback(error_result) end, event_loop.now_ms())
-			return { cancel = function() end }
-		end
 		if can_change then
 			folder.add_file = function(file, callback)
-				return run_if_name_is_valid(file.name, callback, function() return add_item(create_added_file(get_entry_path(file.name), nil, file.content, nil), callback, function() callback(results.success(get_file_entry(get_entry_path(file.name)))) end) end)
+				return folders.run_continuation_if_file_name_is_valid(event_loop, file.name, callback, function() return add_item(create_added_file(get_entry_path(file.name), nil, file.content, nil), callback, function() callback(results.success(get_file_entry(get_entry_path(file.name)))) end) end)
 			end
 			folder.add_folder = function(base_name, callback)
-				return run_if_name_is_valid(base_name, callback, function()
+				return folders.run_continuation_if_file_name_is_valid(event_loop, base_name, callback, function()
 					return add_item({ path = get_entry_path(base_name), discriminator = "folder", link_target = nil, hard_link_target = nil, is_program = false, size_bytes = 0, content = "" }, callback, function() callback(results.success(factory.create_subfolder(get_entry_path(base_name)))) end)
 				end)
 			end
 			if codec.can_store_links then
 				folder.add_link = function(new_link, callback)
 					if new_link.link_target == "" or new_link.link_target:find("%z") then return results.deliver_later(event_loop, callback, results.failed("the target of the link is invalid")) end
-					return run_if_name_is_valid(new_link.name, callback, function()
+					return folders.run_continuation_if_file_name_is_valid(event_loop, new_link.name, callback, function()
 						return add_item({ path = get_entry_path(new_link.name), discriminator = "link", link_target = new_link.link_target, hard_link_target = nil, is_program = false, size_bytes = nil, content = nil }, callback, function()
 							callback(results.success(create_link_entry(get_entry_path(new_link.name), assert((current_state.items_by_path[get_entry_path(new_link.name)])))))
 						end)
@@ -807,7 +796,7 @@ local function create_folder_content(options, archive_file, listing)
 			end
 			if codec.can_store_hard_links then
 				folder.add_hard_link = function(new_hard_link, callback)
-					return run_if_name_is_valid(new_hard_link.name, callback, function()
+					return folders.run_continuation_if_file_name_is_valid(event_loop, new_hard_link.name, callback, function()
 						local target_file_path = object_locations.find_file_path(new_hard_link.file) or ""
 						return change_archive(function()
 							local kept_items, error_message = list_items_if_name_is_free(new_hard_link.name)
@@ -824,7 +813,7 @@ local function create_folder_content(options, archive_file, listing)
 		end
 		if can_write_in_chunks then
 			folder.add_file_in_chunks = function(file, callback)
-				return run_if_name_is_valid(file.name, callback, function()
+				return folders.run_continuation_if_file_name_is_valid(event_loop, file.name, callback, function()
 					return create_untyped_writer(function() return list_items_if_name_is_free(file.name) end, create_added_file(get_entry_path(file.name), nil, nil, file.size_bytes), callback, function(untyped_writer)
 						callback(results.success(create_content_writer(untyped_writer, function() return get_file_entry(get_entry_path(file.name)) end)))
 					end)

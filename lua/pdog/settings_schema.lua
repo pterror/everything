@@ -475,10 +475,10 @@ local function read_views(at)
 	--: returns(Views)
 	local out = {} --: is(out, Views)
 	for _, one in ipairs(format_names.formats) do out[one.id] = optional(at, one.id, choice({ "tree", "text" }), one.label .. " files. Default: tree, or text for large files.", { unset = "by size" }) end
-	for _, one in ipairs({ { id = "markdown", label = "Markdown" }, { id = "html", label = "HTML" }, { id = "org", label = "Org" } }) do
+	for _, one in ipairs({ { id = "markdown", label = "Markdown" }, { id = "html", label = "HTML" }, { id = "org", label = "Org" }, { id = "rst", label = "reStructuredText" }, { id = "asciidoc", label = "AsciiDoc" } }) do
 		out[one.id] = optional(at, one.id, choice({ "formatted", "text" }), one.label .. " files. Default: formatted, or text for very large files.", { unset = "by size" })
 	end
-	out.board = optional(at, "board", choice({ "board", "text" }), "Excalidraw and JSON Canvas files. Default: board.", { unset = "board" })
+	out.board = optional(at, "board", choice({ "board", "text" }), "Excalidraw, tldraw and JSON Canvas files. Default: board.", { unset = "board" })
 	out.character_card = optional(at, "character_card", choice({ "card", "file" }), "Character cards, in a PNG or as JSON. card: formatted. Default: as the picture or the JSON.", { unset = "file" })
 	out.sillytavern_chat = optional(at, "sillytavern_chat", choice({ "chat", "file" }), "SillyTavern chats (JSON Lines). chat: formatted. Default: as JSON Lines.", { unset = "file" })
 	for _, one in ipairs({ { id = "csv", label = "CSV" }, { id = "tsv", label = "TSV" } }) do out[one.id] = optional(at, one.id, choice({ "table", "text" }), one.label .. " files. Default: table.", { unset = "table" }) end
@@ -517,7 +517,10 @@ function WebAccess.read(at)
 	local block = setting(at, "block", web_rules.BLOCKED, {}, "Never loaded, even if “allow” matches. An error in it blocks everything until it's fixed.")
 	local allow = setting(at, "allow", web_rules.ALLOWED, {}, "Loaded from the web without asking, such as images in a document. An empty entry, {}: everything.")
 	-- What isn't known may be a misspelled `block`.
-	if declared.has_mistake(at, "everything is blocked until this is fixed") then block.value = { {} } end
+	if declared.has_mistake(at, "everything is blocked until this is fixed") then
+		local matches_everything = { {} } --: is(matches_everything, List(web_rules.Rule))
+		block.value = matches_everything
+	end
 	return setmetatable({ allow = allow, block = block }, WebAccess)
 end
 
@@ -636,6 +639,19 @@ function Sound.read(at)
 	}, Sound)
 end
 
+local KeySounds = {}
+KeySounds.__index = KeySounds
+function KeySounds.read(at)
+	--: is(at, At)
+	--: returns(KeySounds)
+	return setmetatable({
+		play_key_sounds_in_all_apps = setting(at, "play_key_sounds_in_all_apps", SWITCH, false, "Play the sound pack while any app has the keyboard. Needs the key sound service (docs/key_sounds.md)."),
+		key_sound_pack_folder = setting(at, "key_sound_pack_folder", TEXT, "", "Folder of the Mechvibes sound pack, absolute or starting with ~/."),
+		key_sound_volume_percent = setting(at, "key_sound_volume_percent", whole(0, 100), 100, "Volume of the key sounds."),
+		play_random_key_sounds = setting(at, "play_random_key_sounds", SWITCH, false, "Each key press plays a random one of the pack's key sounds, so that a recording of the sound doesn't show which key was pressed."),
+	}, KeySounds)
+end
+
 local OPENS_IN = { "same_tab", "new_tab", "new_window" } --: is(OPENS_IN, List(String))
 local Tabs = {}
 Tabs.__index = Tabs
@@ -660,7 +676,7 @@ function Desktop.read(at)
 		global_search_shortcut = setting(at, "global_search_shortcut", SWITCH, false, "Ask the desktop for a global shortcut that opens the search window."),
 		tray_icon = setting(at, "tray_icon", SWITCH, true, "An icon in the tray while the app runs. Not every desktop has a tray: GNOME needs an extension for it."),
 
-		controls_beside_windows = setting(at, "controls_beside_windows", choice({ "by_desktop", "popups", "part_of_window" }), "by_desktop", "Controls beside a window. popups: popups; some desktops draw them above all windows. part_of_window: part of a floating window, stacked with it; needs a desktop that reports window positions. by_desktop: part_of_window on Sway, popups elsewhere."),
+		controls_beside_windows = setting(at, "controls_beside_windows", choice({ "by_desktop", "popups", "part_of_window" }), "by_desktop", "Controls beside a window. popups: popups; some desktops draw them above all windows. part_of_window: part of a floating window, stacked with it; needs a desktop that reports window positions. by_desktop: part_of_window on Sway, popups elsewhere. On X11, they are always popups."),
 		global_shortcuts = setting(at, "global_shortcuts", TEXTS, {}, "Actions that get a global shortcut from the desktop, such as [\"shelf\", \"capture_screen\"]. On a desktop without global shortcuts, bind a key to a command such as: pdog do shelf"),
 	}, Desktop)
 end
@@ -682,6 +698,16 @@ end
 
 local NOTATIONS, SHOWN = {}, {} --: is(NOTATIONS, List(String)); is(SHOWN, List(String))
 for i, one in ipairs(notations.all_notations) do NOTATIONS[i], SHOWN[i] = one.id, one.id .. ": " .. one.label end
+
+local ExtensionSettings = {}
+ExtensionSettings.__index = ExtensionSettings
+function ExtensionSettings.read(at)
+	--: is(at, At)
+	--: returns(ExtensionSettings)
+	return setmetatable({
+		check_for_extension_updates_daily = setting(at, "check_for_extension_updates_daily", SWITCH, false, "Check for extension updates once a day. This sends the list of your extensions to their marketplaces. Updates are marked in the Extensions list and not installed."),
+	}, ExtensionSettings)
+end
 
 local Settings = {}
 Settings.__index = Settings
@@ -710,11 +736,13 @@ function Settings.read(at)
 		text_checking = TextChecking.read(section(at, "text_checking", "Installed programs that check a text while it's open, such as ShellCheck.")),
 		code_help = CodeHelp.read(section(at, "code_help", "Installed programs that know a programming language, such as clangd.")),
 		clipboard_history = ClipboardHistory.read(section(at, "clipboard_history", "Clipboard history.")),
+		extensions = ExtensionSettings.read(section(at, "extensions", "Extensions of other apps.")),
 		sharing = Sharing.read(section(at, "sharing", "Sharing with other devices.")),
 		search_index = SearchIndex.read(section(at, "search_index", "Search in file contents.")),
 		notebooks = named(at, "notebooks", Notebook.read, {}, "Folders with notes, with the path as the name."),
 		saved_servers = named(at, "saved_servers", SavedServer.read, {}, "Folders on servers that the search window offers, with the name as shown."),
 		sound = Sound.read(section(at, "sound", "Volume of videos and sounds.")),
+		key_sounds = KeySounds.read(section(at, "key_sounds", "Sounds of a mechanical keyboard while typing in any app. An administrator can lock these settings.")),
 		magnifier = Magnifier.read(section(at, "magnifier", "The magnifier.")),
 		desktop = Desktop.read(section(at, "desktop", "The desktop around the windows.")),
 		notifications = Notifications.read(section(at, "notifications", "Where notifications are shown.")),

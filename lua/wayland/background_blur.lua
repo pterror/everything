@@ -1,12 +1,13 @@
 -- Lets the compositor blur what is behind a translucent window, through ext-background-effect-v1 (wayland-protocols, staging) or KWin's
 -- older org_kde_kwin_blur (plasma-wayland-protocols).
+local blur_rectangles = require("window.blur_rectangles")
 local connections = require("wayland.connection")
 local display_lists = require("draw.display_list")
 local popups = require("window.popup")
 local wire = require("wayland.wire_format")
 
 local u32, read_u32 = wire.u32, wire.read_u32
-local ceil, floor, min, sqrt = math.ceil, math.floor, math.min, math.sqrt
+local ceil, floor = math.ceil, math.floor
 
 local M = {}
 
@@ -52,30 +53,16 @@ function BackgroundBlur:create_for_another_surface()
 		effect_id = nil, sent_areas = nil, is_supported = self.is_supported }, BackgroundBlur)
 end
 
--- Returns the id of a wl_region. Regions consist of rectangles, so rounded corners need one per row of pixels.
+-- Returns the id of a wl_region.
 local function create_region(self, rounded_rects, excluded_rect)
 	--: is(self, BackgroundBlur); is(rounded_rects, List(popups.RoundedRect)); is(excluded_rect, Optional(display_lists.LogicalRect))
 	--: returns(Number)
 	local connection = self.connection
 	local region_id = connection:new_id()
 	connection:send(self.compositor_id, 1, u32(region_id)) -- create_region
-	local function add(x, y, width, height)
-		--: is(x, Number); is(y, Number); is(width, Number); is(height, Number)
-		--: returns()
-		if width > 0 and height > 0 then connection:send(region_id, 1, u32(x) .. u32(y) .. u32(width) .. u32(height)) end
-	end
-	for _, rect in ipairs(rounded_rects) do
-		local x, y = ceil(rect.x), ceil(rect.y)
-		local width, height = floor(rect.x + rect.width) - x, floor(rect.y + rect.height) - y
-		local radius = floor(min(rect.corner_radius_px, width / 2, height / 2))
-		for row = 0, radius - 1 do
-			local distance = radius - row - 0.5
-			local inset = ceil(radius - sqrt(radius * radius - distance * distance))
-			add(x + inset, y + row, width - 2 * inset, 1)
-			add(x + inset, y + height - 1 - row, width - 2 * inset, 1)
-		end
-		add(x, y + radius, width, height - 2 * radius)
-	end
+	blur_rectangles.visit_covering_rects(rounded_rects, function(x, y, width, height)
+		connection:send(region_id, 1, u32(x) .. u32(y) .. u32(width) .. u32(height)) -- add
+	end)
 	if excluded_rect then
 		connection:send(region_id, 2, u32(floor(excluded_rect.x)) .. u32(floor(excluded_rect.y)) .. u32(ceil(excluded_rect.width))
 			.. u32(ceil(excluded_rect.height))) -- subtract

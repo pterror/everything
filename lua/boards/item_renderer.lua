@@ -3,18 +3,20 @@
 --   painting.visible(board, area, scale, moved) -> the items that are seen in this area, in the order in which they're drawn: groups first. scale: logical pixels per unit of the board. What is smaller than half a pixel is left out
 --     moved: nil, or a Moved: the items with these ids are drawn dx, dy further than their place says. That is how a drag moves many items without a new board for each movement
 --   painting.around(board) -> the box around everything on it, or nil if there's nothing
---   painting.is_far(item, scale) -> whether its letters are too small to read, so that bars stand for them
+--   painting.find_items_with_unreadable_text(items, scale) -> the ids of those for whose letters bars are drawn
 --   painting.needs(item, sources) -> what sources have for it now: the file, or the picture, or why there's none. It has to be drawn again when one of these is another one
---   painting.item(pen, item, colors, sources, is_far): draws it, in units of the board. Its rotation and opacity aren't applied: whoever holds the pen does that, around the middle of its place
+--   painting.item(pen, item, shape_text_padding, colors, sources, is_far): draws it, in units of the board. shape_text_padding: of the board. Its rotation and opacity aren't applied: whoever holds the pen does that, around the middle of its place
 --   painting.color(text, colors) -> 0xAARRGGBB of a color as a board has it, or nil if it's none
 --   painting.address(item) -> what a double click on it opens, and whether that's a path as JSON Canvas has it; nil: nothing
 --
 -- Not drawn as in Excalidraw: hatching, rough lines, and the pressure of a pen (docs/boards.md).
 local boards = require("boards.board")
 local changing = require("boards.dependent_edits")
+local displayed_text = require("boards.displayed_text")
 local kinds = require("files.file_categories")
 local looks = require("ui.style_sheets")
 local pixel_images = require("draw.pixel_image")
+local shape_outlines = require("boards.shape_outlines")
 
 local M = {}
 
@@ -87,6 +89,8 @@ local PEN = 2.5
 local READABLE = 3
 -- What is drawn beside the place of an item: a wide line, the tip of an arrow, the name of a group. Text beside a line can go further.
 local BESIDE, BESIDE_LINE = 40, 240
+-- A dashed line that would have more dashes than this is drawn solid: the coordinates in a file can be as large as they like.
+local MAX_DASH_COUNT = 5000
 -- How many straight parts a curve has between two points.
 local PARTS = 8
 
@@ -191,10 +195,20 @@ local function size_of(item)
 	return item.style.text_size or (what.discriminator == "file" or what.discriminator == "group" or what.discriminator == "address" or what.discriminator == "unknown" or what.discriminator == "text" and what.is_markdown) and SMALL or TEXT
 end
 
-function M.is_text_too_small(item, scale)
+local function is_text_too_small(item, scale)
 	--: is(item, Item); is(scale, Number)
 	--: returns(Boolean)
 	return size_of(item) * scale < READABLE
+end
+
+-- Returns the ids of the items whose text is drawn as bars, because it's too small to read or there is too much text (boards.displayed_text).
+-- items: the visible ones, from back to front.
+function M.find_items_with_unreadable_text(items, scale)
+	--: is(items, List(Item)); is(scale, Number)
+	--: returns(Set(String))
+	local item_ids = displayed_text.find_items_with_too_much_text(items, function(item) return is_text_too_small(item, scale) end)
+	for _, item in ipairs(items) do if is_text_too_small(item, scale) then item_ids[item.id] = true end end
+	return item_ids
 end
 
 -- Drawing ----------------------------------------------------------------------------------------------------
@@ -239,7 +253,12 @@ local function stroke(pen, points, wide, color, dash)
 	if #points < 2 then return end
 	if not dash then return pen.stroke(flat(points), wide, color) end
 	local on, off = dash == "dashed" and 8 or 1.5, dash == "dashed" and 8 + wide or 6 + wide
-	local first = points[1] or { x = 0, y = 0 }
+	local first, length = points[1] or { x = 0, y = 0 }, 0
+	for i = 2, #points do
+		local from, to = points[i - 1], points[i]
+		if from and to then length = length + ((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2) ^ 0.5 end
+	end
+	if not (length / (on + off) <= MAX_DASH_COUNT) then return pen.stroke(flat(points), wide, color) end
 	local piece, left, is_on = { first.x, first.y }, on, true --: is(piece, List(Number))
 	for i = 2, #points do
 		local from, to = points[i - 1], points[i]
@@ -398,11 +417,28 @@ local function edge_of(kind, box, round)
 	return out
 end
 
-local function shape(pen, item, kind, box, colors)
-	--: is(pen, Pen); is(item, Item); is(kind, boards.ShapeKind); is(box, Box); is(colors, Colors)
+local function shape(pen, item, content, box, colors)
+	--: is(pen, Pen); is(item, Item); is(content, boards.Shape); is(box, Box); is(colors, Colors)
 	--: returns()
-	local look = item.style
+	local look, kind = item.style, content.shape
 	local fill, wide, color = M.color(look.fill, colors), look.line_width or WIDE, M.color(look.color, colors) or colors.ink
+	if kind == "sticky_note" then return pen.shape("rectangle", box, 0, fill or colors.raised) end
+	local outline = shape_outlines.find_shape_outline(content, box.w, box.h)
+	if outline then
+		for _, point in ipairs(outline) do point.x, point.y = box.x + point.x, box.y + point.y end
+		if fill then pen.polygon(flat(outline), fill) end
+		if wide <= 0 then return end
+		-- Past the first corner, so that the line has no ends there.
+		local first, second = outline[1], outline[2]
+		if first then outline[#outline + 1] = first end
+		if second then outline[#outline + 1] = second end
+		stroke(pen, outline, wide, color, look.dash)
+		for _, points in ipairs(shape_outlines.list_inner_lines(content, box.w, box.h)) do
+			for _, point in ipairs(points) do point.x, point.y = box.x + point.x, box.y + point.y end
+			stroke(pen, points, wide, color, look.dash)
+		end
+		return
+	end
 	local round = look.is_rounded and kind == "rectangle" and min(MOST_ROUND, min(box.w, box.h) * ROUND) or 0
 	if kind == "diamond" then
 		local corners = corners_of(box)
@@ -453,8 +489,8 @@ local function line(pen, item, what, colors, is_far)
 	--: is(pen, Pen); is(item, Item); is(what, boards.Line); is(colors, Colors); is(is_far, Boolean)
 	--: returns()
 	local look = item.style
-	local wide, color, points = look.line_width or WIDE, M.color(look.color, colors) or colors.ink, changing.get_absolute_points(item)
-	if look.is_rounded and not what.is_square then points = curved(points) end
+	local wide, color, points = look.line_width or WIDE, M.color(look.color, colors) or colors.ink, changing.list_path_points(item)
+	if look.is_rounded and not what.is_square and not what.is_circular_arc then points = curved(points) end
 	local function tip(at, from)
 		--: is(at, Optional(Point)); is(from, Optional(Point))
 		--: returns()
@@ -464,13 +500,13 @@ local function line(pen, item, what, colors, is_far)
 		local long, angle = 8 + 4 * wide, atan2(from.y - at.y, from.x - at.x)
 		pen.stroke({ at.x + long * cos(angle - TIP), at.y + long * sin(angle - TIP), at.x, at.y, at.x + long * cos(angle + TIP), at.y + long * sin(angle + TIP) }, wide, color)
 	end
-	local text = what.text
+	local text = what.text and displayed_text.get_displayed_text(what.text)
 	if text and text ~= "" then
 		local words, x, y = { text = text, size = look.text_size or SMALL, align = "center", is_wrapped = false, is_middle = true, is_cut = false, is_bare = true }, changing.middle(item) --: is(words, Words)
 		local w, h = pen.measure(words, 1)
 		local box = { x = x - w / 2, y = y - h / 2, w = w, h = h } --: is(box, Box)
 		for _, piece in ipairs(outside(points, inside(box, -EDGE, -EDGE))) do stroke(pen, piece, wide, color, look.dash) end
-		write(pen, words, box, color, is_far)
+		write(pen, words, box, M.color(look.label_text_color, colors) or color, is_far)
 	else stroke(pen, points, wide, color, look.dash) end
 	if what.source_end.has_arrow then tip(points[1], points[2]) end
 	if what.target_end.has_arrow then tip(points[#points], points[#points - 1]) end
@@ -486,24 +522,39 @@ function M.get_item_resources(item, sources)
 	return nil, image, why
 end
 
-function M.item(pen, item, colors, sources, is_far)
-	--: is(pen, Pen); is(item, Item); is(colors, Colors); is(sources, Sources); is(is_far, Boolean)
+function M.item(pen, item, shape_text_padding, colors, sources, is_far)
+	--: is(pen, Pen); is(item, Item); is(shape_text_padding, Optional(Number)); is(colors, Colors); is(sources, Sources); is(is_far, Boolean)
 	--: returns()
 	local what, look, place = item.content, item.style, item.rectangle
 	local box, color = { x = place.x, y = place.y, w = place.width, h = place.height }, M.color(look.color, colors) --: is(box, Box)
 	if what.discriminator == "text" then
 		if what.is_markdown then
 			card(pen, box, item, colors)
-			return markdown(pen, what.text, box, colors.ink, is_far)
+			return markdown(pen, displayed_text.get_displayed_text(what.text), box, colors.ink, is_far)
 		end
-		write(pen, { text = what.text, size = look.text_size or TEXT, align = look.align or "left", is_wrapped = what.is_wrapped, is_middle = false, is_cut = false, is_bare = true }, box, color or colors.ink, is_far)
+		write(pen, { text = displayed_text.get_displayed_text(what.text), size = look.text_size or TEXT, align = look.align or "left", is_wrapped = what.is_wrapped, is_middle = false, is_cut = false, is_bare = true }, box, color or colors.ink, is_far)
 	elseif what.discriminator == "shape" then
-		shape(pen, item, what.shape, box, colors)
-		local text = what.text
+		shape(pen, item, what, box, colors)
+		local text = what.text and displayed_text.get_displayed_text(what.text)
 		if not text or text == "" then return end
 		-- The largest box in it.
-		local by = what.shape == "ellipse" and 0.146 or what.shape == "diamond" and 0.25 or 0
-		write(pen, { text = text, size = look.text_size or TEXT, align = look.align or "center", is_wrapped = true, is_middle = true, is_cut = false, is_bare = M.color(look.fill, colors) == nil }, inside(box, box.w * by + EDGE, box.h * by + EDGE), color or colors.ink, is_far)
+		local by = shape_text_padding and 0 or what.shape == "ellipse" and 0.146 or what.shape == "diamond" and 0.25 or 0
+		local align, vertical_align = look.align or "center", look.vertical_text_align
+		local words = { text = text, size = look.text_size or TEXT, align = align, is_wrapped = true, is_middle = not vertical_align, is_cut = false, is_bare = M.color(look.fill, colors) == nil } --: is(words, Words)
+		local text_box = inside(box, box.w * by + EDGE, box.h * by + EDGE)
+		if shape_text_padding then
+			-- The other edges keep the usual distance, so that a wider font than the one of the other app wraps at the same words.
+			local extra_x, extra_y = align ~= "center" and shape_text_padding - EDGE or 0, vertical_align and shape_text_padding - EDGE or 0
+			if align == "left" then text_box.x = text_box.x + extra_x end
+			if vertical_align == "top" then text_box.y = text_box.y + extra_y end
+			text_box.w, text_box.h = max(1, text_box.w - extra_x), max(1, text_box.h - extra_y)
+		end
+		if vertical_align == "bottom" then
+			local _, text_height = pen.measure(words, text_box.w)
+			text_box.y = text_box.y + text_box.h - text_height
+			text_box.h = text_height
+		end
+		write(pen, words, text_box, M.color(look.label_text_color, colors) or color or colors.ink, is_far)
 	elseif what.discriminator == "line" then line(pen, item, what, colors, is_far)
 	elseif what.discriminator == "stroke" then
 		local points, wide = changing.get_absolute_points(item), (look.line_width or WIDE) * (what.is_free and PEN or 1)
@@ -520,7 +571,7 @@ function M.item(pen, item, colors, sources, is_far)
 		-- A frame of Excalidraw is only a line.
 		if color and not look.line_width then pen.shape("rectangle", box, CARD_ROUND, thinner(color, 0.08)) end
 		pen.border("rectangle", box, CARD_ROUND, 1.5, color or colors.line)
-		write(pen, { text = what.text, size = SMALL, align = "left", is_wrapped = false, is_middle = false, is_cut = false, is_bare = true }, { x = box.x, y = box.y - SMALL * 1.6, w = box.w, h = SMALL * 1.4 }, color or colors.muted_color, is_far)
+		write(pen, { text = displayed_text.get_displayed_text(what.text), size = SMALL, align = "left", is_wrapped = false, is_middle = false, is_cut = false, is_bare = true }, { x = box.x, y = box.y - SMALL * 1.6, w = box.w, h = SMALL * 1.4 }, color or colors.muted_color, is_far)
 	elseif what.discriminator == "file" then file(pen, item, box, colors, sources.file(what.address), is_far)
 	elseif what.discriminator == "address" then
 		card(pen, box, item, colors)

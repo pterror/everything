@@ -1,6 +1,7 @@
 -- Which of the things in a list are shown, and in which order, kept as they change: what changed is filed anew, the others aren't looked at. It draws nothing and knows no kind of thing.
 --
---   arranged.new() -> Arranged
+--   arranged.new(is_next_or_previous_target) -> Arranged. is_next_or_previous_target(key): whether Next and Previous go to this one, such as an audio file; the answer
+--     must not change for a key. nil: they go to none. Those are kept in their order as well, so that finding one doesn't look at the others
 --   Contents: what there is, by key. keys(): all of them, in no order. mark(key): another text once anything about it is different; nil: it isn't there
 --   Filing: how it's shown. fits(key): whether the filter lets it through. filed_of(key) -> first, value, name: what it's ordered by:
 --     those that are first before the others, such as folders before files; then by value, the other way round if is_down, and those without one last either way; then by name; then by key.
@@ -13,6 +14,8 @@
 --     knows(key): whether it was there when the list was last looked at
 --     hold(key, first, value, name): one more that is shown, though it isn't in the contents and whatever the filter says, such as what is dragged over it; nil: none
 --     count(), key_at(index), has(key): of what is shown. total(): of what there is
+--     find_next_or_previous_target_key(key, step_direction) -> the key of the nearest shown target after this one (step_direction 1) or before it (-1), or nil.
+--       For a key that isn't shown: after or before where it was
 --     index_of(key) -> its index and true; or, for one that isn't shown, where it was among those that still are, and false
 --     stays(key, from_beginning) -> as ui.control's Source has it: after came or changed, for a key that is somewhere else now, the next one after its old place that didn't move; after show, nothing
 --       stays in place. from_beginning: nor does it if the key was the first before the change
@@ -37,6 +40,8 @@ end
 --:   fits = Function({ String }, { Boolean }),
 --: }
 --: is_data_type(Filing)
+--: NextOrPreviousTargetFinder = { find_next_or_previous_target_key = Function({ String, Number }, { Optional(String) }) }
+--: is_data_type(NextOrPreviousTargetFinder)
 --: Arranged = {
 --:   show = Function({ Contents, Filing }, {}),
 --:   came = Function({ Contents }, { List(String), List(String) }),
@@ -47,13 +52,16 @@ end
 --:   total = Function({}, { Number }),
 --:   key_at = Function({ Number }, { Optional(String) }),
 --:   has = Function({ String }, { Boolean }),
+--:   find_next_or_previous_target_key = Function({ String, Number }, { Optional(String) }),
 --:   index_of = Function({ String }, { Number, Boolean }),
 --:   stays = Function({ String, Boolean }, { Optional(String), Boolean }),
 --: }
+--: extends(Arranged, NextOrPreviousTargetFinder)
 
 local NOTHING = { keys = function() return {} end, mark = function() return nil end } --: is(NOTHING, Contents)
 
-function M.new()
+function M.new(is_next_or_previous_target)
+	--: is(is_next_or_previous_target, Optional(Function({ String }, { Boolean })))
 	--: returns(Arranged)
 	local contents, filing = NOTHING, nil --: is(contents, Contents); is(filing, Optional(Filing))
 	-- What each key that is shown is ordered by. marks: of everything there is, as it was when it was last filed. total: how many those are.
@@ -77,6 +85,8 @@ function M.new()
 	end
 	--: is(before, ordered.IsKeyBefore)
 	local order = ordered.create_ordered_keys(before)
+	-- Those of the shown ones that Next and Previous go to.
+	local next_or_previous_target_order = ordered.create_ordered_keys(before)
 	local held = nil --: is(held, Optional(String))
 	-- Since the last came or changed: moved: those that are different. left: of these, the ones that were shown. after: what followed each of them when it was taken out.
 	-- After show: spots: where those that aren't shown any more were among the others.
@@ -119,6 +129,7 @@ function M.new()
 			if not at then continue end
 			left[key], after[key] = true, order.key_at(at + 1)
 			order.remove_key(key)
+			next_or_previous_target_order.remove_key(key)
 			forget(key)
 		end
 		for key in pairs(moved) do
@@ -128,9 +139,22 @@ function M.new()
 			if mark and now.fits(key) then
 				set(key, now.filed_of(key))
 				order.insert_key(key)
+				if is_next_or_previous_target and is_next_or_previous_target(key) then next_or_previous_target_order.insert_key(key) end
 			end
 		end
 		return new
+	end
+
+	local function index_of(key)
+		--: is(key, String)
+		--: returns(Number, Boolean)
+		local at = order.index_of(key)
+		if at then return at, true end
+		if left[key] then
+			local next_ = follower(key)
+			return next_ and order.index_of(next_) or order.count() + 1, false
+		end
+		return math.min(spots[key] or 1, order.count() + 1), false
 	end
 
 	local own = { show = function(new, how)
@@ -155,6 +179,13 @@ function M.new()
 			keys[#keys + 1] = now_held
 		end
 		order.replace_keys(keys)
+		if is_next_or_previous_target then
+			local next_or_previous_target_keys = {} --: is(next_or_previous_target_keys, List(String))
+			for _, key in ipairs(keys) do
+				if is_next_or_previous_target(key) then next_or_previous_target_keys[#next_or_previous_target_keys + 1] = key end
+			end
+			next_or_previous_target_order.replace_keys(next_or_previous_target_keys)
+		end
 		moved, left, after, spots, is_new = {}, {}, {}, {}, true
 		local next_ = order.count() + 1
 		for i = #old, 1, -1 do
@@ -175,22 +206,24 @@ function M.new()
 		local old = held
 		if old then
 			order.remove_key(old)
+			next_or_previous_target_order.remove_key(old)
 			forget(old)
 		end
 		held = key
 		if not key then return end
 		set(key, is_first, value, name)
 		order.insert_key(key)
+		if is_next_or_previous_target and is_next_or_previous_target(key) then next_or_previous_target_order.insert_key(key) end
 	end, count = function() return order.count() end, total = function() return total end, key_at = function(index) return order.key_at(index) end, has = function(key) return order.has_key(key) end,
-		index_of = function(key)
-			local at = order.index_of(key)
-			if at then return at, true end
-			if left[key] then
-				local next_ = follower(key)
-				return next_ and order.index_of(next_) or order.count() + 1, false
-			end
-			return math.min(spots[key] or 1, order.count() + 1), false
-		end, stays = function(key, from_beginning)
+		find_next_or_previous_target_key = function(key, step_direction)
+			local is_shown = order.has_key(key)
+			-- The shown key that is where this one is, or was.
+			local shown_key_at_same_place = is_shown and key or order.key_at((index_of(key)))
+			local index = shown_key_at_same_place and next_or_previous_target_order.insertion_index_of(shown_key_at_same_place) or next_or_previous_target_order.count() + 1
+			if step_direction < 0 then return next_or_previous_target_order.key_at(index - 1) end
+			return next_or_previous_target_order.key_at(is_shown and next_or_previous_target_order.has_key(key) and index + 1 or index)
+		end,
+		index_of = index_of, stays = function(key, from_beginning)
 			if is_new then return nil, true end
 			local was_first = key == first_before
 			is_asked = true

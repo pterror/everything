@@ -28,12 +28,12 @@ local wrappers = {}
 -- Names used by wrappers themselves, or reserved by Lua.
 local TAKEN = {}
 for name in ([[core library C library_C call result reason cell shown answer func_ and break do else elseif end false for
-	function goto if in local nil not or repeat return then true until while tonumber type]]):gmatch("%S+") do
+	function goto if in local nil not or repeat return then true until while tonumber type pcall]]):gmatch("%S+") do
 	TAKEN[name] = true
 end
 
 -- Suffixes that wrappers add to the names of parameters.
-local ENDINGS = { "_size", "_place", "_cell", "_masks", "_values", "_never", "_reads", "_low", "_high", "_lent", "_pieces", "_slot" }
+local ENDINGS = { "_size", "_place", "_cell", "_masks", "_values", "_never", "_reads", "_low", "_high", "_lent", "_pieces", "_slot", "_offset_in_string" }
 
 -- Whether a parameter's name can be used in the generated code.
 local function is_usable(name)
@@ -751,6 +751,8 @@ local function write_call(call, library)
 		names[index], taken[own] = own, true
 		if param.index > 0 and param.how == "bits" then
 			arguments[param.index], arguments[param.index + 1] = own .. "_low", own .. "_high"
+		elseif param.index > 0 and param.how == "position_in_string" then
+			arguments[param.index], arguments[param.index + 1] = own, own .. "_offset_in_string"
 		elseif param.index > 0 then
 			arguments[param.index] = own
 		end
@@ -878,6 +880,14 @@ local function write_call(call, library)
 			given[#given + 1] = own
 		elseif how == "bytes" then
 			body:add("core.bytes(" .. quoted(label) .. ", " .. own .. ", " .. param.least .. ")")
+			given[#given + 1] = own
+		elseif how == "position_in_string" then
+			if param.has_separate_length_parameter then
+				body:add("core.bytes(" .. quoted(label) .. ", " .. own .. ", 0)")
+			else
+				body:add("core.text(" .. quoted(label) .. ", " .. own .. ")")
+			end
+			body:add("core.whole(" .. quoted(label .. ", offset") .. ", " .. own .. "_offset_in_string, 0, #" .. own .. ")")
 			given[#given + 1] = own
 		elseif how == "strings" then
 			body:add("core.texts(" .. quoted(label) .. ", " .. own .. ")")
@@ -1122,7 +1132,8 @@ local function write_call(call, library)
 			--: is(sizes, List(String))
 			for at, size in ipairs(param.sizes) do
 				local memory, theirs = names[size.of] or "", call.params[size.of] or param
-				local length = theirs.how == "bytes" and "#" .. memory or memory .. ".length"
+				local length = theirs.how == "bytes" and "#" .. memory or theirs.how == "position_in_string" and "#" .. memory .. " - " .. memory .. "_offset_in_string"
+					or memory .. ".length"
 				sizes[at] = (theirs.nullable and "(" .. memory .. " and " .. length .. " or 0)" or length)
 					.. (size.scale ~= 1 and " * " .. size.scale or "")
 			end
@@ -1135,7 +1146,12 @@ local function write_call(call, library)
 			body:add("core.whole(" .. label .. ", " .. own .. "_size, " .. number(param.lo) .. ", " .. number(param.hi) .. ")")
 			values[index] = own .. "_size"
 		end
-		if how == "count" or how == "place" or how == "exchange" then
+		if how == "position_in_string" then
+			head:add("local new_" .. own .. " = library.type(\"const char *[1]\")")
+			body:add("local " .. own .. "_place = new_" .. own .. "()")
+			body:add(own .. "_place[0] = core.address_at_offset_in_string(" .. own .. ", " .. own .. "_offset_in_string)")
+			values[index] = own .. "_place"
+		elseif how == "count" or how == "place" or how == "exchange" then
 			head:add("local new_" .. own .. " = library.type(" .. quoted(param.type .. "[" .. math.max(param.least, 1) .. "]")
 				.. ")")
 			body:add("local " .. own .. "_place = new_" .. own .. "()")
@@ -1319,7 +1335,10 @@ local function write_call(call, library)
 		for _, result in ipairs(call.results) do
 			if result.is_both then
 				local place = (names[result.from] or "") .. "_place[0]"
-				body:add("if " .. place .. " ~= nil then library.endings" .. member(result.release) .. ".call(" .. place .. ") end")
+				local ending = result.freed ~= "" and result.freed or result.release
+				-- C's texts can be `const`, and what frees them takes them without it.
+				local address = result.freed ~= "" and "core.unconst(" .. place .. ")" or place
+				body:add("if " .. place .. " ~= nil then library.endings" .. member(ending) .. ".call(" .. address .. ") end")
 			end
 		end
 		for _, own in ipairs(staying) do
@@ -1377,6 +1396,7 @@ local function write_call(call, library)
 			end
 			local count = result.factor_call ~= "" and ("core.product(%s(%s), %s(%s), %s)"):format(add_asked(head, asked, result.length_call), about,
 				add_asked(head, asked, result.factor_call), about, number(result.less))
+				or result.length == -1 and "tonumber(result)"
 				or result.length_call ~= "" and "tonumber(" .. add_asked(head, asked, result.length_call) .. "(" .. about .. "))" or result.length > 0 and "tonumber(" .. (names[result.length] or "") .. "_place[0])" or number(result.times)
 			local value = value_of(result, source, count, cells, cell_of)
 			local base = result.how == "offset" and call.params[result.length]
@@ -1385,11 +1405,17 @@ local function write_call(call, library)
 				value = "core.offset_in(" .. quoted(call.name .. ", " .. (names[result.from] or "")) .. ", " .. source .. ", " .. (base.how == "memory" and passed .. ".p, " .. passed .. ".length" or passed .. ", #" .. passed) .. ")"
 			end
 			out[output_number] = own
+			if result.freed ~= "" and result.how ~= "string" then
+				-- The copy is made first, and what C allocated is freed even if that fails.
+				local copy_function, copy_arguments = value:match("^(core%.[%w_]+)%((.*)%)$")
+				value = "core.release_address_after_copy(library.endings" .. member(result.freed) .. ", " .. source .. ", pcall(" .. (copy_function or "")
+					.. ", " .. (copy_arguments or "") .. "))"
+			end
 			if result.nullable and result.how ~= "string" and result.how ~= "id" then
 				body:add("local " .. own .. " = nil")
 				body:add("if " .. source .. " ~= nil then " .. own .. " = " .. value .. " end")
 			else
-				body:add("local " .. own .. " = " .. (result.freed ~= "" and "core.string_at_and_release(" .. source .. ", library.endings" .. member(result.freed) .. ")" or value))
+				body:add("local " .. own .. " = " .. (result.freed ~= "" and result.how == "string" and "core.string_at_and_release(" .. source .. ", library.endings" .. member(result.freed) .. ")" or value))
 			end
 			if result.is_sealed then
 				body:add((result.nullable and "if " .. own .. " then " or "") .. "core.seal(" .. own .. ", " .. quoted(call.name) .. ", "

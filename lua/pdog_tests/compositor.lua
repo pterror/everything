@@ -7,17 +7,24 @@
 --   compositor.new(opts) -> comp; opts: { globals = { [interface] = version },
 --     states (a list of xdg_toplevel states), width, height (0: the client's
 --     choice), decoration (its mode, 1 client side, 2 server side),
---     fit_popup(popup) -> x, y: where a popup is placed; nil: at 0, 0 }
+--     fit_popup(popup) -> x, y: where a popup is placed; nil: at 0, 0,
+--     on_request(interface, id, opcode, payload): called with each request, after what it makes exists }
 --   comp:open(opts) -> window: a window.window on it; opts: { width, height,
 --     touch, window_role, and any of the window's read_keymap, load_cursor_image,
---     create_input_method and can_read_toplevel_tags }
+--     create_input_method, can_read_toplevel_tags, keyboard_focus_mode_watch and
+--     should_request_close_on_press_outside_window }
+--   comp:connect_without_window() -> a wayland.connection to it
+--   comp:add_server_object(id, interface), comp:has_unreceived_events(), comp:is_connection_closed()
 --   comp.requests: { { interface, id, opcode, payload } }, all it got
 --   comp:find(interface, opcode) -> the last such request, or nil
 --   comp:id(interface) -> the newest object of interface; comp.surface: the
 --     window's wl_surface
 --   comp:event(id, opcode, payload, fds)
+--   A layer surface is configured, with the size that the window asked for, when it is committed first.
+--   comp:click_left_pointer_button(): presses and releases it, each with its frame
+--   compositor.encode_wayland_fixed_point_number(number) -> it as wl_fixed in a payload
 --   comp:frame(): answers the frame callbacks of what was committed
---   comp:release(): lets go of all the buffers it holds but the last
+--   comp:release(): lets go of all the buffers it holds but the last of the window and of each popup
 --   comp:shown() -> the pixels of the buffer committed last, bind.memory's
 --   comp.popups: { { id (its xdg_popup), xdg_surface, surface, parent (an
 --     xdg_surface), placed (what its positioner was told, by opcode), serial (of its
@@ -37,6 +44,14 @@ local u32, read_u32, read_i32, read_string = wire.u32, wire.read_u32, wire.read_
 
 local M = {}
 local Compositor = {}
+function M.encode_wayland_fixed_point_number(number) return u32(math.floor(number * 256)) end
+function Compositor:click_left_pointer_button()
+	for is_down = 1, 0, -1 do
+		-- wl_pointer.button with a made-up serial and time; 0x110: BTN_LEFT
+		self:event(self:id("wl_pointer"), 3, u32(42) .. u32(0) .. u32(0x110) .. u32(is_down))
+		self:event(self:id("wl_pointer"), 5, "")
+	end
+end
 Compositor.__index = Compositor
 
 -- The objects a request makes: [interface][opcode] = { interface made, the
@@ -55,17 +70,21 @@ local MAKES = {
 	wp_viewporter = { { "wp_viewport", 0 } },
 	wl_data_device_manager = { [0] = { "wl_data_source", 0 }, { "wl_data_device", 0 } },
 	zwp_text_input_manager_v3 = { { "zwp_text_input_v3", 0 } },
+	zwlr_layer_shell_v1 = { [0] = { "zwlr_layer_surface_v1", 0 } },
+	hyprland_focus_grab_manager_v1 = { [0] = { "hyprland_focus_grab_v1", 0 } },
+	zcosmic_toplevel_info_v1 = { { "zcosmic_toplevel_handle_v1", 0 } },
 }
 local DESTROYS = {
 	wl_shm_pool = 1, wl_buffer = 0, wl_pointer = 1, wl_keyboard = 0, wl_output = 0, wl_data_source = 1, wl_data_offer = 2,
-	wl_surface = 0, wl_region = 0, wl_touch = 0, xdg_positioner = 0, xdg_surface = 0, xdg_popup = 0, wp_fractional_scale_v1 = 0, wp_viewport = 0,
+	wl_surface = 0, wl_region = 0, wl_touch = 0, xdg_positioner = 0, xdg_surface = 0, xdg_popup = 0, wp_fractional_scale_v1 = 0, wp_viewport = 0, zwlr_layer_surface_v1 = 7, hyprland_focus_grab_v1 = 3,
 }
 
 local GLOBALS = { wl_compositor = 6, wl_shm = 1, xdg_wm_base = 2 }
 
 function M.new(opts)
 	local self = setmetatable({ opts = opts or {}, requests = {}, objects = { "wl_display" }, last_id = 1, freed = {},
-		out = {}, input = "", now = 0, held = {}, fds = {}, pixels = {}, callbacks = {}, placed = {}, on = {}, popups = {}, size = {}, serials = 0, globals = {}, names = 0 }, Compositor)
+		out = {}, input = "", now = 0, held = {}, fds = {}, pixels = {}, callbacks = {}, placed = {}, on = {}, popups = {}, size = {}, serials = 0, globals = {}, names = 0,
+		layer_surface_ids_by_unconfigured_surface_id = {} }, Compositor)
 	for interface, version in pairs(self.opts.globals or {}) do self:add_global(interface, version) end
 	for interface, version in pairs(GLOBALS) do
 		if not (self.opts.globals or {})[interface] then self:add_global(interface, version) end
@@ -108,6 +127,11 @@ function Compositor:destroy(id)
 	self.freed[id] = true
 	for i = #self.held, 1, -1 do
 		if self.held[i] == id then table.remove(self.held, i) end
+	end
+	for _, popup in ipairs(self.popups) do
+		for i = #popup.held_popup_buffer_ids, 1, -1 do
+			if popup.held_popup_buffer_ids[i] == id then table.remove(popup.held_popup_buffer_ids, i) end
+		end
 	end
 	self:event(1, 1, u32(id)) -- delete_id
 end
@@ -154,7 +178,7 @@ function Compositor:popup_request(interface, id, opcode, payload)
 	elseif interface == "xdg_surface" and opcode == 2 then
 		local parent = read_u32(payload, 4)
 		self.popups[#self.popups + 1] = { id = read_u32(payload, 0), xdg_surface = id, surface = self.on[id], parent = parent,
-			placed = placed(self, read_u32(payload, 8), parent), commits = 0 }
+			placed = placed(self, read_u32(payload, 8), parent), commits = 0, held_popup_buffer_ids = {} }
 	end
 	for i, p in ipairs(self.popups) do
 		if id == p.id and opcode == 1 then
@@ -194,6 +218,7 @@ function Compositor:popup_request(interface, id, opcode, payload)
 				p.commits = p.commits + 1
 				if p.commits == 1 then place_as_asked(self, p) end
 				if p.attached then
+					p.held_popup_buffer_ids[#p.held_popup_buffer_ids + 1] = p.attached
 					p.shown, p.attached = self.pixels[p.attached], nil
 					self.size[p.xdg_surface] = { read_i32(p.placed[1], 0), read_i32(p.placed[1], 4) }
 				end
@@ -214,6 +239,7 @@ function Compositor:request(id, opcode, payload)
 		if interface == "wl_shm_pool" then self.pixels[made] = self.pixels[id] end
 	end
 	self:popup_request(interface, id, opcode, payload)
+	if self.opts.on_request then self.opts.on_request(interface, id, opcode, payload) end
 	if interface == "wl_display" and opcode == 0 then
 		local callback = read_u32(payload, 0)
 		self:event(callback, 0, u32(0))
@@ -226,6 +252,11 @@ function Compositor:request(id, opcode, payload)
 		self:make(read_u32(payload, o + 4), bound)
 	elseif interface == "zxdg_toplevel_decoration_v1" and opcode == 1 then
 		self:event(id, 0, u32(self.opts.decoration or 2))
+	elseif interface == "zwlr_layer_shell_v1" and opcode == 0 then
+		self.layer_surface_ids_by_unconfigured_surface_id[read_u32(payload, 4)] = read_u32(payload, 0)
+	elseif opcode == 6 and self.layer_surface_ids_by_unconfigured_surface_id[id] then
+		self:event(self.layer_surface_ids_by_unconfigured_surface_id[id], 0, u32(1) .. u32(self.logical[1]) .. u32(self.logical[2])) -- configure
+		self.layer_surface_ids_by_unconfigured_surface_id[id] = nil
 	elseif id == self.surface then
 		if opcode == 1 then
 			self.attached = read_u32(payload, 0)
@@ -258,6 +289,9 @@ end
 function Compositor:release()
 	while #self.held > 1 do
 		self:event(table.remove(self.held, 1), 0)
+	end
+	for _, popup in ipairs(self.popups) do
+		while #popup.held_popup_buffer_ids > 1 do self:event(table.remove(popup.held_popup_buffer_ids, 1), 0) end
 	end
 end
 
@@ -310,12 +344,19 @@ local function socket(self)
 	}
 end
 
+-- A new connection to it, without a window.
+function Compositor:connect_without_window() return connections(socket(self), function() end) end
+-- An object that this side makes, whose id is from 0xff000000 on.
+function Compositor:add_server_object(id, interface) self.objects[id] = interface end
+function Compositor:has_unreceived_events() return #self.out > 0 end
+function Compositor:is_connection_closed() return self.closed or false end
+
 function Compositor:open(opts)
 	opts = opts or {}
 	self.logical = { opts.width or 100, opts.height or 80 }
 	return assert(window.open_window({
 		app_id = "org.example.Test", connection = connections(socket(self), function() end), memory = support.memory, now_ms = function() return self.now end,
-		log = function(message) error(message) end, glyph_images = support.glyphs(), blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over,
+		log = function(message) error(message) end, glyph_images = support.glyphs(), pixel_row_blender = support.pixel_row_blender,
 		descriptors = {
 			create_shared_memory = function(_, size)
 				local pixels = support.memory.UInt32s(size / 4)
@@ -330,8 +371,10 @@ function Compositor:open(opts)
 		},
 		read_keymap = opts.read_keymap, load_cursor_image = opts.load_cursor_image or function() end, create_input_method = opts.create_input_method,
 		can_read_toplevel_tags = opts.can_read_toplevel_tags,
+		keyboard_focus_mode_watch = opts.keyboard_focus_mode_watch,
 	}, { title = "Test", width = opts.width or 100,
-		height = opts.height or 80, min_width = 50, min_height = 40, should_report_touch_events = opts.touch }, opts.window_role))
+		height = opts.height or 80, min_width = 50, min_height = 40, should_report_touch_events = opts.touch,
+		should_request_close_on_press_outside_window = opts.should_request_close_on_press_outside_window }, opts.window_role))
 end
 
 -- Draws and presents a frame of win, which must be ready for one.

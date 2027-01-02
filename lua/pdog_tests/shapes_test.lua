@@ -14,7 +14,7 @@ local W, H = 60, 50
 local BLACK, WHITE, NOTHING = 0xff000000, 0xffffffff, 0
 
 local function surface(color)
-	local s = raster.create_surface(support.memory, W, H, support.blend_premultiplied_pixels_source_over)
+	local s = raster.create_surface(support.memory, W, H, support.pixel_row_blender)
 	s.pixels:fill(0, W * H, color)
 	return s
 end

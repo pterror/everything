@@ -63,6 +63,24 @@ function M.substitute_time(formula, at_seconds)
 	else return { discriminator = "if less", left = M.substitute_time(formula.left, at_seconds), right = M.substitute_time(formula.right, at_seconds), value_if_less = M.substitute_time(formula.value_if_less, at_seconds), value_otherwise = M.substitute_time(formula.value_otherwise, at_seconds) } end
 end
 
+function M.create_channel_value_formula(input_number, channel)
+	--: is(input_number, Number); is(channel, ColorChannel)
+	--: returns(Formula)
+	return { discriminator = "channel", input_number = input_number, channel = channel }
+end
+
+function M.create_sum_formula(operands)
+	--: is(operands, List(Formula))
+	--: returns(Formula)
+	return { discriminator = "sum", operands = operands }
+end
+
+function M.create_product_formula(operands)
+	--: is(operands, List(Formula))
+	--: returns(Formula)
+	return { discriminator = "product", operands = operands }
+end
+
 -- Returns the formulas that are directly in this one.
 function M.list_operands(formula)
 	--: is(formula, Formula)

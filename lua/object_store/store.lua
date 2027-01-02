@@ -36,28 +36,42 @@ local M = {}
 -- What one handed-out record can access. root_id: The object that a limited store is about. as_of_change: The change after which the state
 -- is read, nil for the current state.
 --: AccessScope = { database = store_database.StoreDatabase, shared_state = SharedState, issued_records = IssuedRecords, author = Author, root_id = Optional(String), as_of_change = Optional(Number) }
--- The handed-out records and what each stands for. Anybody can create a table that looks like one, or change its fields.
+-- The handed-out records and references, and what each stands for. Anybody can create a table that looks like one, or change its fields.
 --: IssuedObject = { scope = AccessScope, id = String }
---: IssuedRecords = { issued_objects = Map(StoredObject, IssuedObject), issued_description_parts = Map(DescriptionPart, ValueReference), issued_contents = Map(Content, ContentReference) }
+--: IssuedRecords = { issued_objects = Map(StoredObject, IssuedObject), issued_object_references = Map(Function({}, { StructuredDataReferenceTarget }), IssuedObject), issued_content_references = Map(Function({}, { StructuredDataReferenceTarget }), ContentReference), issued_description_parts = Map(DescriptionPart, ValueReference), issued_contents = Map(Content, ContentReference) }
 -- Bytes of any size that never change, such as a picture or a film. hash: SHA-256 as hexadecimal digits. read(offset, byte_count): The
 -- offset starts at 0. Returns fewer bytes at the end, or nil and an error message. Waits for the disk, so a window should read little at
 -- once.
---: Content = { hash = String, size = Number, read = Function({ Number, Number }, { Optional(String), Optional(String) }) }
+--: Content = { hash = String, size = Number, read = Function({ Number, Number }, { Optional(String), Optional(String) }), structured_data_reference = StructuredDataReference }
 --: ContentReference = { hash = String, size = Number }
 -- Receives bytes in pieces. write returns true, or nil and an error message. finish calls its callback later, never before it returns, with
 -- the content, or nil and an error message. Neither can be used after finish or cancel.
 --: IncomingContent = { write = Function({ String }, { Optional(Boolean), Optional(String) }), finish = Function({ Function({ Optional(Content), Optional(String) }, {}) }, {}), cancel = Function({}, {}) }
 
+-- Lists, records, texts, numbers, booleans, and references to objects and contents. A list has the keys 1, 2, 3 and so on, a record only
+-- text keys. Reading gives new tables each time.
+-- A reference in it is the structured_data_reference of a StoredObject, ObjectSnapshot or Content. Calling it returns the one that it
+-- refers to: exactly one of the fields is set.
+--: StructuredDataReferenceTarget = { referenced_stored_object = Optional(StoredObject), referenced_object_snapshot = Optional(ObjectSnapshot), referenced_content = Optional(Content) }
+--: StructuredDataReference = Function({}, { StructuredDataReferenceTarget })
+--: StructuredData = record_encoding.StructuredDataTree(StructuredDataReferenceTarget)
+--: ReferableByStructuredData = { structured_data_reference = StructuredDataReference }
+--: extends(StoredObject, ReferableByStructuredData); extends(ObjectSnapshot, ReferableByStructuredData); extends(Content, ReferableByStructuredData)
+--: ReaderOfStructuredDataFields = { structured_data = Function({ String }, { Optional(StructuredData) }) }
+--: extends(StoredObject, ReaderOfStructuredDataFields); extends(ObjectSnapshot, ReaderOfStructuredDataFields)
+--: ReaderOfOneStructuredDataValue = { read_structured_data = Function({}, { Optional(StructuredData) }) }
+--: extends(FieldStatement, ReaderOfOneStructuredDataValue); extends(PastValue, ReaderOfOneStructuredDataValue)
 -- content: Returns nil if the field has none. list_child_objects takes whether to include deleted objects.
---: ObjectSnapshot = { id = String, text = Function({ String }, { Optional(String) }), number = Function({ String }, { Optional(Number) }), flag = Function({ String }, { Optional(Boolean) }),
---:     content = Function({ String }, { Optional(Content) }),
+--: ObjectSnapshot = { id = String, structured_data_reference = StructuredDataReference, text = Function({ String }, { Optional(String) }), number = Function({ String }, { Optional(Number) }), flag = Function({ String }, { Optional(Boolean) }),
+--:     content = Function({ String }, { Optional(Content) }), structured_data = Function({ String }, { Optional(StructuredData) }),
 --:     link = Function({ String }, { Optional(ObjectSnapshot) }), links = Function({ String }, { List(ObjectSnapshot) }), list_child_objects = Function({ Optional(Boolean) }, { List(ObjectSnapshot) }), is_deleted = Function({}, { Boolean }) }
 -- What one author says about a field.
---: FieldStatement = { value = Optional(record_encoding.PlainPropertyValue), linked_object_id = Optional(String), content = Optional(Content), author = Author }
+-- read_structured_data: A function, because decoding long data takes a while.
+--: FieldStatement = { value = Optional(record_encoding.PlainPropertyValue), linked_object_id = Optional(String), content = Optional(Content), read_structured_data = Function({}, { Optional(StructuredData) }), author = Author }
 -- A value that a field had. The functions look it up when called. description: Nil if a program reads the change of another author.
 -- superseded_by_change: The change that ended it, nil if it's still current.
 --: RecordedChange = { change_number = Number, changed_at_unix_seconds = Number, author = Author, description = Optional(String) }
---: PastValue = { read_value = Function({}, { Optional(record_encoding.PlainPropertyValue) }), read_linked_object_id = Function({}, { Optional(String) }), read_content = Function({}, { Optional(Content) }), author = Author, change_number = Number, changed_at_unix_seconds = Number, description = Optional(String), superseded_by_change = Optional(Number) }
+--: PastValue = { read_value = Function({}, { Optional(record_encoding.PlainPropertyValue) }), read_linked_object_id = Function({}, { Optional(String) }), read_content = Function({}, { Optional(Content) }), read_structured_data = Function({}, { Optional(StructuredData) }), author = Author, change_number = Number, changed_at_unix_seconds = Number, description = Optional(String), superseded_by_change = Optional(Number) }
 -- list_changed_object_ids: Of the accessible objects that the change wrote to.
 --: ChangeEntry = { change_number = Number, changed_at_unix_seconds = Number, author = Author, description = Optional(String), list_changed_object_ids = Function({}, { List(String) }) }
 --: extends(ChangeEntry, RecordedChange); extends(PastValue, RecordedChange)
@@ -86,15 +100,20 @@ local M = {}
 --: extends(UndoHistory, CombinedUndoHistory)
 -- set: Nil says that there is no value, whatever programs say. remove_own_statement removes the author's statement, so others' count again.
 -- set_content: Takes only a content that this store handed out. Knowing a hash isn't enough.
+-- set_structured_data: Takes only references of objects and contents that this store handed out, as set_link and set_content take only
+-- those. A snapshot's reference can't be written. Nil says that there is no value. The fields with a fixed meaning (of, where, on, quote, gone, kind, title) hold none. It's stored as one value, and encoding it
+-- isn't split into slices.
+-- structured_data: From a snapshot, references lead to snapshots.
 -- delete: Includes all descendants. restore: Reverts that, including what the same change deleted.
 -- add_object_link: Takes the position as text that sorts between those of its neighbors. Adding an object twice only moves it.
 -- list_past_values, log: Newest first. They take the change before which to start (nil: from the newest) and the maximum count (default
 -- 100).
 -- at: Takes a change number and returns the state after that change. 0 is before all changes.
 -- restore_state: Writes what one field, or without a field name the whole object, said after that change. Like set, it's part of a change.
---: StoredObject = { id = String, text = Function({ String }, { Optional(String) }), number = Function({ String }, { Optional(Number) }), flag = Function({ String }, { Optional(Boolean) }),
+--: StoredObject = { id = String, structured_data_reference = StructuredDataReference, text = Function({ String }, { Optional(String) }), number = Function({ String }, { Optional(Number) }), flag = Function({ String }, { Optional(Boolean) }),
 --:     link = Function({ String }, { Optional(StoredObject) }), links = Function({ String }, { List(StoredObject) }), content = Function({ String }, { Optional(Content) }), list_child_objects = Function({ Optional(Boolean) }, { List(StoredObject) }), is_deleted = Function({}, { Boolean }),
 --:     list_field_statements = Function({ String }, { List(FieldStatement) }), create_snapshot = Function({}, { ObjectSnapshot }),
+--:     structured_data = Function({ String }, { Optional(StructuredData) }), set_structured_data = Function({ String, Optional(StructuredData) }, {}),
 --:     set = Function({ String, Optional(record_encoding.PlainPropertyValue) }, {}), set_link = Function({ String, Optional(StoredObject) }, {}), set_content = Function({ String, Optional(Content) }, {}), remove_own_statement = Function({ String }, {}),
 --:     add_object_link = Function({ String, StoredObject, String }, {}), remove_link = Function({ String, StoredObject }, {}), delete = Function({}, {}), restore = Function({}, {}),
 --:     describe_value_before = Function({ String }, { DescriptionPart }), describe_value_after = Function({ String }, { DescriptionPart }),
@@ -182,6 +201,9 @@ local MAX_PARENT_DEPTH = 100
 -- Of a value in a description.
 local MAX_QUOTED_CHARACTERS = 60
 local DEFAULT_MAX_COUNT = 100
+-- The fields that docs/store.md gives a fixed meaning.
+local FIELDS_WITH_FIXED_MEANING = { of = true, where = true, on = true, quote = true, gone = true, kind = true, title = true }
+--: is(FIELDS_WITH_FIXED_MEANING, Set(String))
 -- How long close waits for another process without progress, to store queued changes.
 local CLOSE_TIMEOUT_MS = 5000
 -- max_change_run_ms: How long a change runs before it's suspended and continued in process_pending_work. Tests make it small.
@@ -284,14 +306,39 @@ local function create_content(scope, value)
 	local digest, size = record_encoding.decode_content_reference(value)
 	local files = scope.shared_state.content_storage
 	if not digest then return nil end
-	local content = { hash = hash.hex_from_bytes(digest), size = size, read = function(offset, byte_count)
+	local content = nil
+	--: is(content, Optional(Content))
+	-- The tables in issued_records must not hold what is their own key, or it would never be collected.
+	local function structured_data_reference() return { referenced_content = content } end
+	--: is(structured_data_reference, StructuredDataReference)
+	local new_content = { hash = hash.hex_from_bytes(digest), size = size, read = function(offset, byte_count)
 			--: is(offset, Number); is(byte_count, Number)
 			if not files then return nil, "this store was opened without its contents" end
 			return files:read_content(digest, offset, byte_count)
-		end }
-	--: is(content, Content)
-	scope.issued_records.issued_contents[content] = { hash = digest, size = size }
-	return content
+		end, structured_data_reference = structured_data_reference }
+	--: is(new_content, Content)
+	content = new_content
+	scope.issued_records.issued_contents[new_content] = { hash = digest, size = size }
+	scope.issued_records.issued_content_references[structured_data_reference] = { hash = digest, size = size }
+	return new_content
+end
+
+-- read_object(id): Returns what a reference to an object is read as.
+local function decode_structured_data_for_scope(scope, value, read_object)
+	--: is(scope, AccessScope)
+	--: is(value, Optional(String))
+	--: is(read_object, Function({ String }, { StructuredDataReference }))
+	--: returns(Optional(StructuredData))
+	if not value or not record_encoding.is_structured_data(value) then return nil end
+	return record_encoding.decode_structured_data(value, function(object_number)
+		--: is(object_number, Number)
+		return read_object(scope.database:get_object_id(object_number))
+	end, function(digest, size)
+		--: is(digest, String); is(size, Number)
+		local content = create_content(scope, record_encoding.encode_content_reference(digest, size))
+		if not content then error("the stored data is incomplete", 0) end
+		return content.structured_data_reference
+	end)
 end
 
 -- The ids of a set, sorted by position.
@@ -513,10 +560,11 @@ local function list_store_changes(scope, before_change, max_count)
 	return entries
 end
 
-local function list_past_values(scope, id, field, before_change, max_count)
+local function list_past_values(scope, id, field, before_change, max_count, read_object)
 	--: is(scope, AccessScope)
 	--: is(id, String); is(field, String)
 	--: is(before_change, Number); is(max_count, Number)
+	--: is(read_object, Function({ String }, { StructuredDataReference }))
 	--: returns(List(PastValue))
 	get_encoded_value(scope, id, field)
 	local database, past_values, newest_values = scope.database, {}, {}
@@ -534,6 +582,7 @@ local function list_past_values(scope, id, field, before_change, max_count)
 							local encoded_value = read_statement()
 							return encoded_value and record_encoding.decode_plain_value(encoded_value)
 						end, read_linked_object_id = function() return get_linked_object_id(scope, read_statement()) end, read_content = function() return create_content(scope, read_statement()) end,
+						read_structured_data = function() return decode_structured_data_for_scope(scope, read_statement(), read_object) end,
 						author = { program = change.program_name, version = change.program_version }, change_number = change_number, changed_at_unix_seconds = change.made_at_unix_seconds, description = decode_description(scope, change_number), superseded_by_change = period.ended_by_change }
 					--: is(past_value, PastValue)
 					past_values[#past_values + 1] = past_value
@@ -636,15 +685,35 @@ end
 -- The id of an object that a caller wants to link to. A link gives access to its target, so the caller must have been able to get that
 -- object
 -- itself: from the same store and as the same author. Knowing an id isn't enough.
-local function get_linkable_object_id(scope, object)
+local function check_object_can_be_linked(scope, issued)
 	--: is(scope, AccessScope)
-	--: is(object, StoredObject)
+	--: is(issued, Optional(IssuedObject))
 	--: returns(String)
-	local issued = scope.issued_records.issued_objects[object]
 	if not issued then error("this is no thing of this store", 0) end
 	local issuing_scope = issued.scope
 	if issuing_scope.author ~= scope.author or issuing_scope.root_id and issuing_scope.root_id ~= scope.root_id then error("this is a thing of another store than this one", 0) end
 	return issued.id
+end
+
+local function get_linkable_object_id(scope, object)
+	--: is(scope, AccessScope)
+	--: is(object, StoredObject)
+	--: returns(String)
+	return check_object_can_be_linked(scope, scope.issued_records.issued_objects[object])
+end
+
+local function encode_structured_data_for_scope(scope, structured_data)
+	--: is(scope, AccessScope)
+	--: is(structured_data, StructuredData)
+	--: returns(String)
+	local database, issued_records, files = scope.database, scope.issued_records, scope.shared_state.content_storage
+	return record_encoding.encode_structured_data(structured_data, function(item)
+		local content_reference = issued_records.issued_content_references[item]
+		if not content_reference then return record_encoding.encode_object_reference_item(database:ensure_object_number(check_object_can_be_linked(scope, issued_records.issued_object_references[item]))) end
+		if not files then error("this store was opened without its contents", 0) end
+		if not database:is_known_content(content_reference.hash) and not files:has_content(content_reference.hash) then error("this content no longer exists, because it was never used", 0) end
+		return record_encoding.encode_content_reference_item(content_reference.hash, content_reference.size)
+	end)
 end
 
 -- Runs the queued changes first, so changes apply in the order in which they were made. has_waited: Don't wait for another process, not
@@ -1075,8 +1144,11 @@ function create_object_snapshot(scope, id)
 		for i, linked_object_id in ipairs(ids) do snapshots[i] = create_object_snapshot(scope, linked_object_id) end
 		return snapshots
 	end
-	return {
+	local snapshot = nil
+	--: is(snapshot, Optional(ObjectSnapshot))
+	local new_snapshot = {
 		id = id,
+		structured_data_reference = function() return { referenced_object_snapshot = snapshot } end,
 		text = function(field) return get_text(scope, id, field) end,
 		number = function(field) return get_number(scope, id, field) end,
 		flag = function(field) return get_boolean(scope, id, field) end,
@@ -1086,9 +1158,18 @@ function create_object_snapshot(scope, id)
 		end,
 		links = function(field) return create_snapshots(list_linked_object_ids(scope, id, field)) end,
 		content = function(field) return create_content(scope, get_encoded_value(scope, id, field)) end,
+		structured_data = function(field)
+			return decode_structured_data_for_scope(scope, get_encoded_value(scope, id, field), function(referenced_id)
+				--: is(referenced_id, String)
+				return create_object_snapshot(scope, referenced_id).structured_data_reference
+			end)
+		end,
 		list_child_objects = function(with_deleted) return create_snapshots(list_child_object_ids(scope, id, with_deleted)) end,
 		is_deleted = function() return get_boolean(scope, id, "gone") == true end,
 	}
+	--: is(new_snapshot, ObjectSnapshot)
+	snapshot = new_snapshot
+	return new_snapshot
 end
 
 local function create_past_scope(scope, change_number)
@@ -1183,8 +1264,18 @@ function create_stored_object(scope, id)
 		scope.issued_records.issued_description_parts[reference] = { object_id = id, referenced_field = field, is_after_change = is_after_change }
 		return reference
 	end
-	local object = {
+	local function read_referenced_object(referenced_id)
+		--: is(referenced_id, String)
+		--: returns(StructuredDataReference)
+		return create_stored_object(scope, referenced_id).structured_data_reference
+	end
+	local object = nil
+	--: is(object, Optional(StoredObject))
+	local function structured_data_reference() return { referenced_stored_object = object } end
+	--: is(structured_data_reference, StructuredDataReference)
+	local new_object = {
 		id = id,
+		structured_data_reference = structured_data_reference,
 		text = function(field) return get_text(scope, id, field) end,
 		number = function(field) return get_number(scope, id, field) end,
 		flag = function(field) return get_boolean(scope, id, field) end,
@@ -1207,7 +1298,8 @@ function create_stored_object(scope, id)
 				if address.field == field_number then value, written_by = database:get_statement_value(object_number, field_number, address.source, 0, nil) end
 				local change = written_by and database:get_change(written_by)
 				if value and change then
-					statements[#statements + 1] = { value = record_encoding.decode_plain_value(value), linked_object_id = get_linked_object_id(scope, value), content = create_content(scope, value), author = { program = change.program_name, version = change.program_version } }
+					statements[#statements + 1] = { value = record_encoding.decode_plain_value(value), linked_object_id = get_linked_object_id(scope, value), content = create_content(scope, value),
+						read_structured_data = function() return decode_structured_data_for_scope(scope, value, read_referenced_object) end, author = { program = change.program_name, version = change.program_version } }
 				end
 			end
 			table.sort(statements, function(a, b)
@@ -1216,6 +1308,14 @@ function create_stored_object(scope, id)
 				return a.author.program < b.author.program
 			end)
 			return statements
+		end,
+		structured_data = function(field) return decode_structured_data_for_scope(scope, get_encoded_value(scope, id, field), read_referenced_object) end,
+		set_structured_data = function(field, structured_data)
+			if structured_data == nil then return write_value(scope, id, field, nil, record_encoding.ENCODED_NULL) end
+			if FIELDS_WITH_FIXED_MEANING[field] then error("this field holds no structured data: " .. field, 0) end
+			-- Encoding gives numbers to the referenced objects, which only a change may do.
+			if current_authors[scope.database] ~= scope.author then error("nothing is written outside of a change of this author", 0) end
+			write_value(scope, id, field, nil, encode_structured_data_for_scope(scope, structured_data))
 		end,
 		create_snapshot = function() return create_object_snapshot(scope, id) end,
 		set = function(field, value)
@@ -1244,7 +1344,7 @@ function create_stored_object(scope, id)
 		describe_value_after = function(field) return create_value_reference(field, true) end,
 		change = function(description, run_change, on_complete) return run_or_queue_change(scope, "", function() return encode_description(scope, description) end, run_change, on_complete) end,
 		get_undo_history = function(name) return create_undo_history(scope, id, name) end,
-		list_past_values = function(field, before_change, max_count) return list_past_values(scope, id, field, before_change or math.huge, max_count or DEFAULT_MAX_COUNT) end,
+		list_past_values = function(field, before_change, max_count) return list_past_values(scope, id, field, before_change or math.huge, max_count or DEFAULT_MAX_COUNT, read_referenced_object) end,
 		at = function(change_number) return create_object_snapshot(create_past_scope(scope, change_number), id) end,
 		log = function(before_change, max_count)
 			get_encoded_value(scope, id, "of")
@@ -1252,9 +1352,11 @@ function create_stored_object(scope, id)
 		end,
 		restore_state = function(change_number, field) restore_object_state(scope, id, change_number, field) end,
 	}
-	--: is(object, StoredObject)
-	scope.issued_records.issued_objects[object] = { scope = scope, id = id }
-	return object
+	--: is(new_object, StoredObject)
+	object = new_object
+	scope.issued_records.issued_objects[new_object] = { scope = scope, id = id }
+	scope.issued_records.issued_object_references[structured_data_reference] = { scope = scope, id = id }
+	return new_object
 end
 
 -- Finding -----------------------------------------------------------------------------------------------------------------
@@ -1306,6 +1408,9 @@ local function create_object_query(scope, query)
 		if not field_number or not linked_number then return false end
 		local single_value = database:get_effective_value(object_number, field_number, 0, as_of_change)
 		if single_value and record_encoding.decode_link(single_value) == linked_number then return true end
+		if single_value and record_encoding.is_structured_data(single_value) then
+			for _, referenced_number in ipairs(record_encoding.list_structured_data_references(single_value).referenced_object_numbers) do if referenced_number == linked_number then return true end end
+		end
 		local item_value = database:get_effective_value(object_number, field_number, linked_number, as_of_change)
 		return item_value ~= nil and item_value ~= record_encoding.ENCODED_NULL
 	end
@@ -1455,10 +1560,13 @@ function M.open(options)
 		now_ms = options.now_ms, is_helped = options.store_worker ~= nil })
 	if not opened_database then return nil, error_message end
 	local database, issued_objects, issued_description_parts, issued_contents = opened_database, weak_map(), weak_map(), weak_map()
+	local issued_object_references, issued_content_references = weak_map(), weak_map()
+	--: is(issued_object_references, Map(Function({}, { StructuredDataReferenceTarget }), IssuedObject))
+	--: is(issued_content_references, Map(Function({}, { StructuredDataReferenceTarget }), ContentReference))
 	--: is(issued_contents, Map(Content, ContentReference))
 	--: is(issued_objects, Map(StoredObject, IssuedObject))
 	--: is(issued_description_parts, Map(DescriptionPart, ValueReference))
-	local issued_records = { issued_objects = issued_objects, issued_description_parts = issued_description_parts, issued_contents = issued_contents }
+	local issued_records = { issued_objects = issued_objects, issued_object_references = issued_object_references, issued_content_references = issued_content_references, issued_description_parts = issued_description_parts, issued_contents = issued_contents }
 	--: is(issued_records, IssuedRecords)
 	local queued_changes = {}
 	--: is(queued_changes, List(QueuedChange))
@@ -1518,7 +1626,12 @@ function M.open(options)
 			-- Copied, so nobody can change the author afterward.
 			return create_store({ database = database, shared_state = shared_state, issued_records = issued_records, author = { program = author.program, version = author.version }, root_id = issued_object and issued_object.id, as_of_change = nil })
 		end,
-		detect_external_changes = function() return database:detect_external_changes() end,
+		detect_external_changes = function()
+			local has_changed = database:detect_external_changes()
+			-- Another version may have written, which has to be made up for.
+			if has_changed then notify_pending_work() end
+			return has_changed
+		end,
 		erase_objects = function(objects, description, on_complete)
 			--: is(objects, List(StoredObject)); is(description, List(DescriptionPart)); is(on_complete, Optional(CompletionCallback))
 			local scope = { database = database, shared_state = shared_state, issued_records = issued_records, author = USER_AUTHOR, root_id = nil, as_of_change = nil }

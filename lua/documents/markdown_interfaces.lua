@@ -7,8 +7,9 @@ local nested_markup = require("documents.nested_markup")
 local MarkdownParser = {} --: is_interface(MarkdownParser)
 -- Returns a Document that can be changed in place, and where its blocks and marks are in the text. Returns nil, nil and the reason if the
 -- text can't be parsed.
-function MarkdownParser.parse_markdown(markdown_text)
-	--: is(markdown_text, String)
+-- pause_if_slice_is_over: Called regularly, if it's given, so that a long text can be parsed in slices.
+function MarkdownParser.parse_markdown(markdown_text, pause_if_slice_is_over)
+	--: is(markdown_text, String); is(pause_if_slice_is_over, Optional(Function({}, {})))
 	--: returns(Optional(documents.Document), Optional(source_mapped_document.ParsedDocument), Optional(String))
 end
 

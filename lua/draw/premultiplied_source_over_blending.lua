@@ -4,10 +4,6 @@
 local pixel_expressions = require("vector_operations.pixel_expressions")
 local vector_operation_interface = require("vector_operations.vector_operation_interface")
 
--- What is handed the compiled function, or hands it on.
---: PremultipliedSourceOverBlendingHolder = { blend_premultiplied_pixels_source_over = vector_operation_interface.PixelRowOperationFunction }
---: is_data_type(PremultipliedSourceOverBlendingHolder)
-
 local premultiplied_source_over_blending = {}
 
 local function create_source_over_expression()

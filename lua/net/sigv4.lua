@@ -1,6 +1,7 @@
 -- AWS Signature Version 4, which authenticates requests to AWS and to S3-compatible services. Written by hand from
 -- https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html, because there is no machine-readable
 -- specification.
+local days = require("times.days")
 local bit = require("bit")
 local hash = require("web.hash")
 local http = require("net.http")
@@ -36,15 +37,7 @@ local function format_basic_date_and_time(unix_seconds)
 	--: is(unix_seconds, Number)
 	--: returns(String, String)
 	local unix_day, second_of_day = math.floor(unix_seconds / 86400), math.floor(unix_seconds % 86400)
-	-- Source of the algorithm: http://howardhinnant.github.io/date_algorithms.html#civil_from_days
-	local z = unix_day + 719468
-	local era = math.floor(z / 146097)
-	local doe = z - era * 146097
-	local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
-	local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))
-	local mp = math.floor((5 * doy + 2) / 153)
-	local month = mp < 10 and mp + 3 or mp - 9
-	local date = ("%04d%02d%02d"):format(yoe + era * 400 + (month <= 2 and 1 or 0), month, doy - math.floor((153 * mp + 2) / 5) + 1)
+	local date = ("%04d%02d%02d"):format(days.date_from_day_number(unix_day))
 	return date, date .. ("T%02d%02d%02dZ"):format(math.floor(second_of_day / 3600), math.floor(second_of_day / 60) % 60, second_of_day % 60)
 end
 

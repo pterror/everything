@@ -128,21 +128,6 @@ function M.get_initial_bounds(image)
 	return M.get_bounds_at(image, 0)
 end
 
-local function create_channel_value(input_number, channel)
-	--: is(input_number, Number); is(channel, formulas.ColorChannel)
-	--: returns(Formula)
-	return { discriminator = "channel", input_number = input_number, channel = channel }
-end
-local function create_sum(operands)
-	--: is(operands, List(Formula))
-	--: returns(Formula)
-	return { discriminator = "sum", operands = operands }
-end
-local function create_product(operands)
-	--: is(operands, List(Formula))
-	--: returns(Formula)
-	return { discriminator = "product", operands = operands }
-end
 local function create_difference(minuend, subtrahend)
 	--: is(minuend, Formula); is(subtrahend, Formula)
 	--: returns(Formula)
@@ -160,12 +145,12 @@ local function create_gradient_calculation(image)
 	local x, y = { discriminator = "x px" }, { discriminator = "y px" } --: is(x, Formula)
 	--: is(y, Formula)
 	local x_distance, y_distance = create_difference(image.end_x_px, image.start_x_px), create_difference(image.end_y_px, image.start_y_px)
-	local squared_length = create_sum({ create_product({ x_distance, x_distance }), create_product({ y_distance, y_distance }) })
+	local squared_length = formulas.create_sum_formula({ formulas.create_product_formula({ x_distance, x_distance }), formulas.create_product_formula({ y_distance, y_distance }) })
 	local x_from_start, y_from_start = create_difference(x, image.start_x_px), create_difference(y, image.start_y_px)
 	local offset = 0
 	--: is(offset, Formula)
-	if image.shape == "linear" then offset = create_quotient(create_sum({ create_product({ x_from_start, x_distance }), create_product({ y_from_start, y_distance }) }), squared_length)
-	else offset = { discriminator = "power", base = create_quotient(create_sum({ create_product({ x_from_start, x_from_start }), create_product({ y_from_start, y_from_start }) }), squared_length), exponent = 0.5 } end
+	if image.shape == "linear" then offset = create_quotient(formulas.create_sum_formula({ formulas.create_product_formula({ x_from_start, x_distance }), formulas.create_product_formula({ y_from_start, y_distance }) }), squared_length)
+	else offset = { discriminator = "power", base = create_quotient(formulas.create_sum_formula({ formulas.create_product_formula({ x_from_start, x_from_start }), formulas.create_product_formula({ y_from_start, y_from_start }) }), squared_length), exponent = 0.5 } end
 	local mixing_space = image.mixing_space
 	-- Between two stops, premultiplied colors are interpolated, as everywhere.
 	local function create_channel(get_value)
@@ -177,7 +162,7 @@ local function create_gradient_calculation(image)
 			local stop, next_stop = image.stops[i - 1], image.stops[i]
 			if stop and next_stop then
 				local share = create_quotient(create_difference(offset, stop.offset), next_stop.offset - stop.offset)
-				value = { discriminator = "if less", left = offset, right = stop.offset, value_if_less = value, value_otherwise = { discriminator = "if less", left = offset, right = next_stop.offset, value_if_less = create_sum({ get_value(stop.color), create_product({ share, get_value(next_stop.color) - get_value(stop.color) }) }), value_otherwise = get_value(next_stop.color) } }
+				value = { discriminator = "if less", left = offset, right = stop.offset, value_if_less = value, value_otherwise = { discriminator = "if less", left = offset, right = next_stop.offset, value_if_less = formulas.create_sum_formula({ get_value(stop.color), formulas.create_product_formula({ share, get_value(next_stop.color) - get_value(stop.color) }) }), value_otherwise = get_value(next_stop.color) } }
 			end
 		end
 		return value
@@ -198,14 +183,14 @@ local function create_color_calculation(image)
 	local function adjust_channel(channel)
 		--: is(channel, formulas.ColorChannel)
 		--: returns(Formula)
-		return create_sum({ create_product({ create_difference(create_product({ create_channel_value(1, channel), image.brightness }), 0.5), image.contrast }), 0.5 })
+		return formulas.create_sum_formula({ formulas.create_product_formula({ create_difference(formulas.create_product_formula({ formulas.create_channel_value_formula(1, channel), image.brightness }), 0.5), image.contrast }), 0.5 })
 	end
 	-- saturate() of Filter Effects Level 1: the luminance with these weights, plus s times the difference from it.
-	local gray = create_sum({ create_product({ 0.213, adjust_channel("red") }), create_product({ 0.715, adjust_channel("green") }), create_product({ 0.072, adjust_channel("blue") }) })
+	local gray = formulas.create_sum_formula({ formulas.create_product_formula({ 0.213, adjust_channel("red") }), formulas.create_product_formula({ 0.715, adjust_channel("green") }), formulas.create_product_formula({ 0.072, adjust_channel("blue") }) })
 	local function saturate_channel(channel)
 		--: is(channel, formulas.ColorChannel)
 		--: returns(Formula)
-		return create_sum({ gray, create_product({ saturation, create_difference(adjust_channel(channel), gray) }) })
+		return formulas.create_sum_formula({ gray, formulas.create_product_formula({ saturation, create_difference(adjust_channel(channel), gray) }) })
 	end
 	return { discriminator = "calculated", inputs = { image.input }, red = saturate_channel("red"), green = saturate_channel("green"), blue = saturate_channel("blue"), opacity = nil, mixing_space = image.mixing_space }
 end
@@ -221,12 +206,12 @@ function M.expand_operation(image)
 		local function sharpen_channel(channel)
 			--: is(channel, formulas.ColorChannel)
 			--: returns(Formula)
-			return create_sum({ create_channel_value(1, channel), create_product({ amount, create_difference(create_channel_value(1, channel), create_channel_value(2, channel)) }) })
+			return formulas.create_sum_formula({ formulas.create_channel_value_formula(1, channel), formulas.create_product_formula({ amount, create_difference(formulas.create_channel_value_formula(1, channel), formulas.create_channel_value_formula(2, channel)) }) })
 		end
 		local blurred = { discriminator = "blurred", input = image.input, standard_deviation_px = image.standard_deviation_px, edge_mode = nil, mixing_space = image.mixing_space } --: is(blurred, ImageComposition)
 		return { discriminator = "calculated", inputs = { image.input, blurred }, red = sharpen_channel("red"), green = sharpen_channel("green"), blue = sharpen_channel("blue"), opacity = nil, mixing_space = image.mixing_space }
 	elseif image.discriminator == "translucent" then
-		return { discriminator = "calculated", inputs = { image.input }, red = create_channel_value(1, "red"), green = create_channel_value(1, "green"), blue = create_channel_value(1, "blue"), opacity = create_product({ create_channel_value(1, "opacity"), image.opacity_factor }), mixing_space = "sRGB" }
+		return { discriminator = "calculated", inputs = { image.input }, red = formulas.create_channel_value_formula(1, "red"), green = formulas.create_channel_value_formula(1, "green"), blue = formulas.create_channel_value_formula(1, "blue"), opacity = formulas.create_product_formula({ formulas.create_channel_value_formula(1, "opacity"), image.opacity_factor }), mixing_space = "sRGB" }
 	else return image end
 end
 

@@ -1,6 +1,7 @@
 -- change.lua <change file> [--write] [--list changed|handed|open|uses|text|similar|others|errors] [--no-check] [--in <folder or file>]...: changes every place of the repository that a change is about.
 -- docs/changing_code.md says how a change is written. Shows briefly what it would change, what it can't decide, and what the checker finds in the result.
---   --write: saves all files, unless the checker finds new errors. Without it, nothing is written
+--   --write: saves all files, unless the checker finds new errors. Without it, nothing is written. Refuses if the standard input misses a Lua file, as the checker would
+--     remove that file's exceptions in data/conventions
 --   --list: prints all of one part, a line for each place, instead of a summary of everything
 --   --no-check: only shows the places, for trying out a pattern
 --   --in: only changes these files
@@ -19,13 +20,19 @@ require("annotated_lua.workers")
 require("annotated_lua.in_order")
 local repository = require("pdog.conventions")
 require("annotated_lua.errors")
+-- check_names.lua loads these, and after `cache` nothing more of the checker can be loaded.
+require("annotated_lua.vocabulary_check")
+require("pdog.vocabulary")
 local typed = require("annotated_lua.typed")
+local list_files_on_disk = require("annotated_lua.listed")
 local loaded_by_check = {}
 for _, path in ipairs(outside.program_files()) do loaded_by_check[path] = true end
 
 local names_program = outside.load(outside.directory .. "check_names.lua")
 local declared = require("annotated_lua.declared")
 require("annotated_lua.signatures_below")
+require("annotated_lua.vocabulary_check")
+require("pdog.vocabulary")
 local find_names_of = require("annotated_lua.names")
 require("annotated_lua.form.carry")
 require("annotated_lua.form.handing")
@@ -42,6 +49,7 @@ local same_of = require("annotated_lua.form.same")
 local new_saving = require("annotated_lua.form.saving")
 local source_file = require("annotated_lua.source_file")
 local syntax = require("annotated_lua.syntax")
+local third_party_and_generated_files = require("annotated_lua.third_party_and_generated_files")
 
 local not_of_check, own_parts = { ["change.lua"] = true }, {}
 for _, path in ipairs(outside.program_files()) do
@@ -122,12 +130,29 @@ else
 	for path in outside.input():gmatch("[^%z]+") do all_paths[#all_paths + 1] = path end
 	change_text, change_label = outside.read(change_path), change_path
 end
-local function is_foreign(path)
-	for _, folder in ipairs(repository.foreign) do if path:sub(1, #folder + 1) == folder .. "/" then return true end end
-	return false
+-- Nested repositories and worktrees don't count, as git doesn't list their files. Neither does the change file.
+if is_writing and not found_key then
+	local file_system, is_path_given = outside.programs().files, { [change_path:gsub("^%./", "")] = true }
+	for _, path in ipairs(all_paths) do is_path_given[path] = true end
+	local function is_in_nested_repository(path)
+		for separator_position in path:gmatch("()/") do
+			if file_system.status("./" .. path:sub(1, separator_position - 1) .. "/.git") then return true end
+		end
+		return false
+	end
+	local missing_lua_file_paths = {}
+	for path in list_files_on_disk(file_system, ".", function(path) return path:find("%.lua$") end):gmatch("[^%z]+") do
+		path = path:gsub("^%./", "")
+		if not is_path_given[path] and not is_in_nested_repository(path) then missing_lua_file_paths[#missing_lua_file_paths + 1] = path end
+	end
+	if missing_lua_file_paths[1] then
+		outside.print_error(("nothing written: --write needs every Lua file on the standard input, or the exceptions of the others would be removed. Missing: %d, such as %s. --in changes only some files.")
+			:format(#missing_lua_file_paths, table.concat(missing_lua_file_paths, ", ", 1, math.min(3, #missing_lua_file_paths))))
+		return false
+	end
 end
 for _, path in ipairs(all_paths) do
-	if not is_foreign(path) then
+	if not third_party_and_generated_files.is_third_party_path(repository, path) then
 		local list = path:find("%.lua$") and files or other_texts
 		list[#list + 1] = path
 	end
@@ -318,10 +343,6 @@ local function line_around(source, from)
 	while source:find("^[\128-\191]", near) do near = near + 1 end
 	return "..." .. one_line(source:match("[^\n]*", near), 77)
 end
-local function is_generated(source)
-	for _, pattern in ipairs(repository.generated_file_patterns) do if source:find(pattern) then return true end end
-	return false
-end
 
 -- What the change finds in a file, as data that another process can hand over:
 --   { places = { step, line, text, shape }[], open = { reason, line, text, from, to, step? }[], uses = { title, line, text, from, to }[], source?, pieces?, others, renamed }. source, pieces: the new one, if
@@ -366,7 +387,7 @@ local function look_at(path, carried)
 	if known then return known end
 	local source = world.read(path)
 	local result = { places = {}, open = {}, uses = {}, others = {}, renamed = {}, renamed_locals = {} }
-	local function leave(reason, from, to) table.insert(result.open, { reason = reason, line = line_of(source, from), text = one_line(source:sub(from, to), 80), from = from, to = to }) end
+	local function leave(reason, from, to) table.insert(result.open, { reason = reason, line = source_file.line(source, from), text = one_line(source:sub(from, to), 80), from = from, to = to }) end
 	local is_lua = true
 	local found, new_source, pieces, refused, written = unpack(look(path, function(file)
 		is_lua = file.chunk ~= nil
@@ -406,13 +427,13 @@ local function look_at(path, carried)
 	end
 	for _, one in ipairs(found.uses) do
 		if move(one.from) then
-			result.uses[#result.uses + 1] = { title = one.reason and "perhaps " .. one.symbol.key .. ": " .. one.reason or one.symbol.key, line = line_of(source, one.from), text = line_at(source, one.from), from = one.from, to = one.to }
+			result.uses[#result.uses + 1] = { title = one.reason and "perhaps " .. one.symbol.key .. ": " .. one.reason or one.symbol.key, line = source_file.line(source, one.from), text = line_at(source, one.from), from = one.from, to = one.to }
 		end
 	end
 	result.others, result.renamed = found.others, found.renamed
 	for _, place in ipairs(found.places) do
 		if place.step.finds_only then
-			result.places[#result.places + 1] = { step = place.step.index, line = line_of(source, place.from), text = one_line(source:sub(place.from, place.to), 100), shape = path }
+			result.places[#result.places + 1] = { step = place.step.index, line = source_file.line(source, place.from), text = one_line(source:sub(place.from, place.to), 100), shape = path }
 		elseif repository.named_by_others[path] then
 			leave("the file " .. repository.named_by_others[path], place.from, place.to)
 		end
@@ -435,7 +456,7 @@ local function look_at(path, carried)
 				result.renamed[name] = true
 			end
 		end)
-		result.places[#result.places + 1] = { step = place.step.index, line = line_of(source, place.from), shape = table.concat(shape, "|"),
+		result.places[#result.places + 1] = { step = place.step.index, line = source_file.line(source, place.from), shape = table.concat(shape, "|"),
 			text = before_and_after(source:sub(place.from, place.to), (rewrite.apply(source, place.edits, place.from, place.to))) }
 		end
 	end
@@ -721,7 +742,7 @@ if change.moved_files_and_folders then
 	-- The files of others stay where they came to: what loads them, such as LuaJIT its "jit." modules, finds them by path, and their module names aren't rewritten.
 	local refused = {}
 	for old, new in require("annotated_lua.in_order")(new_path_by_path) do
-		if is_foreign(old) or is_foreign(new) then
+		if third_party_and_generated_files.is_third_party_path(repository, old) or third_party_and_generated_files.is_third_party_path(repository, new) then
 			refused[#refused + 1] = ("%s can't be moved to %s: %s has files of others, which stay as they came"):format(old, new, table.concat(repository.foreign, ", "))
 		end
 	end
@@ -740,7 +761,7 @@ if change.moved_files_and_folders then
 		return best
 	end
 	for _, path in ipairs(all_paths) do
-		if not is_foreign(path) then
+		if not third_party_and_generated_files.is_third_party_path(repository, path) then
 			local before = read(path)
 			local new_path = new_path_by_path[path]
 			if new_path then
@@ -754,11 +775,11 @@ if change.moved_files_and_folders then
 					local result = result_of(path)
 					result.source, result.pieces = after, pieces
 					if not new_path then
-						table.insert(result.places, { step = 1, line = line_of(before, pieces[1] and pieces[1].old_to or 1), text = ("%d references to what moved"):format(count), shape = "reference" })
+						table.insert(result.places, { step = 1, line = source_file.line(before, pieces[1] and pieces[1].old_to or 1), text = ("%d references to what moved"):format(count), shape = "reference" })
 					end
 				end
 				for _, one in ipairs(unclear) do
-					table.insert(result_of(path).open, { reason = one.reason, line = line_of(before, one.from), text = one.text })
+					table.insert(result_of(path).open, { reason = one.reason, line = source_file.line(before, one.from), text = one.text })
 				end
 			end
 		end
@@ -856,7 +877,7 @@ for _, path in ipairs(concerned) do
 	if result.source then
 		changed[path], moves[path] = result.source, changes.new_mover(result.pieces)
 		local source = world.read(path)
-		if is_generated(source) then
+		if third_party_and_generated_files.is_generated_source(repository, source) then
 			local program = source:match("^[^\n]*by (lua/[%w_/]+%.lua)") or "a program"
 			generators[program], generated_count = (generators[program] or 0) + 1, generated_count + 1
 		end
@@ -886,14 +907,14 @@ for path in pairs(created) do files_after[#files_after + 1] = path end
 table.sort(files_after)
 for _, one in ipairs(carried and carried.takers or {}) do
 	local record = one.is_field and one.info.record
-	add("handed", "'" .. one.thing.name .. "'", one.path, line_of(world.read(one.path), one.from), one.info.name .. (record and ", in " .. record.type_name or "") .. (one.name ~= one.thing.name and ", as " .. one.name or ""))
+	add("handed", "'" .. one.thing.name .. "'", one.path, source_file.line(world.read(one.path), one.from), one.info.name .. (record and ", in " .. record.type_name or "") .. (one.name ~= one.thing.name and ", as " .. one.name or ""))
 end
-for _, one in ipairs(carried and carried.goes or {}) do add("handed", "goes, as nothing needs it any more", one.path, line_of(world.read(one.path), one.from), one.what) end
-for _, one in ipairs(carried and carried.kept or {}) do add("open", one.reason, one.path, line_of(world.read(one.path), one.from), line_around(world.read(one.path), one.from)) end
+for _, one in ipairs(carried and carried.goes or {}) do add("handed", "goes, as nothing needs it any more", one.path, source_file.line(world.read(one.path), one.from), one.what) end
+for _, one in ipairs(carried and carried.kept or {}) do add("open", one.reason, one.path, source_file.line(world.read(one.path), one.from), line_around(world.read(one.path), one.from)) end
 for _, one in ipairs(carried and carried.causes or {}) do
-	add("open", one.reason, one.path, line_of(world.read(one.path), one.from), ("%s  (%d places wait for this)"):format(line_around(world.read(one.path), one.from), one.count))
+	add("open", one.reason, one.path, source_file.line(world.read(one.path), one.from), ("%s  (%d places wait for this)"):format(line_around(world.read(one.path), one.from), one.count))
 end
-for _, one in ipairs(carried and carried.perhaps or {}) do add("uses", one.reason, one.path, line_of(world.read(one.path), one.from), line_around(world.read(one.path), one.from)) end
+for _, one in ipairs(carried and carried.perhaps or {}) do add("uses", one.reason, one.path, source_file.line(world.read(one.path), one.from), line_around(world.read(one.path), one.from)) end
 
 ---------------------------------------------------------------------------------------------------------------------
 -- The checker over the result
@@ -965,7 +986,7 @@ local function move_exceptions()
 end
 
 -- The lists of exceptions name files, types, members and functions. An exception goes on to hold for the same declaration under its new name.
-local function carry_exceptions(before, after)
+local function carry_exceptions(before, after, updated_exception_list_texts)
 	local lists = {}
 	for _, convention in ipairs(repository.conventions) do
 		local old, new = before[convention.each], after[convention.each]
@@ -989,7 +1010,8 @@ local function carry_exceptions(before, after)
 					if same then new_name[conventions.place_of(one) .. "\0" .. one.name] = { conventions.place_of(same), same.name } end
 				end
 			end
-			local text = outside.read(convention.except)
+			-- A move has already rewritten paths in the list, and that has to stay.
+			local text = updated_exception_list_texts[convention.except] or changed[convention.except] or outside.read(convention.except)
 			local after_text = text:gsub("[^\n]+", function(line)
 				local place, names = line:match("^([^#:][^:]*):%s*(.*)$")
 				if not place then return nil end
@@ -1019,7 +1041,7 @@ if has_check and next(changed) then
 	local broken = conventions.check(repository.conventions, declared, read_after)
 	if errors[1] or broken[1] then
 		local old_errors, old_declared = check_all({}, files)
-		for path, text in pairs(carry_exceptions(old_declared, declared)) do exception_lists[path] = text end
+		for path, text in pairs(carry_exceptions(old_declared, declared, exception_lists)) do exception_lists[path] = text end
 		-- What no longer needs its exception loses it.
 		local broken_now, shorter = conventions.check(repository.conventions, declared, read_after)
 		for _, one in ipairs(broken_now) do exception_lists[one.file] = shorter[one.file] or exception_lists[one.file] end
@@ -1038,7 +1060,7 @@ if has_check and next(changed) then
 			if (had[key] or 0) > 0 then had[key] = had[key] - 1 else
 				new_error_count = new_error_count + 1
 				local source = read_after(one.file)
-				add("errors", one_line(one.message, 200), one.file, line_of(source, one.from), one_line(source:match("[^\n]*", (source:sub(1, one.from):match(".*\n()") or 1)), 80))
+				add("errors", one_line(one.message, 200), one.file, source_file.line(source, one.from), one_line(source:match("[^\n]*", (source:sub(1, one.from):match(".*\n()") or 1)), 80))
 			end
 		end
 	end
@@ -1107,7 +1129,7 @@ do
 					end
 					if not old then place = place .. ", which the change writes" end
 					if is_something_else then part, place = "others", status == "symbol" and "for something else, as its type or its declaration says" or "as a word, " .. place end
-					add(part, said .. place, path, is_binary and "1" or line_of(text, from), not is_binary and line_around(text, from) or nil)
+					add(part, said .. place, path, is_binary and "1" or source_file.line(text, from), not is_binary and line_around(text, from) or nil)
 				end)
 			end
 			if not is_binary and (status == "name" or status == "symbol") then
@@ -1116,7 +1138,7 @@ do
 					local first, last = from, to
 					while first > 1 and text:find("^[%w_]", first - 1) do first = first - 1 end
 					while text:find("^[%w_]", last + 1) do last = last + 1 end
-					if old_of(from) and not new_words[text:sub(first, last)] then add("similar", said .. "in a longer name or written differently", path, line_of(text, from), one_line(text:sub(first, last), 80)) end
+					if old_of(from) and not new_words[text:sub(first, last)] then add("similar", said .. "in a longer name or written differently", path, source_file.line(text, from), one_line(text:sub(first, last), 80)) end
 				end)
 			end
 		end
@@ -1136,7 +1158,7 @@ do
 					local kind = syntax.kind_names[chunk.kinds[old_names.token_at(chunk.ends, from)]]
 					if kind == "comment" or kind == "long_comment" or kind == "string" or kind == "long_string" then
 						is_listed[from] = true
-						add("text", "'" .. one.name .. "' " .. ((kind == "comment" or kind == "long_comment") and "in comments" or "within strings") .. " where the renamed local was in scope", path, line_of(text, from), line_around(text, from))
+						add("text", "'" .. one.name .. "' " .. ((kind == "comment" or kind == "long_comment") and "in comments" or "within strings") .. " where the renamed local was in scope", path, source_file.line(text, from), line_around(text, from))
 					end
 				end)
 			end

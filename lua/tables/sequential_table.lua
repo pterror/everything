@@ -143,6 +143,9 @@ function M.sort(tools, steps, list, is_before, tell, next_)
 end
 
 --: Ensure = Function({ Function({}, { Boolean }), Function({}, {}) }, {})
+-- What is known about a file that is read bit by bit. ensure(is_enough, next_): reads on until that. trouble: why it can't be read. count: the rows read.
+--: FileReading = { ensure = Ensure, trouble = Optional(results.ErrorResult), count = Number }
+--: is_data_type(FileReading)
 --: Waiting = { is_enough = Function({}, { Boolean }), go = Function({}, {}) }
 function M.reader(tools, advance, is_over)
 	--: is(tools, results.EventLoop); is(advance, Function({ Function({}, {}) }, {})); is(is_over, Function({}, { Boolean }))
@@ -210,6 +213,38 @@ local function soon(tools, steps, start)
 	--: returns(results.OperationSequence)
 	tools.schedule(start, tools.now_ms())
 	return steps
+end
+
+-- Returns the blocks of a table whose rows are all in memory: one block with all of them.
+function M.create_blocks_of_rows_in_memory(tools, rows, row_index_by_key)
+	--: is(tools, results.EventLoop); is(rows, List(tables.Row)); is(row_index_by_key, Map(String, Number))
+	--: returns(Blocks)
+	local blocks = { size = math.max(1, #rows), guess = function() return #rows, true end, find_row_index = function(key) return row_index_by_key[key] end,
+		count = function(told) return results.deliver_later(tools, told, results.success(#rows)) end,
+		read = function(i, told)
+			--: is(i, Number); is(told, results.ResultCallback(Optional(List(tables.Row))))
+			if i > 1 then return results.deliver_later(tools, told, results.success(nil)) end
+			return results.deliver_later(tools, told, results.success(rows))
+		end } --: is(blocks, Blocks)
+	return blocks
+end
+
+-- Returns the count function of the blocks of a file that is read bit by bit: it reads the rest of the file first.
+-- skipped_row_count: rows of the file that aren't rows of the table, such as the row with the column names.
+function M.create_row_count_function_of_file(tools, file_reading, skipped_row_count)
+	--: is(tools, results.EventLoop); is(file_reading, FileReading); is(skipped_row_count, Number)
+	--: returns(Function({ results.ResultCallback(Number) }, { results.Operation }))
+	return function(told)
+		--: is(told, results.ResultCallback(Number))
+		tools.schedule(function()
+			file_reading.ensure(function() return false end, function()
+				local trouble = file_reading.trouble
+				if trouble then return told(trouble) end
+				told(results.success(math.max(0, file_reading.count - skipped_row_count)))
+			end)
+		end, tools.now_ms())
+		return results.create_operation_sequence().operation
+	end
 end
 
 function M.new(o)

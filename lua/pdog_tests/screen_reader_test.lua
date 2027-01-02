@@ -31,11 +31,7 @@ local SPI, BASE = "org.a11y.atspi.", "/org/a11y/atspi/accessible/"
 local style = support.style(16)
 local ROW, COLUMN = arrange.create_row_layout(0), arrange.create_column_layout(0, { [4] = 1 })
 
-local function eq(got, want, what)
-	--: is(what, Optional(String))
-	--: returns()
-	if got ~= want then error((what or "") .. ": expected " .. tostring(want) .. ", got " .. tostring(got), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 
 -- "OK", then the answer to Hello, by the bytes: a METHOD_RETURN for serial 1 that names the connection ":1.7".
 local WELCOME = "OK 1\r\n"
@@ -104,12 +100,15 @@ local function loop()
 	--: returns(Loop)
 	local near, far = support.socket_pair()
 	far:send(WELCOME)
-	local named = false
+	local is_hello_answered = false
 	local bus = unix_socket_polled_dbus_connection.create_unix_socket_polled_dbus_connector({ user_id = 1000, memory = support.memory, watch_descriptor = function() end, connect_socket = function() return near, nil end,
 		now_ms = function()
-			-- It first asks for the time when it waits for its name.
-			if not named then far:send(NAMED) end
-			named = true
+			-- The connection asks for the time while it waits. Like a bus, this only answers Hello once it has arrived.
+			local received = not is_hello_answered and far:receive(65536, 0)
+			if received and received.data:find("Hello", 1, true) then
+				far:send(NAMED)
+				is_hello_answered = true
+			end
 			return 0
 		end })
 	local conn, why = bus.open_connection("unix:path=/loop", 1000)
@@ -142,16 +141,7 @@ local function start(listening, password, as_table, says)
 	--: returns(Shown)
 	local kept, choice, pressed = keeping.new(nil), choices.new(nil), {}
 	--: is(pressed, List(String))
-	local source = {
-		count_items = function() return #NAMES end, find_key_at = function(i) return NAMES[i] end,
-		find_index_of = function(key)
-			for i, name in ipairs(NAMES) do
-				if name == key then return i, true end
-			end
-			return 1, false
-		end,
-		get_name = function(key) return key .. " Lind" end,
-	}
+	local source = support.create_text_list_item_source(NAMES, function(key) return key .. " Lind" end)
 	--: is(source, controls.ItemSource)
 	local clock = { now_ms = 0 }
 	--: is(clock, trials.TestClock)
@@ -201,7 +191,7 @@ local function start(listening, password, as_table, says)
 	end
 	local person = { is_right_to_left = false, get_text_style = function() return style end }
 	--: is(person, elements.UserPreferences)
-	local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = kept, create_root_element = root,
+	local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = kept, create_root_element = root,
 		width = 200, height = 160, clock = clock })
 	local l, heard = loop(), {}
 	local conn = l.conn
@@ -523,7 +513,7 @@ function T.cells_that_are_only_drawn()
 	local grid, kept = grids.new({ event_loop = tools, table = own }), keeping.new(nil)
 	local person = { is_right_to_left = false, get_text_style = function() return style end } --: is(person, elements.UserPreferences)
 	local part = shown_grids.new(grid, { user_preferences = person, ui_state = kept, accessible_name = "Fruit", get_colors = function() return { text_color = 0xff000000, background_color = 0xffffffff, opaque_background_color = 0xffffffff, accent_color = 0xff0000ff } end })
-	local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = kept, create_root_element = function() return part:create_element("table") end, width = 400, height = 200, clock = { now_ms = 0 } })
+	local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = kept, create_root_element = function() return part:create_element("table") end, width = 400, height = 200, clock = { now_ms = 0 } })
 	for _ = 1, 5 do trial:advance_time(20) end
 	trial:press_key("tab") trial:press_key("down") trial:press_key("end", "ctrl")
 	for _ = 1, 3 do trial:advance_time(20) end

@@ -21,6 +21,7 @@
 --     paste(source, x, y, letters) -> how many of its items are on the board now, selected; the others it can't have. x, y, letters: as boards.copying's fit has them. Pasted there again, they lie beside the last ones
 --     draw(list, scale, accent, paper): the frame around what is selected, its handles, and the area
 local boards = require("boards.board")
+local shape_outlines = require("boards.shape_outlines")
 local changing = require("boards.dependent_edits")
 local copying = require("boards.copying")
 local display = require("draw.display_list")
@@ -107,10 +108,17 @@ local function is_on(item, point_x, point_y, near)
 		-- The name of a group is above it.
 		return what.discriminator == "group" and what.text ~= "" and x >= place.x and x <= place.x + place.width and y < place.y and y >= place.y - 24
 	end
-	if what.discriminator == "line" or what.discriminator == "stroke" then return is_near(changing.get_absolute_points(item), x, y, near + (item.style.line_width or 2) / 2) end
+	if what.discriminator == "line" or what.discriminator == "stroke" then return is_near(changing.list_path_points(item), x, y, near + (item.style.line_width or 2) / 2) end
 	local is_filled = what.discriminator ~= "group" and (item.style.fill ~= nil or what.discriminator ~= "shape")
 	local u, v, wide, high = x - place.x - place.width / 2, y - place.y - place.height / 2, place.width / 2, place.height / 2
 	local kind = what.discriminator == "shape" and what.shape or "rectangle"
+	local outline = what.discriminator == "shape" and shape_outlines.find_shape_outline(what, place.width, place.height) or nil
+	if outline then
+		local first = outline[1]
+		if is_filled and shape_outlines.is_point_in_polygon(outline, x - place.x, y - place.y) then return true end
+		outline[#outline + 1] = first
+		return is_near(outline, x - place.x, y - place.y, near)
+	end
 	local function is_in(by)
 		--: is(by, Number)
 		--: returns(Boolean)
@@ -316,7 +324,11 @@ function M.new(o)
 				local at = places[one.id] or one.rectangle
 				if x >= at.x and y >= at.y and x <= at.x + at.width and y <= at.y + at.height then frame = one.id end
 			end
-			if frame ~= own.frame then out[#out + 1] = { discriminator = "belongs", id = item.id, metadata = { groups = own.groups, frame = frame, link = own.link, is_locked = own.is_locked } } end
+			if frame ~= own.frame then
+				local new_metadata = boards.copy_item_metadata(own)
+				new_metadata.frame = frame
+				out[#out + 1] = { discriminator = "belongs", id = item.id, metadata = new_metadata }
+			end
 		end
 		return out
 	end
@@ -385,7 +397,7 @@ function M.new(o)
 			end
 		end
 		for id in pairs(places) do went[id] = true end
-		local small = items[1] and { items = items, supported_features = board.supported_features, background = board.background } or nil --: is(small, Optional(Board))
+		local small = items[1] and boards.replace_board_items(board, items) or nil --: is(small, Optional(Board))
 		return { board = board, rigid = rigid, soft = soft, went = went, small = small }
 	end
 	-- What the drag does to those that it doesn't only shift.

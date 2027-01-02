@@ -76,7 +76,7 @@ end
 local function picture_of(laid, w, h, x, y)
 	--: is(laid, laid_out.FormulaLayout)
 	--: returns(raster.Surface, display.DisplayList)
-	local surface, list = raster.create_surface(support.memory, w, h, support.blend_premultiplied_pixels_source_over), display.new()
+	local surface, list = raster.create_surface(support.memory, w, h, support.pixel_row_blender), display.new()
 	list:fill(0, 0, w, h, 0xFFFFFFFF)
 	laid.draw(list, x, y, 0xFF000000)
 	return surface, list

@@ -69,6 +69,7 @@ local ROW_RELEASE_DELAY_MS = 400
 --: ComputePopupPlacement = Function({ PopupPlacementRequest }, { attached_popup.AttachedPopupPlacement })
 --: OpenAttachedPopup = Function({ AdjacentControl, attached_popup.AttachedPopupPlacement, attached_popup.PointerEventCallback, Optional(String) }, { Optional(attached_popup.AttachedPopup) })
 -- gap_px: the space between two controls of a row. list_controls: returns the current controls in order.
+-- compute_popup_placement: also called for placements that are only tried out. on_popup_placement_chosen: called with each placement that is used, in each show_popups.
 -- find_inner_row: returns the name of the row between a control and the window, or nil if there is none.
 -- has_open_popup: returns whether something that was opened from a control is open, such as a menu. All controls stay visible until it's
 -- closed.
@@ -78,7 +79,7 @@ local ROW_RELEASE_DELAY_MS = 400
 -- released_adjacent_control_popups: those of the AdjacentControls that these replace. replace_popup_content: as open_popup, in a popup that is open.
 -- The last argument of both: as only_shown_element_path of attached_popup.
 --: AdjacentControlsOptions = {
---:   gap_px = Number, list_controls = Function({}, { List(AdjacentControl) }), compute_popup_placement = ComputePopupPlacement,
+--:   gap_px = Number, list_controls = Function({}, { List(AdjacentControl) }), compute_popup_placement = ComputePopupPlacement, on_popup_placement_chosen = Function({ PopupPlacementRequest, attached_popup.AttachedPopupPlacement }, {}),
 --:   find_inner_row = Function({ AdjacentControl }, { Optional(String) }), open_popup = OpenAttachedPopup, on_pointer_event = ControlPointerCallback, now_ms = Function({}, { Number }),
 --:   has_open_popup = Function({}, { Boolean }),
 --:   find_adjacent_control_line_width_limit_px = Function({ AdjacentControl }, { Optional(Number) }),
@@ -111,7 +112,9 @@ local ROW_RELEASE_DELAY_MS = 400
 -- last listed version of each. pointer_left_at_ms: nil while the pointer is in the row.
 --: FrozenRow = { row_key = String, control_keys = List(String), last_controls = Map(String, AdjacentControl), pointer_left_at_ms = Optional(Number) }
 
--- The main loop can run thousands of times per second, and listing the controls takes up to a millisecond.
+-- The main loop can run thousands of times per second, and listing the controls takes up to a millisecond. They are listed once between two
+-- multiples of this time, which are the same for all windows: each pass of the main loop is for all of them, so with times of their own, the
+-- refresh of one window would make that of another one pending, and the other way round, without end.
 local MIN_REFRESH_INTERVAL_MS = 16
 
 -- The rows that start at the left.
@@ -144,18 +147,18 @@ end
 local function compute_placement(self, control, previous_box, inner_row_box, row_box, line_start, has_no_room_below)
 	--: is(self, AdjacentControls); is(control, AdjacentControl); is(previous_box, Optional(popups.DeviceRect)); is(inner_row_box, Optional(popups.DeviceRect))
 	--: is(row_box, Optional(popups.DeviceRect)); is(line_start, Optional(String)); is(has_no_room_below, Boolean)
-	--: returns(attached_popup.AttachedPopupPlacement)
+	--: returns(attached_popup.AttachedPopupPlacement, PopupPlacementRequest)
 	if not line_start or not row_box then
 		local request = { control = control, previous_box = previous_box, inner_row_box = inner_row_box, has_no_room_beyond_inner_row = has_no_room_below, previous_lines_box = nil, is_on_other_side = false }
 		--: is(request, PopupPlacementRequest)
-		return self.options.compute_popup_placement(request)
+		return self.options.compute_popup_placement(request), request
 	end
 	-- On the other side of everything that is on this side of the window.
 	local is_on_other_side = line_start == "back"
 	local request = { control = control, previous_box = nil, inner_row_box = inner_row_box, has_no_room_beyond_inner_row = has_no_room_below,
 		previous_lines_box = is_on_other_side and inner_row_box and unite_rects(inner_row_box, row_box) or row_box, is_on_other_side = is_on_other_side }
 	--: is(request, PopupPlacementRequest)
-	return self.options.compute_popup_placement(request)
+	return self.options.compute_popup_placement(request), request
 end
 
 -- Returns the line_start and has_no_room_below that follow from where a control with these is.
@@ -180,7 +183,8 @@ local function predict_line(self, placed_popup, control, previous_popup, previou
 	--: returns(Boolean, Optional(String), Boolean)
 	local line_start, has_no_room_below = nil, previous_popup ~= nil and previous_popup.has_no_room_below --: is(line_start, Optional(String))
 	while true do
-		local predicted_box = placed_popup.popup:predict_box(compute_placement(self, control, previous_box, inner_row_box, row_box, line_start, has_no_room_below))
+		local placement = compute_placement(self, control, previous_box, inner_row_box, row_box, line_start, has_no_room_below)
+		local predicted_box = placed_popup.popup:predict_box(placement)
 		if not predicted_box then return false, nil, false end
 		local next_line_start, has_still_no_room = choose_line(predicted_box, line_start, has_no_room_below, previous_box ~= nil, inner_row_box, row_box, line_box)
 		if next_line_start == line_start and has_still_no_room == has_no_room_below then return true, line_start, has_no_room_below end
@@ -481,7 +485,9 @@ local function update_repeat_click_popup(self)
 	local placed_popup = self.popups_by_key[clicked_popup_button.clicked_control_key]
 	if not repeat_click_popup and placed_popup and placed_popup.is_position_final and placed_popup.popup:get_box() then
 		local clicked_button_box = placed_popup.popup:find_element_box_in_window(clicked_popup_button.clicked_element_path)
-		if not clicked_button_box or abs(clicked_button_box.x - clicked_popup_button.clicked_button_left_device_px) > 1 or abs(clicked_button_box.y - clicked_popup_button.clicked_button_top_device_px) > 1 then
+		-- It isn't in the control anymore, such as "Edit" after a click on it.
+		if not clicked_button_box then return forget_clicked_popup_button(self) end
+		if abs(clicked_button_box.x - clicked_popup_button.clicked_button_left_device_px) > 1 or abs(clicked_button_box.y - clicked_popup_button.clicked_button_top_device_px) > 1 then
 			open_repeat_click_popup(self)
 		end
 	end
@@ -631,7 +637,7 @@ function AdjacentControls:update()
 	local previous_row_boxes, previous_undrawn_rows = self.row_boxes, self.undrawn_rows --: is(previous_row_boxes, Map(String, popups.DeviceRect)); is(previous_undrawn_rows, Set(String))
 	local now_ms = self.options.now_ms()
 	if now_ms >= self.next_refresh_at_ms then
-		self.controls, self.next_refresh_at_ms, self.is_refresh_pending = self.options.list_controls(), now_ms + MIN_REFRESH_INTERVAL_MS, false
+		self.controls, self.next_refresh_at_ms, self.is_refresh_pending = self.options.list_controls(), (floor(now_ms / MIN_REFRESH_INTERVAL_MS) + 1) * MIN_REFRESH_INTERVAL_MS, false
 	else self.is_refresh_pending = true end
 	local frozen, hovered_control_key = self.frozen_row, self.hovered_control_key
 	if frozen and (is_open or self.is_hidden or frozen.pointer_left_at_ms and now_ms - frozen.pointer_left_at_ms >= ROW_RELEASE_DELAY_MS) then release_row(self) end
@@ -720,7 +726,7 @@ function AdjacentControls:update()
 				elseif existing_popup.does_adjacent_control_exceed_line_width_limit then line_start = nil end
 				existing_popup.does_adjacent_control_exceed_line_width_limit, existing_popup.line_start = does_adjacent_control_exceed_line_width_limit, line_start
 			elseif existing_popup then does_adjacent_control_exceed_line_width_limit = existing_popup.does_adjacent_control_exceed_line_width_limit end
-			local placement = compute_placement(self, control, previous_box, inner_row_box, row_box, line_start, has_no_room_below)
+			local placement, placement_request = compute_placement(self, control, previous_box, inner_row_box, row_box, line_start, has_no_room_below)
 			if existing_popup and existing_popup.parent_window_size_change_count ~= self.parent_window_size_change_count then
 				local popup_anchor_x_device_px, popup_anchor_y_device_px = compute_popup_anchor_point(placement)
 				if popup_anchor_x_device_px == existing_popup.popup_anchor_x_device_px and popup_anchor_y_device_px == existing_popup.popup_anchor_y_device_px then existing_popup.parent_window_size_change_count = self.parent_window_size_change_count
@@ -739,10 +745,11 @@ function AdjacentControls:update()
 				end
 				if has_no_room_below ~= existing_popup.has_no_room_below or line_start ~= existing_popup.line_start then
 					existing_popup.has_no_room_below, existing_popup.line_start = has_no_room_below, line_start
-					placement = compute_placement(self, control, previous_box, inner_row_box, row_box, line_start, has_no_room_below)
+					placement, placement_request = compute_placement(self, control, previous_box, inner_row_box, row_box, line_start, has_no_room_below)
 					must_move = has_different_placement(existing_popup, placement)
 				elseif current_box then existing_popup.is_position_final = true end
 			end
+			self.options.on_popup_placement_chosen(placement_request, placement)
 			if existing_popup and must_move then
 				is_row_moving[row] = true
 				if existing_popup.was_drawn then

@@ -122,6 +122,18 @@ local function changed_text(text, all)
 end
 
 
+-- The settings that a text of settings.toml holds, for a program without windows, which only reads them. Returns nil and an error message if it can't be read. Also returns what is invalid in it and was ignored.
+function M.read_settings_from_text(text)
+	--: is(text, String)
+	--: returns(Optional(declared_settings.Settings), List(String))
+	local new, why = data_value.read(spoken, text)
+	if not new then return nil, { "Can't read " .. M.NAME .. ": " .. tostring(why) } end
+	local faults = {} --: is(faults, List(String))
+	local values_read = declared.read(declared_settings.read, { new }, {}, function(fault) faults[#faults + 1] = fault end, nil)
+	table.sort(faults)
+	return values_read, faults
+end
+
 function M.new(o)
 	--: is(o, Options)
 	--: returns(Settings)

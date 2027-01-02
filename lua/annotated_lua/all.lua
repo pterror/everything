@@ -22,7 +22,7 @@ add_check_job({ "check.lua", "--workers", ("%d"):format(tonumber(programs.find_e
 add_check_job({ "check_names.lua" })
 add_check_job({ "to_js.lua", "--page", "--check", "entry=lua/vscode_extension/extension.lua:activate" })
 -- The written test cases. Where a test also generates random programs, "1", "0" asks for none: those run only on GitHub (tests/all.lua).
-for name in ("runner facts rename change file_moves code_lookup attack filled known signatures patterns messages document hostile growth syntax conventions undeclared_functions interfaces readonly readonly_growth"):gmatch("%S+") do
+for name in ("runner facts rename change vocabulary_check file_moves code_lookup duplicated_code_finder attack filled known signatures patterns messages document hostile growth syntax conventions undeclared_functions interfaces readonly readonly_growth"):gmatch("%S+") do
 	add_check_job({ "tests/" .. name .. "_test.lua" })
 end
 for name in ("kept readonly_kept library language_server formatting"):gmatch("%S+") do add_check_job({ "tests/" .. name .. "_test.lua", "1", "0" }) end

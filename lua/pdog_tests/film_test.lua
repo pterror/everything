@@ -21,34 +21,12 @@ local ass_events = require("video.ass_events")
 local support = ...
 local eq, memory, c = support.eq, support.memory, support.libc
 
-local function fail(why) error(why, 0) end
-local sockets, _, pair = support.connections(fail)
-local idle, other_end = pair()
+local locked_process_harness = require("pdog_tests.locked_process_test_harness")(support)
+local sockets, signal, started, wait = locked_process_harness.socket_event_loop, locked_process_harness.signal_process, locked_process_harness.started_processes, locked_process_harness.wait_for_answer
+local fail, idle = locked_process_harness.raise_error, locked_process_harness.idle_socket
 local function read_file(path) return (support.files.read_file(path)) end
-local start, signal = support.locked(sockets, fail)
--- Those that were started, for tests that do something to them.
-local started = {}
-local open_film = films({ files = support.files, memory = memory, root = support.root, event_loop = sockets, now_ms = support.now_ms, start_process = function(work)
-	local process, why = start(work)
-	started[#started + 1] = process
-	return process, why
-end })
+local open_film = films({ files = support.files, memory = memory, root = support.root, event_loop = sockets, now_ms = support.now_ms, start_process = locked_process_harness.start_process })
 
--- What ask(done) gives to done.
-local function wait(ask)
-	local value, why, is_done
-	ask(function(...)
-		value, why = ...
-		is_done = true
-	end)
-	assert(not is_done, "it was there before the request")
-	local give_up = support.now_ms() + 60000
-	while not is_done do
-		assert(other_end.fd and support.now_ms() < give_up, "nothing happens")
-		idle:receive(16, 50)
-	end
-	return value, why
-end
 local function open(name)
 	return assert(wait(function(done) open_film({ path = support.root .. "/data/tests/film/" .. name }, done) end))
 end

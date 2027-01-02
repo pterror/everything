@@ -7,11 +7,12 @@ local chosen_html_serializer = require("pdog.startup.html_serializer")
 local html = require("documents.html")
 local markdown = require("documents.markdown")
 local markup_parsers_and_serializers = require("pdog.startup.markup_parsers_and_serializers")
+local sliced_computations = require("pdog.startup.sliced_computations")
 local support = ...
 local samples = require("pdog_tests.document_samples")(support)
 
 local function our_reader(world)
-	return documents.create_combined_reader(world.tools, { markdown.create_reader(markup_parsers_and_serializers.create_markdown_parser(chosen_html_serializer.create_html_serializer(), world.tools, markdown.default_syntax), world.tools), html.create_reader(html.create_html_document_syntax(chosen_html_serializer.create_html_serializer()), world.tools) })
+	return documents.create_combined_reader(world.tools, { markdown.create_reader(markup_parsers_and_serializers.create_markdown_parser(chosen_html_serializer.create_html_serializer(), world.tools, markdown.default_syntax), sliced_computations.create_run_in_slices(world.tools)), html.create_reader(html.create_html_document_syntax(chosen_html_serializer.create_html_serializer()), world.tools, sliced_computations.create_run_in_slices(world.tools)) })
 end
 local function original(world, name) return { content = samples.FORMATS[name](world).content, format = formats[name] } end
 local function read(world, reader, what) return world.value(function(told) return reader.read_document(what, told) end) end

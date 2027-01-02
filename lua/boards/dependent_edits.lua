@@ -10,6 +10,7 @@
 --   changing.boxed(points) -> the Place around them, and the points from its left upper corner on. changing.points(item) -> those of a line or a stroke, on the board
 --   changing.middle(item) -> where the text in it is, around what: the middle of a shape, or of a line along its points
 local boards = require("boards.board")
+local circular_arcs = require("boards.circular_arcs")
 
 local M = {}
 
@@ -38,6 +39,17 @@ function M.get_absolute_points(item)
 	local what, place, out = item.content, item.rectangle, {} --: is(out, List(Point))
 	for i, one in ipairs((what.discriminator == "line" or what.discriminator == "stroke") and what.relative_points or {}) do out[i] = { x = place.x + one.x, y = place.y + one.y } end
 	return out
+end
+
+-- Returns the points between which a line or a stroke is drawn: those of get_absolute_points, or more along a circular arc. The curves of
+-- lines with rounded corners aren't included.
+function M.list_path_points(item)
+	--: is(item, Item)
+	--: returns(List(Point))
+	local content, points = item.content, M.get_absolute_points(item)
+	local first, middle, last = points[1], points[2], points[3]
+	if content.discriminator == "line" and content.is_circular_arc and first and middle and last then return circular_arcs.list_arc_points(first, middle, last) end
+	return points
 end
 
 function M.middle(item)
@@ -94,12 +106,35 @@ local function end_of(one, thing)
 	return { connected_item_id = thing, has_arrow = one.has_arrow, is_aimed = thing ~= nil and one.is_aimed }
 end
 
+-- Returns the three points of an arc after some of them have moved: its middle point is again halfway between the ends. If only the ends
+-- have moved, the arc is as far from the straight line between them as before.
+local function keep_circular_arc(points, points_before)
+	--: is(points, List(Point)); is(points_before, List(Point))
+	--: returns(List(Point))
+	local first, middle, last = points[1], points[2], points[3]
+	local first_before, middle_before, last_before = points_before[1], points_before[2], points_before[3]
+	if not first or not middle or not last or not first_before or not middle_before or not last_before then return points end
+	local has_middle_moved = abs(middle.x - middle_before.x) + abs(middle.y - middle_before.y) > 0.001
+	local have_ends_moved = abs(first.x - first_before.x) + abs(first.y - first_before.y) + abs(last.x - last_before.x) + abs(last.y - last_before.y) > 0.001
+	local bulge = has_middle_moved and not have_ends_moved and circular_arcs.measure_arc_bulge(first, middle, last) or circular_arcs.measure_arc_bulge(first_before, middle_before, last_before)
+	-- All of it was resized.
+	if has_middle_moved and have_ends_moved then
+		local was_long, is_long = (last_before.x - first_before.x) ^ 2 + (last_before.y - first_before.y) ^ 2, (last.x - first.x) ^ 2 + (last.y - first.y) ^ 2
+		if was_long > 0 then bulge = bulge * (is_long / was_long) ^ 0.5 end
+	end
+	return { first, circular_arcs.find_arc_middle(first, last, bulge), last }
+end
+
 function M.reshaped(item, points, from, to)
 	--: is(item, Item); is(points, List(Point)); is(from, Optional(boards.LineEnd)); is(to, Optional(boards.LineEnd))
 	--: returns(List(Edit))
 	local what, place, own = item.content, M.boxed(points)
 	local new = nil --: is(new, Optional(boards.ItemContent))
-	if what.discriminator == "line" then new = { discriminator = "line", relative_points = own, source_end = from or what.source_end, target_end = to or what.target_end, text = what.text, is_square = what.is_square }
+	if what.discriminator == "line" then
+		if what.is_circular_arc then place, own = M.boxed(keep_circular_arc(points, M.get_absolute_points(item))) end
+		local line = boards.copy_line(what)
+		line.relative_points, line.source_end, line.target_end = own, from or what.source_end, to or what.target_end
+		new = line
 	elseif what.discriminator == "stroke" then
 		place.turned_radians = item.rectangle.turned_radians
 		new = { discriminator = "stroke", relative_points = own, is_free = what.is_free }
@@ -182,7 +217,9 @@ function M.create_transform_edits(board, places)
 		elseif what.discriminator == "text" then
 			local look, size = item.style, item.style.text_size
 			if size and not what.is_wrapped and boards.supports_feature(board, "text_size") then
-				out[#out + 1] = { discriminator = "look", id = item.id, style = { color = look.color, fill = look.fill, line_width = look.line_width, opacity = look.opacity, text_size = size * down, dash = look.dash, align = look.align, is_rounded = look.is_rounded } }
+				local new_style = boards.copy_item_style(look)
+				new_style.text_size = size * down
+				out[#out + 1] = { discriminator = "look", id = item.id, style = new_style }
 			end
 		else continue end
 	end
@@ -203,13 +240,15 @@ function M.removed(board, ids)
 			local lets_from, lets_to = from.connected_item_id ~= nil and gone[from.connected_item_id] == true, to.connected_item_id ~= nil and gone[to.connected_item_id] == true
 			if lets_from or lets_to then
 				if not boards.supports_feature(board, "free ends") then out[#out + 1] = { discriminator = "remove", id = item.id } continue end
-				local new = { discriminator = "line", relative_points = line.relative_points, source_end = lets_from and end_of(from, nil) or from, target_end = lets_to and end_of(to, nil) or to, text = line.text, is_square = line.is_square } --: is(new, Line)
+				local new = boards.copy_line(line)
+				new.source_end, new.target_end = lets_from and end_of(from, nil) or from, lets_to and end_of(to, nil) or to
 				out[#out + 1] = { discriminator = "what", id = item.id, content = new }
 			end
 		end
 		if frame and gone[frame] then
-			local own = item.metadata
-			out[#out + 1] = { discriminator = "belongs", id = item.id, metadata = { groups = own.groups, frame = nil, link = own.link, is_locked = own.is_locked } }
+			local new_metadata = boards.copy_item_metadata(item.metadata)
+			new_metadata.frame = nil
+			out[#out + 1] = { discriminator = "belongs", id = item.id, metadata = new_metadata }
 		end
 	end
 	return out
@@ -276,7 +315,8 @@ function M.copies(board, ids, new_id, dx, dy)
 			local from, to = line.source_end.connected_item_id, line.target_end.connected_item_id
 			local new_from, new_to = from and copied[from], to and copied[to]
 			if (not new_from or not new_to) and not boards.supports_feature(board, "free ends") then continue end
-			local copy = { discriminator = "line", relative_points = line.relative_points, source_end = end_of(line.source_end, new_from), target_end = end_of(line.target_end, new_to), text = line.text, is_square = line.is_square } --: is(copy, Line)
+			local copy = boards.copy_line(line)
+			copy.source_end, copy.target_end = end_of(line.source_end, new_from), end_of(line.target_end, new_to)
 			new_what = copy
 		end
 		for _, group in ipairs(own.groups) do
@@ -284,8 +324,9 @@ function M.copies(board, ids, new_id, dx, dy)
 			groups[group] = known
 			own_groups[#own_groups + 1] = known
 		end
-		out[#out + 1] = { discriminator = "add", above_item_id = nil, item = { id = id, rectangle = { x = place.x + dx, y = place.y + dy, width = place.width, height = place.height, turned_radians = place.turned_radians }, style = item.style, content = new_what,
-			metadata = { groups = own_groups, frame = own.frame and (copied[own.frame] or own.frame), link = own.link, is_locked = own.is_locked } } }
+		local new_metadata = boards.copy_item_metadata(own)
+		new_metadata.groups, new_metadata.frame = own_groups, own.frame and (copied[own.frame] or own.frame)
+		out[#out + 1] = { discriminator = "add", above_item_id = nil, item = { id = id, rectangle = { x = place.x + dx, y = place.y + dy, width = place.width, height = place.height, turned_radians = place.turned_radians }, style = item.style, content = new_what, metadata = new_metadata } }
 		new[#new + 1] = id
 	end
 	return out, new

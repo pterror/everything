@@ -682,6 +682,13 @@ function CachedRows:find_cell(column, row)
 	end
 end
 
+-- Not written in the loop of write_row: LuaJIT doesn't compile a loop with a closure that captures the loop's variable.
+local function create_cell_render_function(cached_rows, column, row)
+	--: is(cached_rows, CachedRows); is(column, Number); is(row, Number)
+	--: returns(Function({}, {}))
+	return function() cached_rows:get_cell(column, row) end
+end
+
 function CachedRows:write_row(y, out, x0, x1)
 	--: is(y, Number); is(out, Pixels); is(x0, Number); is(x1, Number)
 	--: returns()
@@ -698,7 +705,7 @@ function CachedRows:write_row(y, out, x0, x1)
 				cell = known_cell
 			elseif create_cell and preview_rows and deferred_render_tasks then
 				cell = preview_rows:get_cell(column, row)
-				local deferred_render_task = { x0 = left + column * CELL_SIZE, y0 = self.origin_y + row * CELL_SIZE, x1 = left + (column + 1) * CELL_SIZE, y1 = self.origin_y + (row + 1) * CELL_SIZE, run = function() self:get_cell(column, row) end }
+				local deferred_render_task = { x0 = left + column * CELL_SIZE, y0 = self.origin_y + row * CELL_SIZE, x1 = left + (column + 1) * CELL_SIZE, y1 = self.origin_y + (row + 1) * CELL_SIZE, run = create_cell_render_function(self, column, row) }
 				--: is(deferred_render_task, DeferredRenderTask)
 				deferred_render_tasks[#deferred_render_tasks + 1] = deferred_render_task
 			elseif create_cell then

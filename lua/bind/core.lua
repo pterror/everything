@@ -128,7 +128,7 @@ local floor = math.floor
 --:     wrapper = Function({ String, String, Loaded, Function({}, {}), Map(String, Callable) }, { Callable }),
 --:     id_kind = Function({ Loaded, PlanId, Function({ Address }, {}) }, { IdKind }), text_address = Function({ String }, { Address }),
 --:     attempt = Function({ Function({}, {}), Function({}, {}) }, {}),
---:     find_uint32_memory_address = memories.FindUInt32MemoryAddress,
+--:     find_uint32_memory_address = memories.FindUInt32MemoryAddress, find_bytes_memory_address = memories.FindBytesMemoryAddress,
 --:     number_at = Function({ Memory, Number, Optional(String) }, { Number }),
 --:     is_null = Function({ Address }, { Boolean }), string_at = Function({ Address }, { String }), ending_at = Function({ Function({ Address }, {}) }, { Function({ Address }, {}) }),
 --:     result_of = Function({ Callable }, { Optional(String) }),
@@ -137,13 +137,13 @@ local floor = math.floor
 --:         { Callable }),
 --:     memories = Function({ Function({ Layout, Number }, { Memory }), Function({ String }, { Memory }) }, { memories.Memory }) }
 
---: extends(Raw, memories.UInt32MemoryAddressFinder); extends(Core, memories.UInt32MemoryAddressFinder)
+--: extends(Raw, memories.MemoryAddressFinder); extends(Core, memories.MemoryAddressFinder)
 
 --: Outside = { ffi = Address, uncompiled = Address, compile = Address,
 --:     require = Function({ String }, { Function({ Outside }, { Raw }) }) }
 
 --: State = { is_in_use = Boolean }
---: Core = { find_uint32_memory_address = memories.FindUInt32MemoryAddress, state = State, digest = Function({ String }, { String }), count = Function({}, { Number }),
+--: Core = { find_uint32_memory_address = memories.FindUInt32MemoryAddress, find_bytes_memory_address = memories.FindBytesMemoryAddress, state = State, digest = Function({ String }, { String }), count = Function({}, { Number }),
 --:     open = Function({ String, String }, { Optional(File) }),
 --:     load = Function({ Description, Optional(File), String, Optional(Function({ Number }, { Boolean })) }, { Loaded_ }),
 --:     libc_build = Function({}, { String }), view = Function({ String }, { Memory }), memory = memories.Memory,
@@ -1360,7 +1360,7 @@ return function(outside)
 	local core = { load = load, view = view, count = count, open = raw.open, digest = raw.digest,
 		libc_build = libc_build, memory = raw.memories(allocate, view), state = state, result_of = raw.result_of,
 		channel_test = raw.channel_test, share = share, all = raw.all, tools = raw.tools,
-		find_uint32_memory_address = raw.find_uint32_memory_address }
+		find_uint32_memory_address = raw.find_uint32_memory_address, find_bytes_memory_address = raw.find_bytes_memory_address }
 	--: is(core, Core)
 	return core
 end

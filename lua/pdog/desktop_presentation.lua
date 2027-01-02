@@ -873,11 +873,6 @@ local function open_window(o, options, over, is_added, state_before_content_repl
 				if ((gravity:find("top") ~= nil) ~= (above ~= nil and no_room)) ~= is_back then gravity, dy = AT_TOP[gravity] or gravity, past.y - gap - from
 				else gravity, dy = AT_BOTTOM[gravity] or gravity, past.y + past.height + gap - from end
 			end
-			local from = anchor:find("left") and dx / scale or 0
-			if begins[control.key] ~= from then
-				begins[control.key] = from
-				noted:record_change("fits")
-			end
 			-- The first control on a side keeps the same gap from the window, as the compositor draws its border outside of the window. Those that lie over the content don't.
 			if not before and not box and not past and not above and not inner and control.placement ~= "over_bottom" then
 				if anchor:find("top") and gravity:find("top") then dy = -GAP * scale
@@ -897,6 +892,14 @@ local function open_window(o, options, over, is_added, state_before_content_repl
 				end
 			end
 			return { anchor_rect = box and { x = box.x * scale, y = box.y * scale, width = box.width * scale, height = box.height * scale } or { x = 0, y = 0, width = win.device_width, height = win.device_height }, anchor = anchor, gravity = gravity, offset_x = dx, offset_y = dy, constraint_adjustments = { "slide_x", "slide_y" }, can_span_monitors = true }
+		end, on_popup_placement_chosen = function(request, placement)
+			-- Only a control beside the previous one begins farther right than its row.
+			local is_beside_previous_control = request.previous_box ~= nil and request.control.anchor_box == nil
+			local control_start_x_logical_px = is_beside_previous_control and placement.anchor:find("left") and (placement.offset_x or 0) / win.scale or 0
+			if begins[request.control.key] ~= control_start_x_logical_px then
+				begins[request.control.key] = control_start_x_logical_px
+				noted:record_change("fits")
+			end
 		end, released_adjacent_control_popups = adjacent_control_interaction.released_adjacent_control_popups, replace_popup_content = function(adjacent_control, previous_popup, pointer, only_shown_element_path)
 			-- The placement isn't used.
 			return nears.replace_popup_content(previous_popup, create_attached_popup_options(adjacent_control.create_content, previous_popup.placement, pointer, function(all) return all.menu end, only_shown_element_path))

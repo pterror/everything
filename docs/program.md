@@ -6,6 +6,7 @@ comment at its top. This file has what that leaves out.
 ## Running it
 
     bin/pdog [PATH]...            the app, or a request to the instance that runs already
+    bin/pdog serve=FOLDER ...     a folder as a static website ([web.md](web.md), "Serving a folder")
     bin/pdog state=DIR            with its state in DIR instead of $XDG_STATE_HOME/pdog
     bin/pdog start=MODULE ...     another program in lua/, such as the checker
 
@@ -75,6 +76,8 @@ selected, also a hidden one.
 - The program doesn't wait for the disk when it writes typed text. After a crash the last word can be missing; after a power failure, more.
 - Where an app folder can't be written to, a folder in memory stands in for it and is merged back later (`lua/files/app_folders.lua`,
   `lua/files/fallback_folders.lua`). It is made of real files, as SQLite and sockets need paths. Not built for Windows.
+- If writing the state fails while the program runs, quitting writes the typed text and the session once more, into the folder in memory
+  if the state folder can't be written to by then.
 
 ## Undo
 
@@ -178,7 +181,8 @@ PanelWindow { // one per screen, such as an existing background window
 
 Not built. The log is a thing with `list_entries` and `follow_entries`. The logging that the composition root wraps around constructors reports each
 call to it: the function, its object, its parameters and the result. Things in an entry can be opened, and finished calls that only read are removed.
-What it may contain is in settled.md, "Safety and privacy". Open for the user: how long it's kept. Proposed: until the program ends.
+What it may contain is in settled.md, "Safety and privacy". Open for the user: how long it's kept. Proposed: calls inside the program
+until it ends. An action that somebody ran is kept with its arguments as long as the history entry of what it changed, so that it can be repeated later (backlog.md, "Automation and putting programs together").
 
 ## Known limits of the interfaces
 

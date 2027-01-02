@@ -1,4 +1,5 @@
--- Hash functions and the encoding of their results. SHA-1 is only for the WebSocket handshake (RFC 6455, section 4.2.2). MD5 (RFC 1321) is
+-- Hash functions and the encoding of their results. SHA-1 is only for the WebSocket handshake (RFC 6455, section 4.2.2) and for
+-- signatures that other programs check with it. MD5 (RFC 1321) is
 -- only for names that other programs also derive with it; it isn't secure. The hash functions return bytes, not hexadecimal digits.
 local bit = require("bit")
 
@@ -33,23 +34,53 @@ local function split_into_blocks(bytes)
 	return word_blocks
 end
 
+-- Reused for each block, to avoid allocations.
+local SHA1_MESSAGE_SCHEDULE = {} --: is(SHA1_MESSAGE_SCHEDULE, List(Number))
+for i = 1, 80 do SHA1_MESSAGE_SCHEDULE[i] = 0 end
+-- Creates a SHA-1 digest of data that arrives in parts. finish_sha1() returns the hash; don't use the digest after that.
+--: Sha1Digest = { add_sha1_bytes = Function({ String }, {}), finish_sha1 = Function({}, { String }) }
+function M.create_sha1_digest()
+	--: returns(Sha1Digest)
+	local h0, h1, h2, h3, h4 = 0x67452301, tobit(0xEFCDAB89), tobit(0x98BADCFE), 0x10325476, tobit(0xC3D2E1F0)
+	local schedule, remaining_bytes, byte_count = SHA1_MESSAGE_SCHEDULE, "", 0
+	-- The complete 64-byte blocks in `bytes`.
+	local function add_blocks(bytes)
+		--: is(bytes, String)
+		--: returns()
+		for block_position = 1, #bytes - 63, 64 do
+			for i = 1, 16 do
+				local p, q, r, t = byte(bytes, block_position + 4 * i - 4, block_position + 4 * i - 1)
+				schedule[i] = tobit((p or 0) * 16777216 + (q or 0) * 65536 + (r or 0) * 256 + (t or 0))
+			end
+			for i = 17, 80 do schedule[i] = rol(bxor(schedule[i - 3] or 0, schedule[i - 8] or 0, schedule[i - 14] or 0, schedule[i - 16] or 0), 1) end
+			local a, b, c, d, e = h0, h1, h2, h3, h4
+			for i = 1, 80 do
+				local f, k = bxor(b, c, d), 0xCA62C1D6
+				if i <= 20 then f, k = bor(band(b, c), band(bnot(b), d)), 0x5A827999
+				elseif i <= 40 then k = 0x6ED9EBA1
+				elseif i <= 60 then f, k = bor(band(b, c), band(b, d), band(c, d)), 0x8F1BBCDC end
+				a, b, c, d, e = tobit(rol(a, 5) + f + e + k + (schedule[i] or 0)), a, rol(b, 30), c, d
+			end
+			h0, h1, h2, h3, h4 = tobit(h0 + a), tobit(h1 + b), tobit(h2 + c), tobit(h3 + d), tobit(h4 + e)
+		end
+	end
+	return { add_sha1_bytes = function(bytes)
+		byte_count = byte_count + #bytes
+		bytes = remaining_bytes .. bytes
+		local complete_blocks_length = #bytes - #bytes % 64
+		add_blocks(bytes:sub(1, complete_blocks_length))
+		remaining_bytes = bytes:sub(complete_blocks_length + 1)
+	end, finish_sha1 = function()
+		add_blocks(remaining_bytes .. create_padding(byte_count))
+		return big_endian_bytes_from_uint32(h0) .. big_endian_bytes_from_uint32(h1) .. big_endian_bytes_from_uint32(h2) .. big_endian_bytes_from_uint32(h3) .. big_endian_bytes_from_uint32(h4)
+	end }
+end
 function M.sha1(bytes)
 	--: is(bytes, String)
 	--: returns(String)
-	local h0, h1, h2, h3, h4 = 0x67452301, tobit(0xEFCDAB89), tobit(0x98BADCFE), 0x10325476, tobit(0xC3D2E1F0)
-	for _, words in ipairs(split_into_blocks(bytes .. create_padding(#bytes))) do
-		for i = 16, 79 do words[i] = rol(bxor(words[i - 3] or 0, words[i - 8] or 0, words[i - 14] or 0, words[i - 16] or 0), 1) end
-		local a, b, c, d, e = h0, h1, h2, h3, h4
-		for i = 0, 79 do
-			local f, k = bxor(b, c, d), 0xCA62C1D6
-			if i < 20 then f, k = bor(band(b, c), band(bnot(b), d)), 0x5A827999
-			elseif i < 40 then k = 0x6ED9EBA1
-			elseif i < 60 then f, k = bor(band(b, c), band(b, d), band(c, d)), 0x8F1BBCDC end
-			a, b, c, d, e = tobit(rol(a, 5) + f + e + k + (words[i] or 0)), a, rol(b, 30), c, d
-		end
-		h0, h1, h2, h3, h4 = tobit(h0 + a), tobit(h1 + b), tobit(h2 + c), tobit(h3 + d), tobit(h4 + e)
-	end
-	return big_endian_bytes_from_uint32(h0) .. big_endian_bytes_from_uint32(h1) .. big_endian_bytes_from_uint32(h2) .. big_endian_bytes_from_uint32(h3) .. big_endian_bytes_from_uint32(h4)
+	local digest = M.create_sha1_digest()
+	digest.add_sha1_bytes(bytes)
+	return digest.finish_sha1()
 end
 
 -- The rotation amounts of each round, and the constants from the sines of 1 to 64 (RFC 1321, section 3.4).
@@ -178,6 +209,16 @@ function M.hex_from_bytes(bytes)
 	return (bytes:gsub(".", function(character)
 		--: is(character, String)
 		return ("%02x"):format(byte(character) or 0)
+	end))
+end
+
+-- Takes each two hexadecimal digits as one byte, and keeps everything else.
+function M.bytes_from_hex(text)
+	--: is(text, String)
+	--: returns(String)
+	return (text:gsub("%x%x", function(digits)
+		--: is(digits, String)
+		return char(tonumber(digits, 16) or 0)
 	end))
 end
 

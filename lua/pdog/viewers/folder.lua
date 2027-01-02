@@ -84,7 +84,7 @@ return function(o, voices, stage, repositories, more)
 		local shown = list_view.new(o, around, { measured = space, find = find, sign = repositories and function(key)
 			local status = signs and signs.status(key)
 			return status and repository_signs.sign(status) or nil
-		end or nil, control = voices and function(key) return playing and playing.control(key) end or nil, progress = voices and function(key) return playing and playing.progress(key) end or nil, kind = kind, at_of = function(key) return thing.in_folder(reach, folder_at, key) end,
+		end or nil, control = voices and function(key) return playing and playing.control(key) end or nil, is_next_or_previous_target = voices and playing_here.is_sound or nil, progress = voices and function(key) return playing and playing.progress(key) end or nil, kind = kind, at_of = function(key) return thing.in_folder(reach, folder_at, key) end,
 			sample = sample and function(names) return sample(names, all_now, folder_at) end or nil, reload = function(done)
 				space.again()
 				hearers[#hearers + 1] = done
@@ -104,6 +104,7 @@ return function(o, voices, stage, repositories, more)
 				return keys
 			end }, stage)
 			playing = player
+			shown.follow_list_order_changes(player.on_list_order_changed)
 			view.toolbars = player.toolbars
 			view.actions = function()
 				local out = own_actions()

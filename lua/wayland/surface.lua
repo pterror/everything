@@ -4,13 +4,12 @@ local cards = require("linux.gpu_process")
 local connections = require("wayland.connection")
 local descriptors = require("linux.descriptors")
 local display_lists = require("draw.display_list")
-local dmabufs = require("wayland.dmabuf")
+--: local shared_gpu_image_buffers = require("linux.shared_gpu_image_buffers")
 local glyph_images = require("text.glyphs")
---: local vector_operation_interface = require("vector_operations.vector_operation_interface")
---: local premultiplied_source_over_blending = require("draw.premultiplied_source_over_blending")
 local memory = require("bind.memory")
 local region = require("draw.region")
 local wire = require("wayland.wire_format")
+--: local pixel_row_blenders = require("draw.pixel_row_blender")
 
 local floor, ceil, max = math.floor, math.ceil, math.max
 local u32, read_u32, read_i32 = wire.u32, wire.read_u32, wire.read_i32
@@ -28,10 +27,10 @@ local u32, read_u32, read_i32 = wire.u32, wire.read_u32, wire.read_i32
 --:   connection = connections.Connection, compositor_id = Number, compositor_version = Number, shm_id = Number,
 --:   fractional_scale_manager_id = Optional(Number), viewporter_id = Optional(Number), outputs = Map(Number, Output),
 --:   memory = memory.Memory, create_shared_memory = Function({ Number }, { Optional(descriptors.SharedMemory), Optional(String) }),
---:   glyph_images = glyph_images.GlyphImages, card = Optional(cards.GpuProcess), dmabuf = Optional(dmabufs.Dmabuf),
---:   blend_premultiplied_pixels_source_over = vector_operation_interface.PixelRowOperationFunction,
+--:   glyph_images = glyph_images.GlyphImages, card = Optional(cards.GpuProcess), dmabuf = Optional(shared_gpu_image_buffers.SharedGpuImageBuffers),
+--:   pixel_row_blender = pixel_row_blenders.PixelRowBlender,
 --: }
---: extends(SurfaceContext, premultiplied_source_over_blending.PremultipliedSourceOverBlendingHolder)
+--: extends(SurfaceContext, pixel_row_blenders.PixelRowBlenderHolder)
 --: is_data_type(SurfaceContext)
 
 -- "scale", "resize": The scale or the size changed.
@@ -234,7 +233,7 @@ return function(context, width, height, scale, is_translucent)
 	local frame_events = { handler = ignore_event, is_waiting_for_buffer = false }
 	--: is(frame_events, FrameEvents)
 	local buffer_pool = buffer_pools({ connection = connection, shm_id = context.shm_id, memory = context.memory,
-		create_shared_memory = context.create_shared_memory, glyph_images = context.glyph_images, card = context.card, dmabuf = context.dmabuf, blend_premultiplied_pixels_source_over = context.blend_premultiplied_pixels_source_over,
+		create_shared_memory = context.create_shared_memory, glyph_images = context.glyph_images, card = context.card, dmabuf = context.dmabuf, pixel_row_blender = context.pixel_row_blender,
 		is_translucent = is_translucent, on_release = function()
 			if frame_events.is_waiting_for_buffer then
 				frame_events.is_waiting_for_buffer = false

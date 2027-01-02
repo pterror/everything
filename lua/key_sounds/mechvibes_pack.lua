@@ -12,6 +12,7 @@
 --     has_random_pitch: whether the pitch should vary slightly with each press
 --     key_sounds_by_code: by the w3c_code of a key_places.PhysicalKey
 --     pack_error_messages: list of sentences
+--     audio_path_for_unlisted_keys: format 1 with a file for each key: its "sound", which is what keys without a file of their own play. nil otherwise
 --   KeySound: sound_variants: one of them is played for each press
 --   SoundVariant: press_segment, release_segment: what is played when the key is pressed and released; nil: no sound
 --   AudioSegment: a part of the audio file. segment_end_ms is nil if it lasts until the end of the file
@@ -48,6 +49,7 @@ local M = {}
 --:   has_random_pitch = Boolean,
 --:   key_sounds_by_code = Map(String, KeySound),
 --:   pack_error_messages = List(String),
+--:   audio_path_for_unlisted_keys = Optional(String),
 --: }
 -- All keys with the same error, by their names in config.json.
 --: KeysWithError = {
@@ -261,7 +263,8 @@ function M.read(config_text)
 	local options = fields_from_json(fields.options) or {} --: is(options, Map(String, Json))
 	local volume_json = options.recommended_volume
 	local pack = { format_version = is_version_1 and 1 or 2, pack_title = title, pack_author = line_from_json(fields.author, MAX_LINE_BYTES) or line_from_json(fields.m_author, MAX_LINE_BYTES), pack_description = line_from_json(fields.description, MAX_DESCRIPTION_BYTES), pack_version = line_from_json(fields.version, MAX_LINE_BYTES), icon_path = path_from_json(fields.icon),
-		recommended_volume = type(volume_json) == "number" and math.max(0, math.min(2, volume_json)) or 1, has_random_pitch = options.random_pitch == true, key_sounds_by_code = key_sounds, pack_error_messages = error_messages } --: is(pack, KeySoundPack)
+		recommended_volume = type(volume_json) == "number" and math.max(0, math.min(2, volume_json)) or 1, has_random_pitch = options.random_pitch == true, key_sounds_by_code = key_sounds, pack_error_messages = error_messages,
+		audio_path_for_unlisted_keys = is_version_1 and fields.key_define_type == "multi" and default_audio_path and M.split_relative_path(default_audio_path) and default_audio_path or nil } --: is(pack, KeySoundPack)
 	return pack
 end
 

@@ -40,9 +40,9 @@ function Web.read(picture_address, document_path, is_requested_by_person, pictur
 	--: is(picture_address, String); is(document_path, Optional(String)); is(is_requested_by_person, Boolean); is(picture_fit, Fit); is(on_picture_read, Function({ Optional(pixel_images.PixelImage), Optional(String) }, {}))
 	--: returns(results.Operation)
 end
---: extends(zips.ZipFormatDependencies, results.EventLoop)
+--: extends(zips.ZipFormatDependencies, results.EventLoop); extends(Options, results.SlicedComputationDependency)
 --: PictureOf = Function({ String, Fit, Function({ Optional(pixel_images.PixelImage), Optional(String) }, {}) }, {})
---: Options = { document_readers_by_format_id = Map(String, formats.DocumentReaderWithFormat), document_page_converter = document_page_converter.DocumentPageConverter, tools = zips.ZipFormatDependencies, picture_of = PictureOf, colorer = colorers.SyntaxHighlighter, languages = Function({}, { List(languages.Language) }), read_picture = Function({ String, Fit, Function({ Optional(pixel_images.PixelImage), Optional(String) }, {}) }, {}), web = Optional(Web), path_of = Function({ String }, { Optional(String) }), screen = Function({}, { parts.Screen }) }
+--: Options = { run_computation_in_slices = results.RunInSlices, document_readers_by_format_id = Map(String, formats.DocumentReaderWithFormat), document_page_converter = document_page_converter.DocumentPageConverter, tools = zips.ZipFormatDependencies, picture_of = PictureOf, colorer = colorers.SyntaxHighlighter, languages = Function({}, { List(languages.Language) }), read_picture = Function({ String, Fit, Function({ Optional(pixel_images.PixelImage), Optional(String) }, {}) }, {}), web = Optional(Web), path_of = Function({ String }, { Optional(String) }), screen = Function({}, { parts.Screen }) }
 --: is_data_type(Options)
 --: extends(Options, formats.DocumentDisplayDependencies)
 
@@ -90,8 +90,8 @@ return function(o)
 		end)
 	end
 	--: is(glance, document_way.Glance)
-	local function draw(around, offer, place)
-		--: is(around, way.ViewerContext); is(offer, Function({ String }, {})); is(place, Optional(String))
+	local function draw(around, offer, place, expected_document_width_px)
+		--: is(expected_document_width_px, Optional(Number)); is(around, way.ViewerContext); is(offer, Function({ String }, {})); is(place, Optional(String))
 		--: returns(document_way.Drawn)
 		local kept_place = place or "document"
 		-- Why pictures from the web couldn't be loaded, by their address.
@@ -108,7 +108,7 @@ return function(o)
 			local lettered = person.find_text_style_in_font
 			return letters ~= GENERAL and lettered and lettered(TEXT, letters == FIXED and "fixed" or letters) or person.get_text_style(TEXT)
 		end
-		local worn, scale = nil, 1 --: is(worn, Optional(seens.Document))
+		local worn, scale, worn_css, worn_fonts = nil, 1, "", {} --: is(worn, Optional(seens.Document)); is(worn_fonts, List(layouts.LayoutFonts))
 		local is_closed, code_count, coloring = false, 0, {} --: is(coloring, List(colorers.HighlightingSession))
 		local function look()
 			--: returns(document_page_converter.DocumentStyle)
@@ -186,7 +186,7 @@ return function(o)
 			end }, get_text_halo = function()
 				local halo = worn and worn.halo
 				return halo and { color = halo.color, width_em = halo.wide } or nil
-			end, has_transparent_canvas = true, open_link = function(address)
+			end, has_transparent_canvas = true, run_document_preparation_in_slices = o.run_computation_in_slices, open_link = function(address)
 				local offered = links.image_address_from_load_link(address)
 				if offered then return offer(offered) end
 				local again = links.image_address_from_retry_link(address)
@@ -196,6 +196,9 @@ return function(o)
 				local follow = around.follow_link
 				if follow then follow(address) end
 			end })
+		local screen = o.screen()
+		local first_viewport = { width = expected_document_width_px or viewing.viewport.width, height = viewing.viewport.height, screen_width = screen.width, screen_height = screen.height, device_pixel_ratio = screen.device_pixel_ratio } --: is(first_viewport, viewings.Viewport)
+		viewing:set_viewport(first_viewport)
 		local part = parts.create(viewing, { get_accessible_name = function() return around.resource.name end, ui_state = around.kept, scroll_position_key = kept_place, focus_ring_color = 0, get_screen = o.screen })
 		-- Once for all that fail at the same time, and not while it's laid out.
 		local is_due = false
@@ -220,32 +223,24 @@ return function(o)
 			local one = readers[format]
 			if not one then return ready("Unsupported format.") end
 			last = one.reader_for_document_format.read_document({ content = content, format = one.document_format }, function(result)
-				if is_closed then return end
+				-- It's stopped when another document is shown, or none.
+				if is_closed or result.discriminator == "stopped" then return end
 				if result.discriminator ~= "done" then return ready(results.error_message_from_result(result)) end
 				let_go()
 				local is_newer, new = document ~= nil, result.value.value
 				document, held = new, formats.pictures(new)
-				viewing:set_source({ discriminator = "document", document = new, document_page_converter = converter, document_page_options = { get_syntax_tree = function() return nil end, get_image_replacement = replacement_of }, get_document_style = look }, is_newer)
-				ready(nil)
+				viewing:set_document_source_in_slices({ discriminator = "document", document = new, document_page_converter = converter, document_page_options = { get_syntax_tree = function() return nil end, get_image_replacement = replacement_of }, get_document_style = look }, is_newer, ready)
 			end)
 		end, wear = function(document_look, now_scale)
+			local old_css, old_fonts, old_scale = worn_css, worn_fonts, scale
 			worn, scale = document_look, now_scale
 			part.options.focus_ring_color = document_look.accent
+			worn_css, worn_fonts = converter.create_document_css(look()), { style_of(GENERAL).fonts, style_of(FIXED).fonts, style_of(FORMULAS).fonts }
+			-- A new theme can only differ in what documents don't have, such as the color of the window.
+			if worn_css == old_css and scale == old_scale and worn_fonts[1] == old_fonts[1] and worn_fonts[2] == old_fonts[2] and worn_fonts[3] == old_fonts[3] then return end
 			let_go()
 			viewing:reload_styles()
-		end, ask = function() part:request_focus() end, high = function(wide, most)
-			-- The window has its own width, and what is in it is where that puts it.
-			local own, high = viewing.viewport, 0
-			local viewport = { width = wide, height = own.height, screen_width = own.screen_width, screen_height = own.screen_height, device_pixel_ratio = own.device_pixel_ratio } --: is(viewport, viewings.Viewport)
-			viewing:set_viewport(viewport)
-			for _, key in ipairs(viewing:list_leaf_keys()) do
-				local piece = viewing:get_leaf_layout(key)
-				high = high + (piece and piece.height or 0)
-				if high >= most then break end
-			end
-			viewing:set_viewport(own)
-			return high
-		end, headings = function()
+		end, ask = function() part:request_focus() end, high = function(wide, most) return viewing:measure_content_height(wide, most) end, headings = function()
 			local out = {} --: is(out, List(document_way.Heading))
 			for i, one in ipairs(viewing:list_headings()) do out[i] = { level = one.level, name = one.text, id = one.id } end
 			return out
@@ -272,6 +267,7 @@ return function(o)
 			let_go()
 			local reading = last
 			if reading then reading.cancel() end
+			viewing:close()
 			for _, one in ipairs(viewing.pending_operations) do one.cancel() end
 		end } --: is(own, document_way.Drawn)
 		return own

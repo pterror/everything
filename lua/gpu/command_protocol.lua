@@ -10,6 +10,8 @@
 --     upload(out, into, at, x, y, w, h): at: the word where its pixels begin
 --     copy(out, from, into, x, y, w, h, to_x, to_y)
 --     records(out, id, at, count): these words are records that stay there
+--     update_records(out, id, at, to_word, count): these words replace those of kept records from word `to_word` on,
+--       before the steps of this order run
 --     draw(out, into, x, y, w, h, clear, left, top, draws, maps): draws:
 --       { first, count, masks, picture, behind, how, map, ... }, seven
 --       numbers for each, 0 for no picture; how: orders.over, orders.replaces,
@@ -44,7 +46,7 @@ local memories = require("bind.memory")
 --: Source = { size = Number, read = Function({ Bytes, Number, Number }, {}) }
 --: Answer = { room = Room, at = Number, size = Number }
 
-local PICTURE, GONE, UPLOAD, COPY, DRAW, READ, RECORDS, SOLID, SHRINK = 1, 2, 3, 4, 5, 6, 7, 8, 9
+local PICTURE, GONE, UPLOAD, COPY, DRAW, READ, RECORDS, SOLID, SHRINK, UPDATE_RECORDS = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 local KINDS = { "mask", "color", "solid" }
 -- How many numbers a draw of a "solid" step has before its constants.
 local SOLID_FIELDS = 11
@@ -69,6 +71,11 @@ M.code = {
 	upload = function(out, into, at, x, y, w, h) add(out, UPLOAD, into, at, x, y, w, h) end,
 	copy = function(out, from, into, x, y, w, h, to_x, to_y) add(out, COPY, from, into, x, y, w, h, to_x, to_y) end,
 	records = function(out, id, at, count) add(out, RECORDS, id, at, count) end,
+	update_records = function(out, id, at, to_word, count)
+		--: is(out, List(Number)); is(id, Number); is(at, Number); is(to_word, Number); is(count, Number)
+		--: returns()
+		add(out, UPDATE_RECORDS, id, at, to_word, count)
+	end,
 	draw = function(out, into, x, y, w, h, clear, left, top, draws, maps)
 		--: is(clear, Boolean)
 		--: is(draws, List(Number))
@@ -162,6 +169,12 @@ function M.run(card, memory, source, there)
 			local new, trouble = on_card(from, count)
 			if not new then return nil, trouble end
 			kept[id] = new
+		elseif kind == UPDATE_RECORDS then
+			local id, from, to_word, count = number(), number(), number(), number()
+			local updated = kept[id] or error("there are no records " .. id, 0)
+			if from + count > size - stop or 4 * (to_word + count) > updated.size then error("these words aren't there", 0) end
+			local trouble = card:overwrite_buffer_bytes(updated, 4 * to_word, 4 * count, function(into) source.read(into, 4 * (stop + from), 4 * count) end)
+			if trouble then return nil, trouble end
 		elseif kind == UPLOAD then
 			steps[#steps + 1] = { discriminator = "upload", into = picture(), from = records, parts = { { at = 4 * number(), x = number(), y = number(), w = number(),
 				h = number() } } }

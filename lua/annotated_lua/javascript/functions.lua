@@ -103,6 +103,15 @@ return function(c)
 		end
 	end
 
+	-- Whether a function with this body ends with a call of error and has no return before it.
+	local function always_raises_error(body)
+		local last = body[#body]
+		if not last or last.type ~= "CallStatement" or last.call.type ~= "Call" or c.called_name(last.call) ~= "error" then return false end
+		local has_return = false
+		each(body, function(one) has_return = has_return or one.type == "Return" end)
+		return not has_return
+	end
+
 	-- skip: how many parameters aren't written. stated: the type that it's said to have. has_self: its type begins with
 	-- a `self` that isn't among the parameters. The lines of its JSDoc.
 	function c.docs_for(func, skip, lead, stated, needs_results, has_self)
@@ -131,7 +140,10 @@ return function(c)
 				c.long_line(lines, "@param {", text, { is_optional and "} [" or "} ", c.binding_of[func.params[index]], is_optional and "]" or "" })
 			end
 			local results = type and type.kind == "function" and writer.results(type) or "void"
-			if type and type.kind == "function" and #type.results > 0
+			if always_raises_error(func.body) then
+				-- TypeScript takes a function declaration that only throws to return void, not never.
+				c.long_line(lines, "@returns {", "never", "}")
+			elseif type and type.kind == "function" and #type.results > 0
 				and (needs_results or stated or #type.results > 1 or results:find("%f[%w_.][T-Z]%f[^%w_]") or results:find("unknown")) then
 				c.long_line(lines, "@returns {", results, "}")
 			end
@@ -213,6 +225,10 @@ return function(c)
 			body[#body + 1] = { k = "return", value = c.current.count > 1 and c.nothing(c.current.count) or UNDEFINED }
 		elseif not ends and c.current.is_loop then
 			body[#body + 1] = { k = "return" }
+		end
+		local last = body[#body]
+		if not c.current.is_loop and c.current.count == 0 and last and last.k == "return" and not last.value and not last.lead then
+			body[#body] = nil
 		end
 		if c.current.is_loop then
 			if body[#body].k == "continue" then

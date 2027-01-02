@@ -197,8 +197,11 @@ local function end_of(text, at)
 	return size + 1
 end
 
-function M.object_with(text, place, set, gone)
-	--: is(text, String); is(place, Place); is(set, Map(String, Json)); is(gone, Set(String))
+-- Changes of the fields of an object. replaced_fields: also new ones.
+--: ObjectChange = { replaced_fields = Map(String, Json), removed_field_names = Set(String) }
+-- inner_changes: Of objects that are fields of this one, by the name of the field. Without such an object, its new fields become one.
+function M.object_with(text, place, set, gone, inner_changes)
+	--: is(text, String); is(place, Place); is(set, Map(String, Json)); is(gone, Set(String)); is(inner_changes, Optional(Map(String, ObjectChange)))
 	--: returns(Optional(String))
 	local at = place.from_byte
 	local function comes(sign)
@@ -248,7 +251,13 @@ function M.object_with(text, place, set, gone)
 	local has_before = false
 	for i, name in ipairs(names) do
 		local value, from_byte, to_byte, before, after = set[name], starts[i] or 0, ends[i] or 0, ends[i - 1], starts[i + 1]
-		if value ~= nil then
+		local inner_change = inner_changes and inner_changes[name]
+		if inner_change then
+			local inner_text = M.object_with(text, closed(values[i] or 0, to_byte, NOTHING), inner_change.replaced_fields, inner_change.removed_field_names, nil)
+			if not inner_text then return nil end
+			has_before = true
+			put(values[i] or 0, to_byte, inner_text)
+		elseif value ~= nil then
 			has_before = true
 			put(values[i] or 0, to_byte, json.serialize(value))
 		elseif not gone[name] then has_before = true
@@ -256,13 +265,16 @@ function M.object_with(text, place, set, gone)
 		elseif has_before and before then put(before + 1, to_byte, "")
 		else put(from_byte, after and after - 1 or to_byte, "") end
 	end
-	local new = {} --: is(new, List(String))
-	for name in pairs(set) do if not has[name] then new[#new + 1] = name end end
+	local new, new_values = {}, {} --: is(new, List(String)); is(new_values, Map(String, Json))
+	for name, value in pairs(set) do if not has[name] then new[#new + 1], new_values[name] = name, value end end
+	for name, inner_change in pairs(inner_changes or {}) do
+		if not has[name] then new[#new + 1], new_values[name] = name, { discriminator = "object", fields = inner_change.replaced_fields } end
+	end
 	table.sort(new)
 	local first, second, last = starts[1], starts[2], ends[#ends]
 	local gap = first and (second and between((ends[1] or 0) + 1, second - 1) or between(place.from_byte + 1, first - 1)) or ""
 	for i, name in ipairs(new) do
-		local value = set[name]
+		local value = new_values[name]
 		if value ~= nil then put((last or place.from_byte) + 1, last or place.from_byte, ((has_before or i > 1) and "," .. gap or "") .. json.serialize(name) .. ":" .. (space or "") .. json.serialize(value)) end
 	end
 	out[#out + 1] = text:sub(copied, place.to_byte)

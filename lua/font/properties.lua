@@ -10,6 +10,7 @@ local kinds = require("files.file_categories")
 local memories = require("bind.memory")
 local property = require("search.property")
 local results = require("results")
+local utf8 = require("unicode.utf8")
 
 local M = {}
 
@@ -57,16 +58,6 @@ local function u32(bytes, offset)
 	return high and low and high * 65536 + low or nil
 end
 
-local function utf8_of(code_point)
-	--: is(code_point, Number)
-	--: returns(String)
-	local floor, char = math.floor, string.char
-	if code_point < 0x80 then return char(code_point) end
-	if code_point < 0x800 then return char(0xC0 + floor(code_point / 64), 0x80 + code_point % 64) end
-	if code_point < 0x10000 then return char(0xE0 + floor(code_point / 4096), 0x80 + floor(code_point / 64) % 64, 0x80 + code_point % 64) end
-	return char(0xF0 + floor(code_point / 262144), 0x80 + floor(code_point / 4096) % 64, 0x80 + floor(code_point / 64) % 64, 0x80 + code_point % 64)
-end
-
 -- Converts from big-endian UTF-16. Returns nil if it's invalid.
 local function from_utf16(bytes)
 	--: is(bytes, String)
@@ -81,7 +72,7 @@ local function from_utf16(bytes)
 			i = i + 2
 			unit = 0x10000 + (unit - 0xD800) * 1024 + (low - 0xDC00)
 		elseif unit >= 0xDC00 and unit < 0xE000 then return nil end
-		out[#out + 1] = utf8_of(unit)
+		out[#out + 1] = utf8.encode_code_point(unit)
 	end
 	return table.concat(out)
 end

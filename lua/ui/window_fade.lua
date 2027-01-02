@@ -11,42 +11,6 @@ local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
 
 local M = {}
 
--- Returns parts that cover the whole window without overlapping, in device pixels, with how much the areas remove in each. Where two areas
--- overlap, both count. The edges are on whole pixels, because there would be visible lines between adjacent parts otherwise.
-local function compute_faded_parts(faded_areas, width, height, scale)
-	--: is(faded_areas, List(FadedArea)); is(width, Number); is(height, Number); is(scale, Number)
-	--: returns(List(FadedArea))
-	local function to_device_pixels(position)
-		--: is(position, Number)
-		--: returns(Number)
-		return floor(position * scale + 0.5)
-	end
-	local parts = { { x = 0, y = 0, width = ceil(width * scale), height = ceil(height * scale), fade_amount = 0 } } --: is(parts, List(FadedArea))
-	for _, faded_area in ipairs(faded_areas) do
-		local split_parts = {} --: is(split_parts, List(FadedArea))
-		local function add(x0, y0, x1, y1, fade)
-			--: is(x0, Number); is(y0, Number); is(x1, Number); is(y1, Number); is(fade, Number)
-			--: returns()
-			if x0 < x1 and y0 < y1 and fade < 1 then split_parts[#split_parts + 1] = { x = x0, y = y0, width = x1 - x0, height = y1 - y0, fade_amount = fade } end
-		end
-		for _, faded_part in ipairs(parts) do
-			local right, bottom = faded_part.x + faded_part.width, faded_part.y + faded_part.height
-			local x0, y0, x1, y1 = max(faded_part.x, to_device_pixels(faded_area.x)), max(faded_part.y, to_device_pixels(faded_area.y)), min(right, to_device_pixels(faded_area.x + faded_area.width)), min(bottom, to_device_pixels(faded_area.y + faded_area.height))
-			if x0 < x1 and y0 < y1 then
-				add(faded_part.x, faded_part.y, right, y0, faded_part.fade_amount)
-				add(faded_part.x, y0, x0, y1, faded_part.fade_amount)
-				add(x0, y0, x1, y1, 1 - (1 - faded_part.fade_amount) * (1 - faded_area.fade_amount))
-				add(x1, y0, right, y1, faded_part.fade_amount)
-				add(faded_part.x, y1, right, bottom, faded_part.fade_amount)
-			else
-				split_parts[#split_parts + 1] = faded_part
-			end
-		end
-		parts = split_parts
-	end
-	return parts
-end
-
 local WindowFade = {}
 WindowFade.__index = WindowFade
 
@@ -94,8 +58,17 @@ function WindowFade:apply_to_display_list(display_list, changed_rects, width, he
 	self.previous_faded_areas, self.has_changed = {}, false
 	if #self.faded_areas == 0 then return display_list, redrawn_rects end
 	local faded_list = display_lists.new()
-	for _, faded_part in ipairs(compute_faded_parts(self.faded_areas, width, height, pixels_per_unit)) do
-		faded_list:group(display_list, { clip_shape = { x = faded_part.x / pixels_per_unit, y = faded_part.y / pixels_per_unit, width = faded_part.width / pixels_per_unit, height = faded_part.height / pixels_per_unit }, opacity = 1 - faded_part.fade_amount })
+	faded_list:group(display_list, {})
+	local function snap_to_device_pixel_boundary(position)
+		--: is(position, Number)
+		--: returns(Number)
+		return floor(position * pixels_per_unit + 0.5) / pixels_per_unit
+	end
+	-- One operation for each area, however they overlap. The edges are on whole pixels, because there would be visible lines where two areas
+	-- meet otherwise.
+	for _, faded_area in ipairs(self.faded_areas) do
+		local x, y = snap_to_device_pixel_boundary(faded_area.x), snap_to_device_pixel_boundary(faded_area.y)
+		faded_list:reduce_alpha_in_rectangle(x, y, snap_to_device_pixel_boundary(faded_area.x + faded_area.width) - x, snap_to_device_pixel_boundary(faded_area.y + faded_area.height) - y, faded_area.fade_amount)
 	end
 	return faded_list, redrawn_rects
 end

@@ -299,7 +299,6 @@ end
 
 local TYPE_LABELS = { style = "look", image = "picture", footnote = "note", embed = "embedded", placeholder = "substituted", ["thematic break"] = "line" } --: is(TYPE_LABELS, Map(String, String))
 
--- Returns what messages call this type of mark or block.
 function M.get_type_label(discriminator)
 	--: is(discriminator, String)
 	--: returns(String)

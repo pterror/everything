@@ -33,6 +33,7 @@ local sftp = require("services.sftp")
 --: extends(RenamePaths, sftp.Rename_over_arguments)
 
 local MAX_BYTES_IN_FLIGHT = 8 * 2 ^ 20
+local MAX_ENTRIES_PER_PAGE = 1000
 -- POSIX file modes: S_IFMT, S_IFDIR, S_IFREG and S_IFLNK. The draft only says that they are in `permissions`. The lower bits are the access
 -- permissions.
 local FILE_TYPE_LIMIT, PERMISSION_LIMIT, DIRECTORY_TYPE, REGULAR_FILE_TYPE, SYMBOLIC_LINK_TYPE = 0x10000, 0x1000, 0x4000, 0x8000, 0xA000
@@ -432,41 +433,53 @@ return function(options)
 				end)) end)
 			end,
 			list = function(callback)
-				local is_finished = false
 				return run_if_folder_exists(callback, function(operation_sequence) operation_sequence.set_current_operation(sftp.list(connection, { path = path }, results_from_responses.create_response_callback(false, callback, function(listed_items)
 					--: is(listed_items, List(sftp.List_result_item))
-					local entries, link_operations, remaining_count = {}, {}, 1
-					--: is(entries, List(folders.Entry)); is(link_operations, List(Operation))
-					local function finish(result)
-						--: is(result, results.Result(results.ListPage(folders.Entry)))
-						--: returns()
-						if is_finished then return end
-						is_finished = true
-						callback(result)
+					-- Creates the entries in pages, because all entries of a large folder would take seconds at once, and much more memory than listed_items.
+					local function create_page(first_item_index, page_callback)
+						--: is(first_item_index, Number); is(page_callback, results.ResultCallback(results.ListPage(folders.Entry)))
+						--: returns(Operation)
+						local entries, link_operations, remaining_count, is_finished = {}, {}, 1, false
+						--: is(entries, List(folders.Entry)); is(link_operations, List(Operation))
+						local function finish(result)
+							--: is(result, results.Result(results.ListPage(folders.Entry)))
+							--: returns()
+							if is_finished then return end
+							is_finished = true
+							page_callback(result)
+						end
+						local next_item_index = first_item_index + MAX_ENTRIES_PER_PAGE
+						local function finish_one()
+							remaining_count = remaining_count - 1
+							if remaining_count > 0 then return end
+							finish(results.success_with_list_page(entries, listed_items[next_item_index] and function(next_page_callback) return create_page(next_item_index, next_page_callback) end or nil))
+						end
+						for item_index = first_item_index, math.min(#listed_items, next_item_index - 1) do
+							local listed_item = listed_items[item_index]
+							if not listed_item then break end
+							local name, attributes = listed_item.filename, listed_item.attrs or {}
+							--: is(attributes, Attributes)
+							local entry_path, file_type = path .. "/" .. name, file_type_from_attributes(attributes)
+							if file_type == REGULAR_FILE_TYPE then entries[#entries + 1] = M.create_file_entry(entry_path, name, attributes)
+							elseif file_type == DIRECTORY_TYPE then entries[#entries + 1] = M.create_subfolder_entry(entry_path, name)
+							elseif file_type == SYMBOLIC_LINK_TYPE then
+								remaining_count = remaining_count + 1
+								link_operations[#link_operations + 1] = sftp.readlink(connection, { path = entry_path }, function(link_targets, outcome)
+									local first_target = link_targets and link_targets[1]
+									if first_target then entries[#entries + 1] = create_link_entry(entry_path, name, attributes, first_target.filename) end
+									-- "refused" means that the link was removed in the meantime.
+									if not first_target and outcome.discriminator ~= "refused" and outcome.discriminator ~= "answer" then return finish(results_from_responses.error_result_from_outcome(outcome, false)) end
+									finish_one()
+								end)
+							else entries[#entries + 1] = create_other_entry(entry_path, name, attributes) end
+						end
+						event_loop.schedule(finish_one, event_loop.now_ms())
+						return { cancel = function()
+							for _, link_operation in ipairs(link_operations) do link_operation.cancel() end
+							finish({ discriminator = "stopped" })
+						end }
 					end
-					local function finish_one()
-						remaining_count = remaining_count - 1
-						if remaining_count == 0 then finish(results.success_with_list_page(entries, nil)) end
-					end
-					for _, listed_item in ipairs(listed_items) do
-						local name, attributes = listed_item.filename, listed_item.attrs or {}
-						--: is(attributes, Attributes)
-						local entry_path, file_type = path .. "/" .. name, file_type_from_attributes(attributes)
-						if file_type == REGULAR_FILE_TYPE then entries[#entries + 1] = M.create_file_entry(entry_path, name, attributes)
-						elseif file_type == DIRECTORY_TYPE then entries[#entries + 1] = M.create_subfolder_entry(entry_path, name)
-						elseif file_type == SYMBOLIC_LINK_TYPE then
-							remaining_count = remaining_count + 1
-							link_operations[#link_operations + 1] = sftp.readlink(connection, { path = entry_path }, function(link_targets, outcome)
-								local first_target = link_targets and link_targets[1]
-								if first_target then entries[#entries + 1] = create_link_entry(entry_path, name, attributes, first_target.filename) end
-								-- "refused" means that the link was removed in the meantime.
-								if not first_target and outcome.discriminator ~= "refused" and outcome.discriminator ~= "answer" then return finish(results_from_responses.error_result_from_outcome(outcome, false)) end
-								finish_one()
-							end)
-						else entries[#entries + 1] = create_other_entry(entry_path, name, attributes) end
-					end
-					operation_sequence.set_current_operation({ cancel = function() for _, link_operation in ipairs(link_operations) do link_operation.cancel() end end })
-					finish_one()
+					operation_sequence.set_current_operation(create_page(1, callback))
 				end))) end)
 			end,
 			add_file = function(new_file, callback)

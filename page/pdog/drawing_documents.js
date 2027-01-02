@@ -11,7 +11,7 @@ import * as looks from "../ui/style_sheets.js";
 /** @import { Document } from "./theme.js" */
 /** @import { Surface } from "../browser_client/canvas_document.js" */
 /** @import { Operation } from "../results.js" */
-/** @import { File } from "./rendered_texts.js" */
+/** @typedef {import("../files/file.js").File} File */
 
 /** Rules in addition to those of lua/pages/from_document.lua, which are for a whole page. */
 const OWN = new CSSStyleSheet();
@@ -100,7 +100,7 @@ function small_of(html, rules) {
  * Returns the Drawing of lua/pdog/viewers/document.lua. lua/browser_client/javascript_modules.lua describes the options.
  * @param {DocumentOptions} o
  */
-export default function drawing_documents({ documents, color, language_of, pictures, picture_at, file_at, file_of }) {
+export default function drawing_documents({ documents, syntax_highlighter, language_of, pictures, picture_at, file_at, file_of }) {
 	/** @param {ViewerContext} around @param {(address: string) => void} offer @returns {Drawn} */
 	const draw = (around, offer) => {
 		const host = document.createElement("div"), inside = document.createElement("div"), looked = new CSSStyleSheet();
@@ -191,7 +191,7 @@ export default function drawing_documents({ documents, color, language_of, pictu
 				stop();
 				revoke();
 			});
-			const address = image.dataset.src ?? "";
+			const address = image.dataset["src"] ?? "";
 			/** @param {(file: File | undefined) => void} told */
 			const find = (told) => {
 				if (!/^(https?:)?\/\//i.test(address) && !PACKED.has(format_now)) return picture_at(around.get_address(), address, told);
@@ -220,7 +220,9 @@ export default function drawing_documents({ documents, color, language_of, pictu
 		function color_code(code) {
 			const name = [...code.classList].find((one) => one.startsWith("language-"))?.slice("language-".length).match(/^[^\s,{]+/)?.[0], language = name && language_of(name);
 			if (!language) return;
-			codes.push({ node: code, coloring: { ask: (text, told) => color({ language, host_language: undefined, text }, told) } });
+			const coloring = syntax_highlighter.open_session(language, () => code.textContent, undefined);
+			if (!coloring) return;
+			codes.push({ node: code, coloring });
 			colored.update(codes);
 		}
 		/**
@@ -241,7 +243,7 @@ export default function drawing_documents({ documents, color, language_of, pictu
 			template.innerHTML = html;
 			for (const link of template.content.querySelectorAll("a[href]")) if (link instanceof HTMLAnchorElement) {
 				const to = link.getAttribute("href") ?? "";
-				link.dataset.to = to;
+				link.dataset["to"] = to;
 				if (/^(https?:|mailto:|\/\/)/i.test(to)) Object.assign(link, { target: "_blank", rel: "noopener noreferrer" });
 				// Other links are paths in the app, which the browser can't open. The click handler below follows them.
 				else if (!to.startsWith("#")) link.href = "#";
@@ -291,7 +293,7 @@ export default function drawing_documents({ documents, color, language_of, pictu
 			});
 		}
 		inside.addEventListener("click", (e) => {
-			const link = e.target instanceof Element ? e.target.closest("a[data-to]") : undefined, to = link instanceof HTMLElement ? link.dataset.to ?? "" : undefined;
+			const link = e.target instanceof Element ? e.target.closest("a[data-to]") : undefined, to = link instanceof HTMLElement ? link.dataset["to"] ?? "" : undefined;
 			if (to === undefined) return;
 			if (to.startsWith("#")) {
 				e.preventDefault();

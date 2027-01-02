@@ -2,7 +2,7 @@
 // names, of which the last one counts, and lone surrogates in every text.
 /** @typedef {{ discriminator: "null" }} JsonNull */
 /** @typedef {{ discriminator: "list", items: Json[] }} JsonArray */
-/** @typedef {{ discriminator: "object", fields: Map<string, Json>, field_order?: string[] }} JsonObject */
+/** @typedef {{ discriminator: "object", fields: Map<string, Json>, field_order?: string[] | undefined }} JsonObject */
 /** @typedef {JsonNull | JsonArray | JsonObject} JsonTableValue */
 /** @typedef {string | number | boolean | JsonTableValue} Json */
 

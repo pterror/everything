@@ -43,6 +43,7 @@ function M.start()
 				if value and files[value] then return files[value], node.key.value end
 			elseif node.type == "Name" then
 				local declaration = declarations[node]
+				-- The value of an interface is an empty table, which names nothing.
 				if interfaces.tables[declaration] then return file, node.name end
 				if values[declaration] then return named(values[declaration]) end
 				if type(declaration) == "table" and declaration.type == "Name" then return file, node.name end
@@ -71,11 +72,14 @@ function M.start()
 				end
 			end
 		end
-		for interface_local, type_node in pairs(interfaces.tables) do
-			local one = { kind = "type", file = file, name = interface_local.name, from = interface_local.from, to = interface_local.to, members = {} }
+		local function add_declared_type(name_node, value)
+			local one = { kind = "type", file = file, name = name_node.name, from = name_node.from, to = name_node.to, members = {} }
 			own[one.name] = one
 			if is_ours then types[#types + 1] = one end
-			add_members(type_node, one.name, one.members)
+			add_members(value, one.name, one.members)
+		end
+		for interface_local, type_node in pairs(interfaces.tables) do
+			add_declared_type(interface_local, type_node)
 		end
 
 		-- In the order of the source, so an alias is known before what uses it.
@@ -102,10 +106,7 @@ function M.start()
 							local last = statement.func.body[#statement.func.body]
 							value = last and last.type == "Return" and last.values[1] or value
 						end
-						local one = { kind = "type", file = file, name = target.name, from = target.from, to = target.to, members = {} }
-						own[one.name] = one
-						if is_ours then types[#types + 1] = one end
-						add_members(value, one.name, one.members)
+						add_declared_type(target, value)
 					elseif not (statement.type == "CallStatement" and interfaces.annotation_calls[statement.call]) then
 						add_members(statement, "-")
 						local call = statement.type == "CallStatement" and statement.call

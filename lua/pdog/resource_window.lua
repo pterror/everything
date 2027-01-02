@@ -453,7 +453,7 @@ end
 --:   file_with = Optional(Function({ String, String }, { Optional(String) })),
 --:   create_file = Function({ String, doing.Content, Optional(String), Optional(ResourceWindow), Optional(String) }, {}),
 --:   save_state_immediately = Function({ ResourceWindow }, {}),
---:   edited = Function({ ResourceWindow, String, String, edits.Edit, fields.Field }, {}),
+--:   edited = Function({ ResourceWindow, String, String, Optional(edits.Edit), fields.Field }, {}),
 --:   texts = Function({ String }, { Map(String, fields.SavedFieldState) }),
 --:   adopt = Function({ String, String, fields.SavedFieldState }, {}),
 --:   buttons = { max_button_count = Number, changes = List(String), offers = List(String), groups = List(offered.Group), keeps_more = Optional(Boolean) },
@@ -2131,8 +2131,11 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 		end
 		-- What a key does while it's held is the view's, as what a drag does (Around.drag_of).
 		for id in pairs(program.bindings.active_while_pressed_command_ids) do
+			-- An action whose key can be held also runs once, where something other than a key runs it.
+			local action = out[id]
 			out[id] = { run = function(event)
 				local hold, is_down, input = view and view.hold, event.is_down, event.pointer_input
+				if is_down == nil and action then return action.run(event) end
 				-- Whatever can be moved in the window pans with this key, unless the view has its own way.
 				if id == "pan view" and is_down ~= nil and not typed then
 					local is_used = hold ~= nil and hold(id, is_down, input)
@@ -2574,7 +2577,7 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 				--: returns()
 				run(id, what, { input_surface = "palette", position_px = nil }, { open_destination = open_destination })
 			end or nil
-			out[#out + 1] = { run_in_location = run_in_location, key = "do " .. id, is_destructive = is_destructive(id), is_last = people[id] and people[id].is_last, label = label_of(id), search_terms = people[id] and people[id].words, secondary_text = people[id] and people[id].about or one and (#what > 1 and count_of(what) .. " items" or one.name) or "", shortcut_text = key_of(id), run = function() run(id, what, { input_surface = "palette", position_px = nil }, nil) end }
+			out[#out + 1] = { run_in_location = run_in_location, key = "do " .. id, is_destructive = is_destructive(id), is_last = people[id] and people[id].is_last, label = label_of(id), alternative_palette_item_names = people[id] and people[id].alternative_action_names, search_terms = people[id] and people[id].words, secondary_text = people[id] and people[id].about or one and (#what > 1 and count_of(what) .. " items" or one.name) or "", shortcut_text = key_of(id), run = function() run(id, what, { input_surface = "palette", position_px = nil }, nil) end }
 		end
 		local places = view and view.places
 		for _, one in ipairs(places and places() or {}) do out[#out + 1] = { key = "go " .. one.key, label = one.label, search_terms = one.words, secondary_text = one.note, run = one.go } end

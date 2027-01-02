@@ -2,6 +2,7 @@
 -- from the Way that uses it; this file knows neither folders nor where things come from.
 --
 --   list_view.new(o, around, feed) -> Shown. o: blank: an empty picture. draw_table(table, options): a small drawing of a table's first rows; nil: not supported here.
+--       item_list_scroll_bar_width_rem: what the renderer leaves free for the scroll bar beside the rows, but not beside their column headers
 --       search: finding and replacing in files (pdog.finding_in_files); nil: not supported here
 --       values: what is read from inside files for their columns (files.file_property_cache), for a Way that lists files; nil: nothing is
 --       most_read(): to sort by what is inside files, more files than this are only read when the person asks for it ("read_all")
@@ -14,6 +15,7 @@
 --         it isn't seen for a chosen row either, so that the picture is
 --       sign(key): a small sign before the name of this item that says how it stands, such as changed in its repository: text: one character. label: the same for who can't
 --         see it. state: the state by which the look colors it; nil: this item has none
+--       is_next_or_previous_target(key): as pdog.sorted_filtered_list's new takes it; nil: nothing here is one
 --       progress(key): how far something has come with this item, from 0 to 1, shown on its row; seek(share, is_dragged): the person wants it elsewhere; nil: nothing goes on
 --       find(key, got): got(the thing with a key that isn't directly in the list, as those of the squares that are in others), or got(nil); nil: there are none
 --       measured: what the things take up with all that they contain (pdog.folder_size_measurement), for a kind with parts that are `measured`. It's asked to measure once such a part is shown or sorted by; nil: nothing is
@@ -25,9 +27,10 @@
 --     came(has, trouble): this is all there is now. trouble: why it couldn't be read, with a `has` of nothing
 --     changed(keys): in the `has` that came last, these are different, new or gone
 --     is_closed()
---     order: what is shown, in the order it's shown in: count(), key_at(i), index_of(key)
+--     order: what is shown, in the order it's shown in: count(), key_at(i), index_of(key), find_next_or_previous_target_key(key, step_direction)
 --     how() -> the sort and the filter that it's shown with now, as pdog.list_sorting has them: copies
 --     redraw(key): its row is drawn again, where it is; for what a Way shows of a thing that isn't in the supply
+--     follow_list_order_changes(heard): heard() each time what is shown, or its order, may be different
 --   What a change costs is in pdog.sorted_filtered_list; rows are made for what is seen.
 local arranged = require("pdog.sorted_filtered_list")
 local arranging = require("pdog.list_sorting")
@@ -42,6 +45,7 @@ local elements = require("ui.elements")
 local invoking = require("actions.action")
 local json = require("web.json")
 local editors = require("text.editor")
+local full_bar_value_trackers = require("pdog.full_bar_value_tracker")
 local keeping = require("ui.persistent_state")
 local listed = require("pdog.folder_snapshot")
 local lists = require("ui.list")
@@ -74,11 +78,13 @@ local M = {}
 --: Options = {
 --:   search = Optional(Function({ way.ViewerContext, way.Files, Optional(Json), Function({}, {}) }, { way.Searching })),
 --:   blank = pixel_images.PixelImage,
+--:   create_full_bar_value_tracker = Function({ Function({}, { List(String) }), Function({ String, String }, { Optional(OneOf(String, Number)) }) }, { full_bar_value_trackers.FullBarValueTracker }),
+--:   item_list_scroll_bar_width_rem = Number,
 --:   draw_table = Optional(Function({ tables.Table, Small }, { shown.DocumentView })),
 --:   values = Optional(file_property_cache.FilePropertyCache),
 --:   most_read = Optional(Function({}, { Number })),
 --: }
---: is_data_type(Options)
+--: is_data_type(Options); extends(Options, full_bar_value_trackers.FullBarValueTrackerConstructorDependency)
 local Feed = {} --: is_interface(Feed)
 Feed.kind = {} --: is_interface_field(Feed.kind, arranging.Kind)
 function Feed.at_of(list_item_key)
@@ -98,6 +104,7 @@ Feed.stays_at_beginning = {} --: is_interface_field(Feed.stays_at_beginning, Opt
 Feed.measured = {} --: is_interface_field(Feed.measured, Optional(measuring.Measured))
 Feed.find = {} --: is_interface_field(Feed.find, Optional(Function({ String, Function({ Optional(Thing) }, {}) }, {})))
 Feed.control = {} --: is_interface_field(Feed.control, Optional(Function({ String }, { Optional(RowControl) })))
+Feed.is_next_or_previous_target = {} --: is_interface_field(Feed.is_next_or_previous_target, Optional(Function({ String }, { Boolean })))
 Feed.progress = {} --: is_interface_field(Feed.progress, Optional(Function({ String }, { Optional(RowProgress) })))
 Feed.sign = {} --: is_interface_field(Feed.sign, Optional(Function({ String }, { Optional(RowSign) })))
 --: RowSign = { text = String, label = String, state = String }
@@ -130,13 +137,16 @@ Feed.sign = {} --: is_interface_field(Feed.sign, Optional(Function({ String }, {
 --:   count = Function({}, { Number }),
 --:   key_at = Function({ Number }, { Optional(String) }),
 --:   index_of = Function({ String }, { Optional(Number) }),
+--:   find_next_or_previous_target_key = Function({ String, Number }, { Optional(String) }),
 --: }
+--: extends(Order, arranged.NextOrPreviousTargetFinder)
 --: Shown = {
 --:   view = way.View,
 --:   came = Function({ Has, Optional(String) }, {}),
 --:   changed = Function({ List(String) }, {}),
 --:   is_closed = Function({}, { Boolean }),
 --:   order = Order,
+--:   follow_list_order_changes = Function({ Function({}, {}) }, {}),
 --:   how = Function({}, { Map(String, String), Map(String, String) }),
 --:   redraw = Function({ String }, {}),
 --: }
@@ -185,7 +195,7 @@ function M.new(o, around, feed)
 	local was, scale = type(saved) == "table" and saved.discriminator == "object" and saved.fields.scale or nil, 1
 	if type(was) == "number" then scale = was end
 	-- has: all that is in the list. order: what of it is shown, and where. version: another one whenever `has` has something else.
-	local has, order, version, trouble, is_closed = NOTHING, arranged.new(), 0, nil, false
+	local has, order, version, trouble, is_closed = NOTHING, arranged.new(feed.is_next_or_previous_target), 0, nil, false
 	--: is(has, Has); is(trouble, Optional(String)); is(version, Number)
 	-- While the person has a button down in the list or a menu of it open (way.View's keep_still), no row changes its place: changed_still are those that are different,
 	-- new or gone since, all_changed_still: nobody knows which; they're filed when it ends. names_still: what the rows that were seen were called, for one that is gone meanwhile.
@@ -205,6 +215,7 @@ function M.new(o, around, feed)
 		local own = feed.key_of
 		return own and own(one) or one.name
 	end
+	local full_bar_value_tracker = o.create_full_bar_value_tracker(function() return has.supply.keys() end, function(key, part_id) return has.supply.value(key, part_id) end)
 	local function is_there(key)
 		--: is(key, String)
 		--: returns(Boolean)
@@ -345,7 +356,7 @@ function M.new(o, around, feed)
 	end
 	local function sheet()
 		--: returns(looks.StyleSheet)
-		return around.get_theme(kind.id, around.resource).folder(scale, wides)
+		return around.get_theme(kind.id, around.resource).folder(scale, wides, false, kind.can_items_have_thumbnails, o.item_list_scroll_bar_width_rem)
 	end
 	local function rule(name)
 		--: is(name, String)
@@ -479,6 +490,8 @@ function M.new(o, around, feed)
 		elseif one and thing.find_part_of_type(types, one, "folders.folder.Folder") then return { style_rule = look("place"), text = small and small.text or "" }
 		elseif small and (small.table and o.draw_table or small.create_renderer) then return { style_rule = look("card"), page_element = { discriminator = "document", key = "cells", document_name = key, accessible_name = "" } }
 		elseif small and small.text then return { style_rule = look("words"), text = small.text } end
+		-- A row that is no file, such as a program without an icon: nothing is there, rather than an empty box.
+		if one and not thing.find_part_of_type(types, one, "files.file.File") then return { style_rule = look("small"), text = "" } end
 		return { style_rule = look("other"), text = key:match("%.(%w+)$") or "" }
 	end
 	local function row(key, is_unseen)
@@ -488,17 +501,18 @@ function M.new(o, around, feed)
 		local one = thing_at(key)
 		local small = nil --: is(small, Optional(way.Thumbnail))
 		if not is_unseen then small = small_of(key) end
-		local seen = seen_of(key, small, rule, scale)
 		local link_to = around.link_to
 		local title = title_of(key, link_to and one and link_to(one) or nil)
-		local cells = { seen, title } --: is(cells, List(things.TableCell))
+		local cells = {} --: is(cells, List(things.TableCell))
+		if kind.can_items_have_thumbnails then cells[1] = seen_of(key, small, rule, scale) end
+		cells[#cells + 1] = title
 		local texts = {} --: is(texts, List(String))
 		for _, part in ipairs(parts) do
 			local text = text_of(part, key, small)
 			if text ~= "" then texts[#texts + 1] = text end
 		end
 		if is_missing(key) then texts = { "Missing" } end
-		if #parts > 0 or texts[1] then cells[3] = { style_rule = rule("note"), text = table.concat(texts, " · ") } end
+		if #parts > 0 or texts[1] then cells[#cells + 1] = { style_rule = rule("note"), text = table.concat(texts, " · ") } end
 		local control = control_of(key)
 		if control then
 			local extras, progress = { control }, progress_of(key) --: is(extras, List(things.PageElement))
@@ -511,7 +525,7 @@ function M.new(o, around, feed)
 		--: is(key, String); is(is_unseen, Boolean)
 		--: returns(List(things.TableCell))
 		noted:record_read("entry " .. key)
-		local one, icon = thing_at(key), { discriminator = "group", key = "box", style_rule = rule("icon_other"), children = {} } --: is(icon, things.PageElement)
+		local one, icon = thing_at(key), { discriminator = "group", key = "box", children = {} } --: is(icon, things.PageElement)
 		local small = nil --: is(small, Optional(way.Thumbnail))
 		if not is_unseen then small = small_of(key) end
 		local pictured, progress = small ~= nil and small.picture ~= nil, progress_of(key)
@@ -524,22 +538,29 @@ function M.new(o, around, feed)
 			if control then layers[#layers + 1] = control end
 			icon = { discriminator = "group", key = "middle", style_rule = rule("icon_middle"), children = layers }
 		elseif control then icon = { discriminator = "group", key = "box", style_rule = rule("icon_control"), children = { control } }
-		elseif one and thing.find_part_of_type(types, one, "folders.folder.Folder") then icon = { discriminator = "group", key = "box", style_rule = rule("icon_place"), children = {} } end
+		elseif one and thing.find_part_of_type(types, one, "folders.folder.Folder") then icon = { discriminator = "group", key = "box", style_rule = rule("folder_icon"), children = {} } end
 		local link_to = around.link_to
 		local title = title_of(key, link_to and one and link_to(one) or nil) --: is(title, things.TableCell)
 		if progress then
 			local name = link_to and one and { discriminator = "link", key = "open", text = has.supply.name(key), target_url = link_to(one) } or { discriminator = "text", key = "name", text = has.supply.name(key) } --: is(name, things.PageElement)
 			title = { style_rule = rule("title"), page_element = { discriminator = "group", key = "going", style_rule = rule("title_group"), children = { name, progress } } }
 		end
-		local cells = { { style_rule = rule("icon"), page_element = icon }, title } --: is(cells, List(things.TableCell))
-		for i, part in ipairs(parts) do
-			-- A share of something is a bar that nobody can move, and says the share as text to who can't see it.
-			local share = part.bar and is_there(key) and has.supply.value(key, part.id) or nil
-			if type(share) == "number" then
-				cells[#cells + 1] = { style_rule = rule("part_" .. i), page_element = { discriminator = "meter", key = "bar_" .. part.id, accessible_name = part.label, value = math.max(0, math.min(1, share)), value_text = text_of(part, key, small) } }
-			else cells[#cells + 1] = { style_rule = rule("part_" .. i), text = text_of(part, key, small) } end
+		local cells = {} --: is(cells, List(things.TableCell))
+		if kind.can_items_have_thumbnails then cells[1] = { style_rule = rule("icon"), page_element = icon } end
+		cells[#cells + 1] = title
+		if parts[1] and is_missing(key) then cells[#cells + 1] = { style_rule = rule("part_1"), text = "Missing" } end
+		for i = is_missing(key) and 2 or 1, #parts do
+			local part = parts[i]
+			if not part then break end
+			local text, bar_scale = text_of(part, key, small), part.column_bar_scale
+			local value = bar_scale and is_there(key) and has.supply.value(key, part.id) or nil
+			if bar_scale and type(value) == "number" then
+				noted:record_read("full bar value " .. part.id)
+				local value_share = math.max(0, math.min(1, value / full_bar_value_tracker.get_full_bar_value(part.id, bar_scale)))
+				cells[#cells + 1] = { style_rule = rule("part_" .. i), page_element = { discriminator = "group", key = "value_with_bar", style_rule = rule("value_with_bar"), children = {
+					{ discriminator = "text", key = "value", text = text }, { discriminator = "meter", key = "bar", style_rule = rule("value_bar"), accessible_name = part.label, value = value_share, value_text = text, is_track_hidden = bar_scale.fixed_full_bar_value == nil } } } }
+			else cells[#cells + 1] = { style_rule = rule("part_" .. i), text = text } end
 		end
-		if parts[1] and is_missing(key) then cells[3] = { style_rule = rule("part_1"), text = "Missing" } end
 		return cells
 	end
 
@@ -597,6 +618,11 @@ function M.new(o, around, feed)
 		held_key = key
 		order.hold(key, how.filed_of(key))
 	end
+	local list_order_followers = {} --: is(list_order_followers, List(Function({}, {})))
+	local function tell_list_order_followers()
+		--: returns()
+		for _, heard in ipairs(list_order_followers) do heard() end
+	end
 	-- Sorts and filters all that is there. is_chosen: the person has chosen another order or filter, which is shown from its beginning, or where the selection is.
 	local function arrange(is_chosen)
 		--: is(is_chosen, Boolean)
@@ -624,6 +650,7 @@ function M.new(o, around, feed)
 		end
 		stays_due = is_chosen
 		noted:record_change("all")
+		tell_list_order_followers()
 	end
 	-- While all files are read to sort or filter them: how many there were to read, and about how many are left. to_read 0: nothing is being read.
 	local to_read, left_to_read = 0, 0
@@ -673,6 +700,7 @@ function M.new(o, around, feed)
 		version = version + 1
 		-- What is said of several chosen ones is of what they have now.
 		noted:record_change("taken")
+		for _, part_id in ipairs(full_bar_value_tracker.update_full_bar_values(keys)) do noted:record_change("full bar value " .. part_id) end
 		if is_still then
 			-- Each is drawn again where it is, with what it has now; what is gone keeps its row until the order is made again.
 			for _, key in ipairs(keys or {}) do
@@ -703,6 +731,7 @@ function M.new(o, around, feed)
 			if held and held_key and is_there(held_key) then hold() end
 			stays_due = true
 			noted:record_change("all")
+			tell_list_order_followers()
 		else
 			keys = keys or has.supply.keys()
 			for _, name in ipairs(keys) do if is_there(name) and not order.knows(name) then new[#new + 1] = name end end
@@ -1089,7 +1118,7 @@ function M.new(o, around, feed)
 	local function beside_rule(name)
 		--: is(name, String)
 		--: returns(looks.StyleRule)
-		return around.get_theme(kind.id, around.resource).folder(BESIDE, nil, true)[name] or NONE
+		return around.get_theme(kind.id, around.resource).folder(BESIDE, nil, true, kind.can_items_have_thumbnails, o.item_list_scroll_bar_width_rem)[name] or NONE
 	end
 	local function beside_row(key, is_unseen)
 		--: is(key, String); is(is_unseen, Boolean)
@@ -1121,9 +1150,9 @@ function M.new(o, around, feed)
 			beside_keys, beside_source, tiled = keys, new, new
 		end
 		local supply, source = has.supply, tiled
-		local own = { count = #keys, look = around.get_theme(kind.id, around.resource).folder(BESIDE, nil, true), pictures = picture_of, documents = document_of, tiles = function()
+		local own = { count = #keys, look = around.get_theme(kind.id, around.resource).folder(BESIDE, nil, true, kind.can_items_have_thumbnails, o.item_list_scroll_bar_width_rem), pictures = picture_of, documents = document_of, tiles = kind.can_items_have_thumbnails and function()
 			return { discriminator = "table", key = "chosen", style_rule = beside_rule("table"), row_style_rule = beside_rule("row"), accessible_name = "Selected items", columns = { { name = "Preview" } }, content_key = "tiles", item_source = source, create_row_cells = beside_row }
-		end, summed = function() return arranging.summed(kind, supply, keys, around.written) end, read = function(unread)
+		end or nil, summed = function() return arranging.summed(kind, supply, keys, around.written) end, read = function(unread)
 			local want = supply.want
 			if not want then return end
 			for _, key in ipairs(unread) do
@@ -1155,8 +1184,10 @@ function M.new(o, around, feed)
 			return { title = around.resource.name, style_sheet = sheet(), header_elements = {}, main_element = main }
 		end
 		if squared then squared.leave() end
-		local columns = { { name = "Preview" }, { name = "Name" } } --: is(columns, List(things.TableColumn))
-		if wides then for _, one in ipairs(parts) do columns[#columns + 1] = { name = one.label } end elseif #parts > 0 then columns[3] = { name = "Properties" } end
+		local columns = {} --: is(columns, List(things.TableColumn))
+		if kind.can_items_have_thumbnails then columns[1] = { name = "Preview" } end
+		columns[#columns + 1] = { name = "Name" }
+		if wides then for _, one in ipairs(parts) do columns[#columns + 1] = { name = one.label } end elseif #parts > 0 then columns[#columns + 1] = { name = "Properties" } end
 		local main = { discriminator = "table", key = "all", style_rule = rule("table"), row_style_rule = rule("row"), state_names = over == "" and OVER or nil, accessible_name = around.resource.name, columns = columns, content_key = wides and "list" or "tiles",
 			item_source = source, create_row_cells = wides and list_row or row, get_row_state_names = states_of, list_box = made, is_row_draggable = true } --: is(main, things.PageElement)
 		if order.count() == 0 then
@@ -1323,7 +1354,8 @@ function M.new(o, around, feed)
 		has, trouble = new, why
 		took(nil)
 		begin()
-	end, changed = took, is_closed = function() return is_closed end, order = { count = order.count, key_at = order.key_at, index_of = function(key) return (order.index_of(key)) end },
+	end, changed = took, is_closed = function() return is_closed end, order = { count = order.count, key_at = order.key_at, index_of = function(key) return (order.index_of(key)) end, find_next_or_previous_target_key = order.find_next_or_previous_target_key },
+		follow_list_order_changes = function(heard) list_order_followers[#list_order_followers + 1] = heard end,
 		how = function() return copy_of(sort), copy_of(filter) end, redraw = function(key) noted:record_change("entry " .. key) end } --: is(own, Shown)
 	return own
 end

@@ -11,10 +11,7 @@ local function day_of(text)
 	--: is(text, String)
 	--: returns(Optional(days.Day))
 	local year, month, day = text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)")
-	if not year or not month or not day then return nil end
-	local own = { year = tonumber(year) or 0, month = tonumber(month) or 0, day = tonumber(day) or 0 } --: is(own, days.Day)
-	if own.month < 1 or own.month > 12 or own.day < 1 or own.day > days.get_days_in_month(own.year, own.month) then return nil end
-	return own
+	return days.create_day_if_date_exists(year, month, day)
 end
 
 -- ISO 8601: a time says how far its clock is from UTC, or nothing, and then it's by the clocks there.

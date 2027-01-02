@@ -8,6 +8,7 @@ local file_system = require("files.file_system")
 local memories = require("bind.memory")
 local paths = require("path")
 local fallback_folders = require("files.fallback_folders")
+local hash = require("web.hash")
 
 --: local ChooseInitialContent = fallback_folders.ChooseInitialContent
 -- path: The folder to use. It doesn't need to exist, because only fallback folders are created here. If there is no place for a fallback
@@ -59,7 +60,7 @@ local TRIAL_CONTENT = ("\0"):rep(4096)
 local function hex_from_bytes(bytes)
 	--: is(bytes, String)
 	--: returns(String)
-	return (bytes:gsub(".", function(byte) return ("%02x"):format(byte:byte() or 0) end))
+	return (hash.hex_from_bytes(bytes))
 end
 
 -- Returns the path itself or its closest parent that exists. Whatever is created in it has the same properties.

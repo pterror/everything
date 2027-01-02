@@ -16,16 +16,6 @@ M.parse_page, M.parse_fragment = html_tree.parse_page, html_tree.parse_fragment
 
 local REPLACEMENT_CHARACTER = "\239\191\189"
 
--- Returns for the first byte of a UTF-8 sequence how many bytes follow, and the range of the next one. Returns 0 for an invalid byte.
-local function get_utf8_sequence_rule(byte)
-	--: is(byte, Number)
-	--: returns(Number, Number, Number)
-	if byte >= 0xC2 and byte <= 0xDF then return 1, 0x80, 0xBF end
-	if byte >= 0xE0 and byte <= 0xEF then return 2, byte == 0xE0 and 0xA0 or 0x80, byte == 0xED and 0x9F or 0xBF end
-	if byte >= 0xF0 and byte <= 0xF4 then return 3, byte == 0xF0 and 0x90 or 0x80, byte == 0xF4 and 0x8F or 0xBF end
-	return 0, 0, 0
-end
-
 local function replace_invalid_utf8(bytes)
 	--: is(bytes, String)
 	--: returns(String)
@@ -34,7 +24,9 @@ local function replace_invalid_utf8(bytes)
 	local parts, start_position = {}, 1
 	--: is(parts, List(String))
 	while position do
-		local continuation_count, min_byte, max_byte = get_utf8_sequence_rule(bytes:byte(position) or 0)
+		-- The position is that of a byte that isn't ASCII, so the count is 0 only for a byte that begins no sequence.
+		local sequence_length, min_byte, max_byte = utf8.get_utf8_sequence_length_and_second_byte_range(bytes:byte(position) or 0)
+		local continuation_count = (sequence_length or 1) - 1
 		local valid_byte_count = 1
 		while valid_byte_count <= continuation_count do
 			local next_byte = bytes:byte(position + valid_byte_count)
@@ -185,8 +177,9 @@ end
 
 -- Returns the HTML of an element including its own tags, like `outerHTML`. Two differences make the result stable: Attributes are sorted by
 -- name, and a line break at the start of <pre>, <listing> and <textarea> is doubled, because parsers drop the first one.
-function M.serialize(element)
-	--: is(element, tree.Element)
+-- pause: called regularly.
+function M.serialize(element, pause)
+	--: is(element, tree.Element); is(pause, Optional(Function({}, {})))
 	--: returns(String)
 	local parts = {}
 	--: is(parts, List(String))
@@ -196,6 +189,7 @@ function M.serialize(element)
 	while #pending_nodes > 0 do
 		local node, is_end_tag = table.remove(pending_nodes), table.remove(pending_end_tags)
 		if not node then break end
+		if pause then pause() end
 		if node.discriminator == "text" then
 			local parent = node.parent
 			parts[#parts + 1] = parent and parent.element_namespace == "html" and RAW_TEXT_ELEMENTS[parent.name] and node.text or escape_text(node.text)

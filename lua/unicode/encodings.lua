@@ -7,6 +7,7 @@
 --
 -- Invalid bytes and the text that a user types next to them can form a valid character together. So before writing, check that decoding
 -- the encoded text returns the same text.
+local binary_search = require("binary_search")
 local charsets = require("pages.charsets")
 local encoding_detection = require("unicode.encoding_detection")
 local lists = require("unicode.encoding_lists")
@@ -404,17 +405,6 @@ local GB18030_LAST_BMP_POINTER = 39419
 -- The only pointer that isn't in a range, and its code point.
 local GB18030_SINGLE_POINTER, GB18030_SINGLE_CODE_POINT = 7457, 0xE7C7
 
--- Returns the index of the last item that isn't greater than the value, in a sorted list.
-local function find_range_index(range_starts, value)
-	--: is(range_starts, List(Number)); is(value, Number)
-	--: returns(Number)
-	local low, high = 1, #range_starts
-	while low < high do
-		local middle = math.ceil((low + high) / 2)
-		if (range_starts[middle] or 0) <= value then low = middle else high = middle - 1 end
-	end
-	return low
-end
 local function character_from_four_byte_code(code)
 	--: is(code, String)
 	--: returns(Optional(String))
@@ -428,7 +418,7 @@ local function character_from_four_byte_code(code)
 	end
 	if pointer > GB18030_LAST_BMP_POINTER then return nil end
 	if pointer == GB18030_SINGLE_POINTER then return utf8.encode_code_point(GB18030_SINGLE_CODE_POINT) end
-	local range_index = find_range_index(data.gb18030_range_pointers, pointer)
+	local range_index = binary_search.find_index_of_last_number_not_greater_than(data.gb18030_range_pointers, pointer)
 	local character = utf8.encode_code_point((data.gb18030_range_code_points[range_index] or 0) + pointer - (data.gb18030_range_pointers[range_index] or 0))
 	return not invalid_byte_by_character[character] and character or nil
 end
@@ -439,7 +429,7 @@ local function four_byte_code_from_character(character)
 	local pointer = GB18030_SINGLE_POINTER --: is(pointer, Number)
 	if code_point >= 0x10000 then pointer = GB18030_SUPPLEMENTARY_POINTER + code_point - 0x10000
 	elseif code_point ~= GB18030_SINGLE_CODE_POINT then
-		local range_index = find_range_index(data.gb18030_range_code_points, code_point)
+		local range_index = binary_search.find_index_of_last_number_not_greater_than(data.gb18030_range_code_points, code_point)
 		pointer = (data.gb18030_range_pointers[range_index] or 0) + code_point - (data.gb18030_range_code_points[range_index] or 0)
 	end
 	local first_three = floor(pointer / 10)

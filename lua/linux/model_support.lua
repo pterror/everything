@@ -54,7 +54,7 @@ function M.create_model_support(options)
 	local function get_gpu_process()
 		--: returns(gpu_process.GpuProcess)
 		if started_gpu_process then return started_gpu_process end
-		local own_gpu_process = gpu_process.create_gpu_process({ blend_premultiplied_pixels_source_over = process_options.blend_premultiplied_pixels_source_over, c = process_options.c, memory = memory, architecture = process_options.architecture, root = process_options.root, socket_event_loop = process_options.socket_event_loop, now_ms = process_options.now_ms, log = process_options.log, files = process_options.files,
+		local own_gpu_process = gpu_process.create_gpu_process({ pixel_row_blender = process_options.pixel_row_blender, c = process_options.c, memory = memory, architecture = process_options.architecture, root = process_options.root, socket_event_loop = process_options.socket_event_loop, now_ms = process_options.now_ms, log = process_options.log, files = process_options.files,
 			getenv = process_options.getenv, get_shader_cache_path = process_options.get_shader_cache_path, on_unusable = function(error_message, has_drawn)
 				process_options.on_unusable(error_message, has_drawn)
 				local failed_gpu_process = started_gpu_process

@@ -46,14 +46,13 @@ HARFBUZZ = HARFBUZZ:gsub(" hb_paint_funcs_destroy_missing", "") .. [[ hb_paint_f
 	HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES]]
 local h, hnew, H = load(entry, HARFBUZZ, support.HARFBUZZ)
 
-local function refused(text, f, ...)
-	local ok, why = pcall(f, ...)
-	if ok then
-		error("was let through, instead of: " .. text, 2)
-	elseif not tostring(why):find(text, 1, true) then
-		error("expected: " .. text .. ", got: " .. tostring(why), 2)
-	end
+-- bind.library of the header "x.h" and the claims "x.claims", which are texts in test_files.
+local function load_bind_library_from_test_files(test_files)
+	return support.library("bind.library")({ name = "x", version = "x 1", headers = { "x.h" }, directories = { "" },
+		defines = {}, claims = { "x.claims" }, root = "", kept = "", builds = {} }, function(path) return test_files[path] end, "linux-x86_64")
 end
+
+local refused = support.expect_call_to_fail_with_message_containing
 
 -- Compiled code keeps objects that it has seen alive.
 local function clean()
@@ -391,12 +390,7 @@ end
 
 -- HarfBuzz -------------------------------------------------------------------------------------------------------------
 
-local function be16(n)
-	return string.char(math.floor(n / 256) % 256, n % 256)
-end
-local function be32(n)
-	return be16(math.floor(n / 65536)) .. be16(n % 65536)
-end
+local be16, be32 = support.encode_uint16_big_endian, support.encode_uint32_big_endian
 
 -- A font with one glyph that is an image, of 2 by 2 pixels.
 local function image_font()
@@ -770,6 +764,29 @@ T["claims for another version are missing, and named"] = function()
 	eq(#library:derive({ "hb_font_set_scale" }, "harfbuzz 15.2.0").missing, 0)
 end
 
+T["a conclusion for every kernel doesn't cover other code that a claim was seen in"] = function()
+	local function is_function_callable_with_evidence(evidence)
+		--: is(evidence, String)
+		--: returns(Boolean)
+		local claims = [[
+--: needs_no_start()
+--:   documented("x 1", "x.h:1")
+--: function c.f()
+--:   never_fails()
+]] .. evidence .. "--: end\n"
+		local files = { ["x.h"] = "int f(void);", ["x.claims"] = claims }
+		local library = assert(load_bind_library_from_test_files(files))
+		return #library:derive({ "f" }).missing == 0
+	end
+	local kernel = [[
+--:     seen_in_code("linux 1", "a.c:1")
+--:     concluded_for_every_kernel("linux 1", "b.rst:1")
+]]
+	eq(is_function_callable_with_evidence(kernel), true)
+	eq(is_function_callable_with_evidence(kernel .. "--:     seen_in_code(\"x 1\", \"c.c:1\")\n"), true)
+	eq(is_function_callable_with_evidence(kernel .. "--:     seen_in_code(\"x 0\", \"c.c:1\")\n"), false)
+end
+
 T["the version is that of the library that is there"] = function()
 	eq(libraries.libc.builds[support.platform][bind.core.libc_build()], "musl 1.2.6")
 	-- An entry for another version, for which nothing is kept.
@@ -950,8 +967,7 @@ void release_memory(void *memory);
 		for _, claim in ipairs(claims_about_function) do lines[#lines + 1] = "--:   " .. claim end
 		lines[#lines + 1] = "--: end\n"
 		local files = { ["x.h"] = header, ["x.claims"] = table.concat(lines, "\n") }
-		local library, trouble = support.library("bind.library")({ name = "x", version = "x 1", headers = { "x.h" }, directories = { "" },
-			defines = {}, claims = { "x.claims" }, root = "", kept = "", builds = {} }, function(path) return files[path] end, "linux-x86_64")
+		local library, trouble = load_bind_library_from_test_files(files)
 		assert(library, trouble and trouble.message)
 		local questions = {}
 		for _, one in ipairs(library:derive({ function_name }).missing) do questions[#questions + 1] = one.question end
@@ -1008,8 +1024,7 @@ int h(outer_t *o);
 			lines[#lines + 1] = "--: function c.outer_t." .. set .. "(o, value)\n--:   from(\"x 1\", \"x\")\n--:   takes_any(value)\n--: end"
 		end
 		local files = { ["x.h"] = HEADER, ["x.claims"] = table.concat(lines, "\n") .. "\n" }
-		local library, trouble = support.library("bind.library")({ name = "x", version = "x 1", headers = { "x.h" }, directories = { "" },
-			defines = {}, claims = { "x.claims" }, root = "", kept = "", builds = {} }, function(path) return files[path] end, "linux-x86_64")
+		local library, trouble = load_bind_library_from_test_files(files)
 		if not library then
 			return trouble.message
 		end
@@ -1083,8 +1098,7 @@ void ends(nums_t *o);
 			:format(name, field)
 	end
 	files["x.claims"] = table.concat(lines, "\n") .. "\n"
-	local library, trouble = support.library("bind.library")({ name = "x", version = "x 1", headers = { "x.h" }, directories = { "" },
-		defines = {}, claims = { "x.claims" }, root = "", kept = "", builds = {} }, function(path) return files[path] end, "linux-x86_64")
+	local library, trouble = load_bind_library_from_test_files(files)
 	assert(library, trouble and trouble.message)
 	for name in pairs(fields) do
 		local missing = library:derive({ name }).missing

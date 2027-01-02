@@ -444,14 +444,6 @@ local function create_sideways_layout(get_width, get_height)
 	end, find_item_delta_for_key = function() return nil end }
 end
 
--- For views whose only item is their single_element.
-local function create_empty_item()
-	--: returns(elements.Element)
-	return { discriminator = "drawing", width = 0, height = 0, draw = draw_nothing, draw_arguments = {} }
-end
-local SINGLE_ITEM_SOURCE = { count_items = function() return 1 end, find_key_at = function() return "all" end, find_index_of = function() return 1, true end, get_name = function() return "" end }
---: is(SINGLE_ITEM_SOURCE, ui_control.ItemSource)
-
 local function get_bounding_box(activatable)
 	--: is(activatable, Optional(document_view.Activatable))
 	--: returns(Rectangle)
@@ -489,7 +481,7 @@ local function create_leaf_element(self, leaf_key)
 		local content_drawing = { discriminator = "drawing", width = 0, height = 0, draw = get_draw_function(self, leaf_key, "content"), draw_arguments = leaf_version }
 		--: is(content_drawing, elements.DrawingElement)
 		children[1] = { discriminator = "drawing", width = 0, height = 0, draw = get_draw_function(self, leaf_key, "container backgrounds"), draw_arguments = leaf_version }
-		children[2] = { discriminator = "view", key = "wide", single_element = content_drawing, item_source = SINGLE_ITEM_SOURCE, create_item_element = create_empty_item, should_fit_content = true, scrolling_layout = sideways_layout }
+		children[2] = { discriminator = "view", key = "wide", single_element = content_drawing, item_source = engine_element.SINGLE_EMPTY_ITEM_SOURCE, create_item_element = engine_element.create_empty_drawing_element, should_fit_content = true, scrolling_layout = sideways_layout }
 	else children[1] = { discriminator = "drawing", width = 0, height = 0, draw = get_draw_function(self, leaf_key, "all"), draw_arguments = leaf_version } end
 	local rows = list_table_rows(leaf_layout)
 	if rows then

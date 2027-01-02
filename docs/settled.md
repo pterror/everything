@@ -122,7 +122,7 @@ when: git has the earlier versions. What is wanted or decided but not built is i
   replacing them.
 - Look and feel is decided with the user, using something they can try: "not ur place to design". Where an established pattern exists (ARIA, platform
   guidelines), use it.
-- Nothing about it is hardcoded, which today's UI doesn't meet yet ([backlog.md](backlog.md), "The UI is Lua that can be changed on the screen"): actions, key bindings and menus follow ~/git/interact. Whatever can be replaced (a view, a sort order, a file
+- Nothing about it is hardcoded, which today's UI doesn't meet yet ([changeable_ui.md](changeable_ui.md)): actions, key bindings and menus follow ~/git/interact. Whatever can be replaced (a view, a sort order, a file
   association, a font) is a function, and its default can be changed in general, per type, per item or per place. "ideally everything eventually fully
   configurable but no hacky ad hoc config". Where a question sounds like one or the other: "the question is seldom a or b no?".
 - Where two readings of a gesture are possible, "it should depend on what users are actually doing".

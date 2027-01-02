@@ -88,24 +88,19 @@ function M.properties_of(person)
 	--: returns(List(property.Property))
 	local all = { property.create_title_property(person.name) }
 	--: is(all, List(property.Property))
-	local function add(kind, text)
-		--: is(kind, String); is(text, String)
-		--: returns()
-		if text ~= "" then all[#all + 1] = { discriminator = "text", name = kind, text = text } end
-	end
-	add("organization", person.organization)
-	add("position", person.position)
-	add(property.names.note, person.notes)
-	for _, one in ipairs(person.nicknames) do add("nickname", one) end
-	for _, one in ipairs(person.labels) do add(property.names.tag, one) end
-	for _, one in ipairs(person.links) do add("link", one) end
-	for _, one in ipairs(person.mail_addresses) do add("mail_address", one.address) end
+	property.append_text_property_unless_empty(all, "organization", person.organization)
+	property.append_text_property_unless_empty(all, "position", person.position)
+	property.append_text_property_unless_empty(all, property.names.note, person.notes)
+	for _, one in ipairs(person.nicknames) do property.append_text_property_unless_empty(all, "nickname", one) end
+	for _, one in ipairs(person.labels) do property.append_text_property_unless_empty(all, property.names.tag, one) end
+	for _, one in ipairs(person.links) do property.append_text_property_unless_empty(all, "link", one) end
+	for _, one in ipairs(person.mail_addresses) do property.append_text_property_unless_empty(all, "mail_address", one.address) end
 	for _, one in ipairs(person.phone_numbers) do
 		local digits = one.number:gsub("[^%d+]", "")
-		add("phone_number", one.number)
-		if digits ~= one.number then add("phone_number", digits) end
+		property.append_text_property_unless_empty(all, "phone_number", one.number)
+		if digits ~= one.number then property.append_text_property_unless_empty(all, "phone_number", digits) end
 	end
-	for _, one in ipairs(person.postal_addresses) do add("postal_address", table.concat({ one.street, one.postal_code, one.city, one.region, one.country }, " ")) end
+	for _, one in ipairs(person.postal_addresses) do property.append_text_property_unless_empty(all, "postal_address", table.concat({ one.street, one.postal_code, one.city, one.region, one.country }, " ")) end
 	return all
 end
 

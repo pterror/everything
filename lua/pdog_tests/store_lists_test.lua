@@ -120,6 +120,14 @@ function T.a_list_that_a_long_change_asks_stays_as_it_is_for_others()
 	end)
 end
 
+-- Reads the list between the keeper's steps, as a window does that shows it.
+local function run_store_work_until_list_is_complete(store, keeper, list)
+	while not list.is_complete() do
+		titles(store, list)
+		keeper.process_pending_work(0)
+	end
+end
+
 -- What was found already moves behind the place that was reached, and the other way around.
 function T.what_changes_while_a_list_is_made_is_in_it_once()
 	for reached = 1, 20 do
@@ -128,10 +136,7 @@ function T.what_changes_while_a_list_is_made_is_in_it_once()
 			for _ = 1, reached do keeper.process_pending_work(0) end
 			list.count_items()
 			store.change({ "x" }, function() songs[1].set("title", "Song 99") songs[59].set("title", "Song 00") end)
-			while not list.is_complete() do
-				titles(store, list)
-				keeper.process_pending_work(0)
-			end
+			run_store_work_until_list_is_complete(store, keeper, list)
 			local all, count = titles(store, list)
 			eq(count, 60) eq(all:sub(1, 15), "Song 00,Song 02") eq(all:sub(-15), "Song 60,Song 99")
 		end)
@@ -149,7 +154,7 @@ function T.very_many_changes_while_a_list_is_made_leave_nothing_twice()
 			store.change({ "x" }, function() for i = 1, 10 do songs[i].set("size", 1) end end)
 			for _ = 1, reached do titles(store, list) keeper.process_pending_work(0) end
 			store.change({ "x" }, function() for i = 1, 10 do songs[i].set("title", "Song 9" .. i % 10) songs[60 - i].set("title", "Song 0" .. i % 10) end end)
-			while not list.is_complete() do titles(store, list) keeper.process_pending_work(0) end
+			run_store_work_until_list_is_complete(store, keeper, list)
 			local all, count = titles(store, list)
 			eq(count, 60) eq(all:sub(1, 15), "Song 00,Song 01") eq(all:sub(-15), "Song 98,Song 99")
 		end)

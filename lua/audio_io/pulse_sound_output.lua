@@ -228,19 +228,12 @@ local function create_stream(self)
 	if not connection or not connection.is_authenticated or self.is_refused or self.requested_connection == connection then return end
 	self.requested_connection = connection
 	output.last_sync_id = output.last_sync_id + 1
-	local encoded_false = pulse_protocol.encode_boolean(false)
-	connection:send_command(COMMANDS.create_playback_stream, table.concat({
-		pulse_protocol.encode_sample_spec(sound.samples_per_second, sound.channels), pulse_protocol.encode_channel_map(CHANNEL_POSITIONS[sound.channels] or {}),
-		pulse_protocol.encode_number(pulse_protocol.INVALID_INDEX), pulse_protocol.encode_text(nil), -- sink index and name: the default sink
-		pulse_protocol.encode_number(pulse_protocol.INVALID_INDEX), encoded_false, -- maxlength: the server's maximum; corked
-		-- tlength
-		pulse_protocol.encode_number(floor((self.is_short and SHORT_SOUND_BUFFER_MS or LONG_SOUND_BUFFER_MS) * sound.samples_per_second / 1000) * bytes_per_frame),
-		-- prebuf: how much starts the playback. By default, tlength without one request. Then minreq.
-		pulse_protocol.encode_number(self.is_short and bytes_per_frame or pulse_protocol.INVALID_INDEX), pulse_protocol.encode_number(pulse_protocol.INVALID_INDEX),
-		pulse_protocol.encode_number(output.last_sync_id), pulse_protocol.encode_full_volume(sound.channels), -- syncid: streams with the same one would start together
-		encoded_false:rep(7), encoded_false, pulse_protocol.encode_boolean(true), -- the last one is adjust_latency: tlength includes the sink's latency
-		pulse_protocol.encode_property_list({ { key = "media.name", text = output.options.app_name } }),
-		encoded_false:rep(7), "B\0",
+	connection:send_command(COMMANDS.create_playback_stream, pulse_protocol.encode_playback_stream_request({
+		requested_samples_per_second = sound.samples_per_second, channel_positions = CHANNEL_POSITIONS[sound.channels] or {},
+		target_buffer_bytes = floor((self.is_short and SHORT_SOUND_BUFFER_MS or LONG_SOUND_BUFFER_MS) * sound.samples_per_second / 1000) * bytes_per_frame,
+		-- How much starts the playback. By default, the target length without one request.
+		prebuffer_bytes = self.is_short and bytes_per_frame or pulse_protocol.INVALID_INDEX, minimum_request_bytes = pulse_protocol.INVALID_INDEX,
+		synchronization_id = output.last_sync_id, media_name = output.options.app_name,
 	}), function(reply, error_message)
 		--: is(reply, Optional(pulse_protocol.Reader))
 		if output.connection ~= connection then return end
@@ -345,7 +338,7 @@ local function open_connection(output)
 		end,
 		on_disconnected = function(reason) on_connection_lost(output, reason) end,
 	})
-	if not new_connection.end_reason then output.connection = new_connection end
+	if not new_connection.server_socket.is_sound_server_connection_ended() then output.connection = new_connection end
 end
 
 -- Does what depends on time and not on the server's messages.

@@ -7,16 +7,13 @@
 --   Opened: faces: how many the file has, from 1. names(told): told(those of the faces). face(index, told): from now on, it's about this one: told(face) as font.font_reader has it, or told(nil, why)
 --     shown: the content of the `document` element. set_text, set and trouble: as in font.view; set_face is up to the opener. close(): all of it
 local faces = require("font.font_face")
-local bars = require("ui.bar")
 local choosers = require("ui.chooser")
-local elements = require("ui.elements")
 local features_of = require("font.opentype_features")
 local invoking = require("actions.action")
 local installings = require("pdog.installing_fonts")
 local json = require("web.json")
 local kinds = require("files.file_categories")
 local changes = require("object_store.change_tracking")
-local searching = require("ui.search")
 local shown = require("ui.window_renderer")
 local texts = require("unicode.text_operations")
 local things = require("ui.page_description")
@@ -26,9 +23,21 @@ local way = require("pdog.viewer")
 local M = {}
 
 --: local Json = json.Json
---: FontPreview = { create_element = Method({ String, Boolean }, { elements.Element }), scroll_bar_state = bars.ScrollBarState, searchable_content = Optional(searching.SearchableContent), has_fixed_size = Optional(Boolean), set_text = Method({ String }, {}), set = Method({ Map(String, Number), Map(String, Number) }, {}), get_error_message = Method({}, { Optional(String) }) }
---: extends(FontPreview, shown.DocumentView)
 --: Hears = { set_axis = Function({ String, Number }, {}) }
+local FontPreview = {} --: is_interface(FontPreview)
+FontPreview.font_preview_document_view = {} --: is_interface_field(FontPreview.font_preview_document_view, shown.DocumentView)
+function FontPreview.set_sample_text(sample_text)
+	--: is(sample_text, String)
+	--: returns()
+end
+function FontPreview.set_variation_and_feature_settings(axis_values, feature_values)
+	--: is(axis_values, Map(String, Number)); is(feature_values, Map(String, Number))
+	--: returns()
+end
+function FontPreview.get_font_load_error_message()
+	--: returns(Optional(String))
+end
+
 local Opened = {} --: is_interface(Opened)
 Opened.faces = {} --: is_interface_field(Opened.faces, Number)
 function Opened.names(on_face_names_read)
@@ -109,7 +118,7 @@ function M.new(opener, installing)
 		local function changed()
 			--: returns()
 			local now = opened
-			if now then now.font_preview:set(axes, features) end
+			if now then now.font_preview.set_variation_and_feature_settings(axes, features) end
 			noted:record_change("")
 			around.on_state_changed()
 		end
@@ -126,7 +135,7 @@ function M.new(opener, installing)
 
 		local field = around.kept:get_text_field("sample", { now_ms = around.now_ms, on_text_changed = function(read)
 			local now = opened
-			if now then now.font_preview:set_text(read()) end
+			if now then now.font_preview.set_sample_text(read()) end
 		end })
 		-- Where this font is installed; nil: that can't be known.
 		local installed = nil --: is(installed, Optional(installings.Found))
@@ -146,7 +155,7 @@ function M.new(opener, installing)
 			if field:get_text() == "" or own and field:get_text() == offered then field:update_text(new.sample_text) end
 			offered = new.sample_text
 			local now = opened
-			if now then now.font_preview:set_text(field:get_text()) end
+			if now then now.font_preview.set_sample_text(field:get_text()) end
 			look_installed()
 			changed()
 		end
@@ -333,8 +342,8 @@ function M.new(opener, installing)
 				if own then
 					top[#top + 1] = { discriminator = "heading", key = "name", text = name_of(own) }
 					top[#top + 1] = { discriminator = "text", key = "about", style_rule = sheet.about, text = about(own) }
-					for _, pair in ipairs({ { "Designer", own.designer }, { "License", own.license ~= "" and own.license or own.license_url } }) do
-						if pair[2] ~= "" then top[#top + 1] = { discriminator = "text", key = pair[1], style_rule = sheet.about, text = pair[1] .. ": " .. brief(pair[2]) } end
+					for _, pair in ipairs({ { label = "Designer", detail_text = own.designer }, { label = "License", detail_text = own.license ~= "" and own.license or own.license_url } }) do
+						if pair.detail_text ~= "" then top[#top + 1] = { discriminator = "text", key = pair.label, style_rule = sheet.about, text = pair.label .. ": " .. brief(pair.detail_text) } end
 					end
 					local now, to = installed, installing
 					if now and to then
@@ -347,8 +356,8 @@ function M.new(opener, installing)
 					top[#top + 1] = { discriminator = "field", key = "sample", accessible_name = "Sample text", text_field = field }
 				end
 				return { title = around.resource.name, style_sheet = sheet, header_elements = top, main_element = { discriminator = "document", key = "font", document_name = "font", accessible_name = own and name_of(own) or around.resource.name } }
-			end, documents = function() return new.font_preview end, size = function(w, h) return math.min(WIDE, w or WIDE), math.min(HIGH, h or HIGH) end, get_status_message = function()
-				local trouble = new.font_preview:get_error_message() or face and face.is_incomplete and "the file is incomplete" or nil
+			end, documents = function() return new.font_preview.font_preview_document_view end, size = function(w, h) return math.min(WIDE, w or WIDE), math.min(HIGH, h or HIGH) end, get_status_message = function()
+				local trouble = new.font_preview.get_font_load_error_message() or face and face.is_incomplete and "the file is incomplete" or nil
 				return trouble and "Can't show all of this font: " .. trouble .. "." or nil
 			end, choosers = function()
 				noted:record_read("")

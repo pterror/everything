@@ -10,6 +10,8 @@
 #   pdog --files-id=FILE   only writes that name into FILE
 DIR=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 ROOT=${DIR%/bin}
+# Some programs that unpack a ZIP don't keep which files are executable. Then this has to be started with `sh bin/pdog` the first time.
+[ -x "$DIR/luajit" ] || chmod +x "$DIR"/*
 case "$1" in start=*) exec "$DIR/luajit" "$ROOT/lua/pdog/start.lua" "$@" ;; esac
 PARTS="bin data lua page native/linux-$(uname -m)"
 files_id() {

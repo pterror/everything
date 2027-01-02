@@ -223,17 +223,8 @@ end
 
 local tests = neighbors.each(support, FORMATS, CHECKS)
 
-local function with_world(test)
-	return function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() test(world, support.eq) end, function(e) return type(e) == "table" and e or support.traceback(e) end)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
-
 -- What somebody else made of it becomes suggestions in the first. What is different is the same for all, whatever format the other has.
-tests.two_versions_become_suggestions = with_world(function(world, eq)
+tests.two_versions_become_suggestions = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local comparing = require("documents.document_diff")
 	local markdown = FORMATS.markdown(world)
 	local newer = read(world, markdown, (markdown.content:gsub("a %*%*strong%*%* word", "a very **strong** term"):gsub("Pear", "Plum"):gsub("Quoted words%.", "Quoted words, and more."):gsub("%- two", "- two\n- three"):gsub("<!%-%-.-Last[^\n]*", "")))

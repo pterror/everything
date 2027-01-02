@@ -61,7 +61,9 @@ All folders. Most folders of `lua/` are done; `lua/pdog`, `lua/annotated_lua` an
     `is`, `kind`, `type` or `tag`; it becomes `discriminator` ("i dont have any better ideas").
   - A reason as text is "awful horrible"; today's reasons are English text. A problem could be an interface; "either the way we handle it is consistent or it's not one thing". Being stopped
     isn't a problem. What types can refuse isn't a failure. What carries values in a `OneOf` is "just DUs but idk about unions".
-  - Two fixes that don't wait: reading can't end with "unclear", and what was done but failed afterwards is not unclear.
+  - Reading doesn't end with "unclear" (outside `lua/object_store`, `lua/repositories`, `lua/browser_client` and `lua/game_engine_files`, not looked at), but the shared type still allows it.
+    Once each function declares its own errors, those that read don't declare it. What was done but failed afterwards (renamed, but can't be found; written, but can't be read back; deleted,
+    but its tags stay) still ends with "unclear", and its text says that it was done. It becomes an error type of its own.
 - **Answers returned, not passed to callbacks** (settled.md). Trial on branch `pausing` (report abfa7f9ee1223d961): works. Needs first: how failure is reported; forgetting a cleanup that
   waits must not pass silently; a whole-program check that nothing pauses where it can't (drawing); the JavaScript; the `error` in `lua/pausing.lua`. Before the trial the user said
   "weird control flow just seems... bad in general" and "coroutines as objects in general are questionable". Idea: stopping never resumes the function and closes what it opened;
@@ -120,7 +122,8 @@ A part of the app for any project and language ("pdog is meant to be everything"
 - **Functions over code** for viewing and editing: "arbitrary functions that we can do to code". Views such as graphs don't know it's code.
 - **Vocabulary:** a word is defined before a name uses it ("dont names have to be defined first"), one entry with meaning and aliases, used by search, the name check and the docs page. An
   undefined word or an alias (`delete_file` when "delete" is an alias of "remove") is an error, per piece as it's rebuilt, with no exception list. Names from C, protocols and formats are
-  known by their declaration. Review each term that [vocabulary.md](vocabulary.md) replaced before making it an alias. `check_names.lua` has no vocabulary yet.
+  known by their declaration. The name check has it ([vocabulary.md](vocabulary.md), "The name check"). Missing: search (`code_lookup/name_synonym_groups.lua`) and the docs page don't
+  use it yet, and nearly all existing files still have to be added to the list of those that follow it.
 - **Agents must know the commands:** "they have to FUCKING KNOW ABOUT THE TOOL" (in the text they read before each step, outside this repository).
 - **Searching functions by type** like Hoogle ("pdog hoogle when"), for our Lua "*for now*"; "name still helps tho", "aliases/fuzzy search esp. based on declared aliases/synonyms of the
   words in the name". Synonyms are declared per word; synonym matches rank lower.
@@ -137,7 +140,9 @@ A part of the app for any project and language ("pdog is meant to be everything"
 - **No two of our interfaces share a member name.** Cut them by what things are, not by what callers need. Idea: compare words ignoring case and underscores, also with outside names.
 - **Rules of form as data:** refused form and replacement, none built into the program: module table name and presence, `local function`, multiple assignment, name case and construction. No
   rule is in force. A rewrite that can't be shown to change nothing is reported.
-- **Find duplicated code and rare forms** by comparing trees, and propose them to a person.
+- **Find rare forms** by comparing trees, and propose them to a person. Duplicated code is found by `look_up_code.lua find-duplicated-code`, which compares trees, so also copies
+  with other local names or constants. It doesn't find copies in which a statement was added, removed or changed in another way, and it only lists: nothing proposes them in
+  the app, or writes the merge as a change for `change.lua`.
 - **Put our style, rules and `conventions.lua` together** in a place named as ours; the tools that apply them know nothing about them. Other people's Lua is left alone.
 - **Formatter:** switched off (`formatting` in `conventions.lua`) until the repository is formatted in one commit of its own, listed in `.git-blame-ignore-revs`, after rules of form and
   removing `error`, which change layout. Not called by the app's editor, not run on Windows or by the generators that need downloads. Table items that don't fit go one per line when named
@@ -172,7 +177,14 @@ Decided in settled.md, "Safety and privacy". Notifications are the first part bu
   `dofile` (`index_start`, `disk_worker_start`, `save_worker_start`, `index_process_start`, `daemon_start`, `store_worker_start`, `grammar_unpacking_process_start`); `sandbox.lua`;
   `script_host.lua`. Then the tools and tests (`outside` in `conventions.lua`).
 - `lua/writing/language_server_start.lua` goes once the user has reinstalled the VS Code extension.
-- **The other C** becomes Lua: `tls.c`, `colors.c`, `comb.c`, then Windows (tried in the VM, which has no graphics card or sound).
+- **The other C:** Windows is left (tried in the VM, which has no graphics card or sound). `tls.c`, `colors.c` and `comb.c` stay, because Lua was slower in January 2027:
+  - `tls.c`: Mbed TLS reads and writes through callbacks. With these in Lua through `lua/bind`, downloads took 20% more processor time, a small request and its answer 0.06 ms
+    instead of 0.015 ms, and 0.9 ms with 300 other open connections, because a call that can lead to a callback visits every object connected to its arguments, and all
+    connections share the trusted certificates. Without any of the checks of `lua/bind`, downloads and handshakes still took about 5% more.
+  - `colors.c`: one call of tree-sitter per match and two per capture, in a process without LuaJIT's compiler, take longer than all of `colors.c` for most languages: 0.73 ms instead of
+    0.39 ms for each scrolled screen of Lua code, before any predicate, injection or sorting.
+  - `comb.c`: the same calculation in Lua takes 8.1 ms instead of 0.62 ms for a picture at 1080p, and 526 ms in the decoder process, which runs without the compiler. Using FFmpeg's
+    filter functions instead needs them exported ([media.md](media.md), "Interlaced video") and all FFmpeg libraries built again.
 - **Split the files that are one huge function,** once annotations are written by the tool.
 - **Generating code:** "in general we should codegen whenever possible?" Generators concatenate text today and most output isn't compared with them. A generator only knows a syntax
   interface ("doesnt DIP make tree vs streaming a non-choice": tree, direct text or comparison behind it). Variables only come from declarations, not names (leaving it to the checker is a
@@ -181,11 +193,16 @@ Decided in settled.md, "Safety and privacy". Notifications are the first part bu
 - **JavaScript written by hand** ([javascript.md](javascript.md)): checked only by what compiled code uses of `text.edit`; giving a field `field:caret()`, `field:set_text()` would end that.
   Classes that JavaScript stands in for aren't named (`svg_display_list.js` lacks `filtered_group`; whether `close`, `popup`, `window` are reached on a page is untested). The modules of
   `page/` could become Lua against `web/browser.lua`, so the checker compares types.
-- **TypeScript finds 573 errors** in the generated page and errors in all 40 random modules (`javascript/tests/all.lua`, run by hand in `nix develop`). The seed 25 random module differs
+- **Casts that hide type errors in the page:** four `any` casts, in `page/pdog/start.js` (the `parts` object), `page/boards/window_renderer.js` (the pen) and
+  `page/pdog/drawing_documents.js` (two documents). TypeScript finds no errors in the generated page with them and 14 without. The page's images are `{url, width, height}` where the
+  Lua types say `PixelImage`, and its documents are `Surface` where they say `DocumentView`. A truthful fix gives `View`, `Viewer` and `Thumbnail` of `pdog.viewer` type parameters for
+  the picture and document types, as viewers that both the desktop and the page run pass them on. The three types are written about 230 times in about 65 files, mostly desktop ones.
+  Two smaller differences need their declarations in `lua/browser_client/` to say what the page gives: `person_of` returns a text style with only a size, and `bytes.text_of` takes a
+  `Uint8Array` where Lua says `TypedArray`.
+- **Compiler tests** (`javascript/tests/all.lua`, run by hand in `nix develop`): the seed 25 random module differs
   between runs. The user on these tests: "yeah although it should be as a regression test not necessary for sound standard builds or no?", "we can always check/fuzz against ts right?". `to_js.lua` can't yet generate types for `handed.js` under `lua/annotated_lua/`.
 - The shell of `flake.nix` can't rebuild the bundled libraries (they need Alpine and MinGW-w64).
 - The workflows in `.github/workflows/` have never run; Windows and aarch64 steps are untried.
-- Claims that `getsockopt` keeps nothing aren't checked against the kernel source.
 
 ## Things, files and metadata
 
@@ -198,11 +215,9 @@ Decided in settled.md, "Safety and privacy". Notifications are the first part bu
   same" type system as all code and things; "files should not be specialcased". Anyone can define such types. What belongs together is one value (a size, not a width and a height). This
   replaces `search.property`, its fixed kinds of values, `set_property` and extended attributes. Also for our own code (typed, a weak table keyed by the function, "should be an
   implementation detail"; `shows_danger` moves there first).
-  - Proposed: the relational model, with a repository for each type; folder columns, sorting and filters are functions from a thing to a value; a browser gets columns and editors as
-    interfaces and knows nothing of the types. Parts of a picture as in W3C Web Annotation. A list of columns for values of different types needs a type for "some `T`", which the checker doesn't have.
+  - The design and the order of work are in [stored_values.md](stored_values.md). Parts of a picture as in W3C Web Annotation.
   - "who the fuck says fs is authoritative": a picture is an object of pdog's, and a file is a place where its content is stored. Whether a copy is the same thing "depends on semantics":
     the types say it (an invoice has a number), and so do different actions (a backup, a new invoice from an old one), each recording what it did.
-  - Open: changing a type that has stored values; which object changes when a value shown for a copy came from the original.
 - **Templates from copy-and-edit** ("we should be able to extract templates from copy-and-edit"): what differs between the examples becomes the parameters of a function (anti-unification).
   Proposed: when an invoice is copied again, mark what was changed the previous times and not yet this time. Related to repeating what was done to one file for others.
 - **Views, searches and filters are one thing:** "'view' = 'search' = 'filter'". One way to say what is shown, and anything typed can be kept, with name, color, arrangement, settings; it
@@ -215,6 +230,9 @@ Decided in settled.md, "Safety and privacy". Notifications are the first part bu
 - **Tagging parts of an image,** and reading its text.
 - **A past state** can be dragged into a folder (a copy) or onto the shelf.
 - **Saving made of composable parts, and optional history** that nothing depends on ("what if history is corrupted").
+- **Large structured data in the store** ([store.md](store.md), "Structured data"): two edits far apart between two saves, such as replacing a word everywhere or typing at several cursors, keep up to a whole copy in the
+  history each time. Another kind of difference with several replaced parts can be added without converting anything, but older versions couldn't read it. Each save indexes the whole text again, and holds the write lock for
+  0.3 s at 1.36 MB. Encoding isn't split into slices: 27 ms per save at that size, rarely up to 430 ms for an unknown reason.
 - The store can't merge two changed versions (kept as `stores/pdog.apart`, shown only as tables; store.md).
 - **History that belongs to things** instead of windows; undoing an older step also undoes later ones of its window ([history.md](history.md)).
 - Undo defects seen in the app: undoing a copy to an SFTP server leaves the copied file there; after pdog restarts, undoing something done before the restart fails.
@@ -222,32 +240,13 @@ Decided in settled.md, "Safety and privacy". Notifications are the first part bu
 
 ## The UI is Lua that can be changed on the screen
 
-"the fact that our ui is hardcoded at all". Designed in talk on December 30; not built. The default UI is checked, sandboxed Lua that can do nothing a user's can't, and changing it on screen
-changes the Lua (a file format of its own would also be code: "what's the difference between data and code", "whats the difference between the structure and the lua"). Same work as automation.
+The design, what exists of it and the order of work are in [changeable_ui.md](changeable_ui.md). Almost all of it is still to be built. Same work as automation. Smaller things that belong to it:
 
-- **Controls of a window:** a function per type returns the main row from the open items; by default what people do most (picture: previous, next, zoom, Edit, Share, Delete). Edit and Share
-  are groups shown in the row; one more level; an action can be in several and says which. Share, Delete, Search, Close are in every window, at the end, same order.
-- **Suggested actions in the second row** (the user's idea; built for picture windows, `lua/actions/action_suggester.lua`). Missing: the other windows; an action that changed nothing still counts as used;
-  "Clear suggestion history…" keeps the marking menu's usage habits and the remembered search choices; dragging a suggestion into the main row hasn't been tried in the app.
-- The check `folders: a_disk_whose_process_ends` failed once in a full check and passed in the next, with the same code: it found no disk process to kill. Cause unknown.
-- Groups by dragging one button onto another, with move or group visible while dragging; unnamed groups show their icons.
-- A selection gets the row of the shared type, says what is selected ("198 pictures, 2 texts", click to narrow), and "Rotate 195 of 198" before the click.
-- Shortcuts show on buttons while Ctrl is held; clicking one anywhere changes it. The marking menu stops adapting and is edited by dragging.
-- "right click can show the context menu and seven directions": the menu takes one of eight (probably the lower), its action moves into the menu.
+- **Suggested actions in the second row.** Missing: the other windows; an action that changed nothing still counts as used; "Clear suggestion history…" keeps the marking menu's usage habits and the
+  remembered search choices; dragging a suggestion into the main row hasn't been tried in the app.
 - **"Show in folder" in the right-click menu** waits for the menu that can hold more than eight entries: every window's eight places are taken, Close and Copy path included.
-- Settings window with search: changed first, then by purpose, each with where it applies; shortcuts on a drawn keyboard; also from the tray.
-- Search finds actions, groups and settings by aliases ("we should have a complete set of aliases"; a check refuses actions without), with typos ("like 'trun' or 'rotte'"; not checked today).
-- Learning from wrong guesses ("we want to approach zero"): an action sought in Share and used from Edit is added to Share the first time, also after giving up. Only appends, only removes its
-  own unused additions; the user's moves and removals win.
-- Folders: one function each for a file's look, the arrangement, and filter and order, composable, working without visiting every file. A mode for editing, as dragging moves files.
-- **Rejected by the user:** a UI generated from interfaces (every action in a toolbar); adding buttons by dragging from a menu, pins, right-click on the row or a window of all actions
-  ("why is everything inside a menu", "listing them all out is clutter").
-- Still to design: which screen changes become which Lua; what the functions get; how actions are known to belong together; the player and search window; default updates to changed parts.
 - Building the UI in the app: "wysiwyg css + html editor".
-- **Areas for arranging things anywhere:** "sticky areas (optionally freeform) in various places", "might need canvas (infinite, 1d infinite, finite, toroidal etc)", "and 3d transforms (or
-  arbitrary remapping)) (but not monolithic)". What "sticky" means is open. Proposed: layout (where the items are), space (finite, endless, wrapping around) and projection (a function from the
-  screen to the space, as `lens/lens.lua` has for drawing and clicking) are separate functions that can be combined, generalized from boards. In a wrapping space, one item can be visible
-  several times. An endless one needs an action that brings all items into view.
+- The check `folders: a_disk_whose_process_ends` failed once in a full check and passed in the next, with the same code: it found no disk process to kill. Cause unknown.
 
 ## Other UI
 
@@ -285,7 +284,6 @@ changes the Lua (a file format of its own would also be code: "what's the differ
 - **An image viewer on an interface,** trial on branch `image-fields` (report a2c8b18b500683443), unmerged: `ImageField` draws an area into a target, made from file content, SVG or shader;
   it held for all three. Before the real one: turned pictures take 53-341 ms a frame (edges computed on the CPU); loading, empty and failed look the same; no GLSL compiler; `w`/`h` names;
   what "actual size" means without pixels; a shader that never ends can freeze the desktop. Then the text editor the same way, then the views in `lua/pdog/ways/`.
-- **Turning a model** smoothly while a key is held.
 - Fun: looks, movement and sound that aren't plain, and no design that rules them out.
 - "bonus points" for page and app: long lists with logarithmic size bars ("maybe size could have logarithmic bars on their columns?").
 
@@ -294,6 +292,10 @@ changes the Lua (a file format of its own would also be code: "what's the differ
 - **When this happens, do that:** notifications and sounds for anything; custom actions (the user's script for file pages: random item, next numbered file, copy path, open an address made
   from the name); automation over many files such as renaming, and "i'm not a fan of string formatting" as its general form. A small interpreted language is expected but can't be designed
   properly yet.
+- **Repeating what was done, without having recorded it.** Proposed: a history entry also says which action made the change and with which arguments. Today it has the time, the author and a description as
+  text. Undo still goes to the earlier value and doesn't need the action. Arguments refer to things and values in the history instead of copying them, and passwords are never among them. To repeat an action,
+  arguments such as the file become parameters, and the files it's used on next have to be permitted as for any other program. Edits by hand have no such function: renaming a file says only the new name. There
+  the function is worked out from the names before and after ("Many ways to make a function", below).
 - **Putting programs together by hand.** "*direct manip* is the right idea", not typing ("almost a century of ux design"); it "IS" programming, for anything that takes files. Nothing built;
   the user said "sure" to how it runs.
   - Work on files in groups; sorting a group and dragging a divider splits it ("webp if over 5mb else png"); yes/no or kind splits without a line; first fit counts; several dividers, named
@@ -314,6 +316,8 @@ changes the Lua (a file format of its own would also be code: "what's the differ
     picks a meaning that fits both edits; the other meanings, with "only this file", are in a small menu. The default depends on all selected files: it fits as many as possible, never gives two the
     same name, and removes nothing from other names that wasn't removed in the edited one. To test on many sets of names before a screen is built.
   - Each input adds a step that works on the previous result; steps stay visible and can be changed. All new names are shown while editing, and files are renamed on Ctrl+S.
+- **Calculations and tables** wherever somebody is, without a spreadsheet: the design and the order of work are in [calculations.md](calculations.md). Also graphs, geometry and algebra. Functions with empty places that are filled by clicking things
+  are needed for automation in general.
 - **Conversion is only reachable for one open picture.** Many at once is built below the UI ([converting.md](converting.md)) and nothing calls it.
 - **Making pictures, GIFs and videos smaller or different,** "sota/best in class ux. like direct manip and the like. better than ezgif", and "everything they support" (ezgif.com, seen 2027-01-02; its video, audio
   and PDF menus weren't read completely). Waits for the image encoders and the UI design. Proposed: no separate tool. File size, dimensions and duration are changed where the window shows them, and the
@@ -332,39 +336,30 @@ changes the Lua (a file format of its own would also be code: "what's the differ
 
 ## Notes
 
-Still being discussed ("we're not done"), nothing built.
+The design and the order of work are in [notes.md](notes.md); no UI is built. General things that came up with it:
 
-- Notes are "structured data" (list, phone number, sketch, photo, "browser bookmarks... cli commands... software..."): text only while being written ("is as idiotic as saying programming
-  languages are text"; "if anything the text is garbage"). Writing is right for "milk, eggs, bread". Not a mode of their own. All notes in one place, including notes stuck to things.
-- Where a note belongs can be set before, during or after, or not at all ("or when youre jotting something down in a rush": then "unsorted notes").
-- **Links** are words connected to a thing, no syntax ("i hate dsls"); writing the link makes the thing; editing words keeps the target. Mentioned-only things aren't stored; a "Not written
-  yet" view lists them; suggest existing things while typing and show when a new one would be made; merge duplicates; an unnamed thing takes the name most links use.
-- **Typing Markdown, BBCode, wikitext** ("dwim?", undecided) as input only: marks become formatting, one Ctrl+Z restores the typed text, Markdown wins conflicts (configurable), a closing mark
-  or Ctrl+B steps out of formatting, no auto-closing, the cursor shows whether the next letter is bold.
-- **Properties, not tags:** "i dont like tags", "'tags' are a subset of arbitrary metadata no?". A folder is a one-value property nobody has to use. Tags become values of a property named for
-  their purpose (`content_tags` or similar); others' tags stay under a plain name.
-- "Unsorted notes" and "Not written yet" are saved views. **Every way of looking at notes** ("we need to support everything"): link graph, folder tree, canvas, daily notes.
-- A vault is a saved view ("'saved views'..."); what must be truly separate goes in another instance.
-- **Serving folders** ("static http server when btw"; the least it has to do: the user's ~/git/lua/cli/http_static.lua, and "copyparty as other floor", https://github.com/9001/copyparty). One feature: a
-  folder from any storage, what each visitor may do with it, and the protocols it's served over. What a visitor may do is the object that the server is handed (read, only known addresses, only upload,
-  change), not a check in the server. First: everyone may read, over HTTP, at an origin of its own, because scripts in the served pages must not act as pdog's page.
-  Later, from copyparty: accounts, links that expire, uploads that resume, folders as ZIP, WebDAV, SFTP and FTP, finding it in the local network, HTTPS of its own. Screens wait for the UI design.
 - **Permissions belong to the place** ("if it's in x it has x permissions in x"), never combined; the owner sees where else a thing is and who can change it there, and the effect of putting it
   somewhere. In several places it's the same thing, or forked (separate, or following until changed). Drag keys ("ok possibly"): none moves, Alt shares, Ctrl copies, Ctrl+Alt copies and
   follows. The store must give access to a group without linked titles outside it.
-- A page shows a table, checklist and picture; each is a thing of its own ("the page is a thing", "the table is a thing"). Hardcoded views prevent this today.
-- Tens of thousands of notes are normal: find by what was open while writing; show related notes while writing a new one.
-- General form: things (also parts, days, times), connections (sticky note, reminder, backlink, page, trip) and functions (search, table, map).
+- **Serving folders** ("static http server when btw"; the least it has to do: the user's ~/git/lua/cli/http_static.lua, and "copyparty as other floor", https://github.com/9001/copyparty). One feature: a
+  folder from any storage, what each visitor may do with it, and the protocols it's served over. What a visitor may do is the object that the server is handed (read, only known addresses, only upload,
+  change), not a check in the server. Built: everyone may read, over HTTP, from the command line (web.md, "Serving a folder").
+  Later, from copyparty: accounts, links that expire, uploads that resume, folders as ZIP, WebDAV, SFTP and FTP, finding it in the local network, HTTPS of its own. Screens wait for the UI design.
 - **Keeping something** ("save this webpage") means having the thing; each type implements what of it is kept (a recipe, a receipt); else a picture of the screen plus text.
-- "sticky notes + hotkey": a global shortcut makes a note without asking; "the notes you write with the hotkey shouldnt all be sticky". A sticky note sticks to a thing, not the screen ("page
-  and project are things"), reminds there; one in the way is "in the wrong place". A reminder is a note stuck to a time. Open: sticking to something not on screen.
 - What other apps have open comes from one interface (browser extension, accessibility, open files, media players, window titles); none tried.
-- Exists without UI: `lua/notes` reads and writes Obsidian, Logseq, Org, Joplin and Notion ([notes.md](notes.md)). Missing versus other apps: collaboration, sync and phone apps, database
-  fields and views, backlinks, daily pages, line links, web clipping, OCR.
 
 ## Screenshots and capture
 
 - **Screenshots "on every os":** only Wayland compositors with wlr-screencopy work today.
+- **Replacing the user's own screenshot tool (qti), Flameshot and Lightshot:** "ideally our image editor should be at least as convenient/powerful as them". Compared in January 2027, by reading the code of pdog and
+  qti and the other two's own pages. The same tools exist as in qti. Missing:
+  - Convenience: a screenshot taken with the global shortcut opens as an ordinary window. In the others it covers the screens, each picture exactly where it was taken, so one drags over the thing itself.
+    qti covers them only through rules in the user's Hyprland configuration, with fixed positions and sizes for their screens. pdog has to do it without any: pinned windows (`window.window_role`), one per screen,
+    which also works when screens change. To try: dragging from one screen to another.
+    Copy or Save then closes it. Lightshot also copies as soon as the pointer is released, if Ctrl was held before.
+  - Tools: a marker, pixelating or covering up (pixelated text can sometimes be recovered, so the safe way comes first), a straight line without a tip, a font for text.
+  - Before taking it: a delay, and only one screen or window.
+  - On compositors other than those with wlr-screencopy, screenshots don't work at all.
 - **A portal backend:** "possibly we wanna provide xdp also". Other programs would then get our file dialogs, for example.
 - **Open immediately** ("the take a screenshot action is way too slow"): the window shows the screenshot before it's encoded ([capture.md](capture.md)). The rest of the time goes
   into creating the draft file, opening the window and starting the image decoder.
@@ -403,13 +398,21 @@ Still being discussed ("we're not done"), nothing built.
 - **Interactive shaders are "user code"**: the shader and what dragging, the wheel and time do to its inputs. A draggable panorama is an example that people can write themselves, as in the user's Quickshell
   setup (`widget/PanoramaViewer.qml`, `shader/hdri.frag`), not a viewer built into pdog. Needs a shader compiler, and a shader that never ends must not freeze the desktop (trial on `image-fields`).
 - **3D models:** "light sources & stuff for 3d models and background colors". Today one directional and one ambient light. The file's own lights aren't drawn ([models.md](models.md)).
+- **Dimming the other screens** around the one that is being looked at, as the user's Cinema does (`~/git/config-nixos/config/cinema`): in software, in steps, each screen also by itself, and turned on and off again
+  with the same percentage. Clicks go through. Pinned windows on a chosen screen, transparency and click-through exist (`window.window_role`); the dimming and its commands don't. Desktops without a
+  shortcut for a modifier with the wheel in their portal call the command from their configuration. A check for the UI design, after the clock and the crank: it should be possible as user code.
 - **A key display for streaming,** "bonus points for password field detection across multiple ui frameworks incl. browsers and terminal"; show letters only where the field is known not to be
   a password.
-- **Key sounds** as in Mechvibes, "we should recognize just like vsixs"; the page plays packs ([key_sounds.md](key_sounds.md)), nothing sounds while other windows have the keyboard. Per-key
-  sounds let listeners work out passwords. Shipping a pack or two (CC BY 4.0): "maybe yeah".
+- **Key sounds** as in Mechvibes, "we should recognize just like vsixs"; the page plays packs, and on Linux two services play them in all apps ([key_sounds.md](key_sounds.md)). Per-key
+  sounds let listeners work out passwords; random sounds and a lock are options. Missing: Windows, ZIP packs for all apps, trying real devices, and a screen for it (the key display can use
+  `input.key_and_button_press_source`). Shipping a pack or two (CC BY 4.0): "maybe yeah".
 - **Multiple people at once** (others' pointers drawn as windows, multi-seat); a small menu carried by the pointer as a "temp clipboard".
 - Other ideas: turned and scaled windows, momentum, "telemetry (esp. for things the app thinks are friction)", MIDI controllers and rigging (low priority).
-- Bugs: "sometimes closing image window takes a while idk why" (may be fixed by freeing closed pictures).
+- Bugs: "sometimes closing image window takes a while idk why" (may be fixed by freeing closed pictures). Not reproduced. From the request to close until the window is gone, in headless sway and Hyprland,
+  the compositor’s close request mostly took under 60 ms and at most 135 ms: pictures up to 16000×12000 and 250 MB, animations, a folder of 40,000 files, 80 closes in a row, while loading and as the only
+  window. Ctrl+W was slower: up to 80 ms in sway, and in Hyprland mostly 35–170 ms and at most 280 ms. A close that waited behind other work took up to 335 ms right after stepping through pictures,
+  zooming or copying, and up to 210 ms with six animations open. Not measured: pictures with unsaved edits, slow or network drives, X11, Windows, the web page, and the time that a desktop’s closing
+  animation adds. Whether freeing closed pictures fixed it isn’t known, because no older version was measured.
 
 ## Kinds of things and features
 
@@ -435,12 +438,35 @@ Ideas, mostly not orders; the user put what comes next from this "on hold, there
 - **Declared state** ([declared_state.md](declared_state.md)): the engine and configuration files are built, but nothing uses them yet. Missing: screens, creating the engine at startup, package
   managers and NixOS as targets, finding out which programs overwrite their file and whether they are running. Not tried with running programs. On file systems that can't exchange two names in one
   step, such as NFS, what another program writes right before the file is replaced is lost: the preview has to say so, as settled.md requires.
+- **System tools** ("df -h, lsusb, du -sh, gparted, etc etc etc: any equivalent? otherwise we're strictly worse"). "Drives" shows free, used and total space, but only of drives, not of
+  other file systems such as tmpfs or network folders. Folder sizes add up the files' own sizes, not the space taken on the drive, which differs with compression, shared data and hard links.
+  Missing: both of these, and a list of connected devices (lsusb, lspci). Partitioning can be planned in code (`lua/disks/partitioning.lua`) but has no screen; it waits for the UI design and has
+  to show what will happen before anything is written. Similar tools to compare with: lsblk, sensors, ss, smartctl.
+  Compared on January 2, 2027 with the usual Linux command-line tools, by reading the code; nothing was run. Also missing:
+  - **Built below the UI, nothing offers it:** Wi-Fi and other network connections (`lua/networks/`); shut down, restart, sleep (`lua/power/`); the system's logs, kernel messages included
+    (`lua/logs/`); kernel parameters (`lua/settings/sysctl.lua`); Bluetooth devices (`lua/nearby_devices/`); screen brightness and arrangement (`lua/screens/`).
+  - **Acting as administrator** (`sudo`): editing a system file, changing what another user owns or ending their program. Only drives and system services ask for a password, through polkit.
+  - **Running a command:** no action opens a terminal with a shell, or runs a typed command. The terminal itself is built ([terminals.md](terminals.md)), with a daemon that keeps programs running
+    when the app restarts, and tmux panes. The app uses it only for "Run…" on a script or program file, without the daemon.
+  - **Users and groups:** adding and removing accounts, passwords, group membership, account locking and expiry, who is logged in, past logins.
+  - **Permissions and ownership:** seeing or changing them, making a file executable, ACLs, file attributes such as "immutable", searching by owner or permissions.
+  - **Files:** setting a file's modification time; making a hard link; checksums, and verifying a download against one; finding duplicate files; seeing the bytes of a file (a file of unknown
+    type shows only its name) or the strings in it; splitting and joining; erasing so that it can't be recovered; recovering deleted files.
+  - **Comparing and text:** two folders; two files that aren't text; applying a patch; removing duplicate lines, counting words and lines; following a file as it grows (`tail -f`).
+  - **Drives:** checking and repairing a file system (`fsck`); formatting or renaming a volume; resizing or moving a partition (`lua/disks/partitioning.lua` keeps or deletes, so this isn't in the
+    code either; it can format what it creates); writing an installer image to a USB stick; saving a drive to an image; changing an encrypted drive's passphrase, or encrypting one; swap;
+    mounting at startup or with options; bad blocks; TRIM; LVM, RAID and Btrfs subvolumes. Swap and unformatted partitions aren't listed at all.
+  - **The computer as a whole:** total processor and memory use, swap, load and uptime; processor, memory, mainboard and kernel version; which program has a file or drive open
+    (`lsof`); a program's priority and processor cores; kernel modules and device drivers; computer name, clock and time zone.
+- **A whole desktop:** "DE when? idk. i guess less 'DE' and more 'everything' (settings, desktop, start menu, etc", "possible should wait for the non-monolithic ui re design".
 - **Managing a whole computer:** "why cant we edit and manage every os' settings/packages"; "if we dont do it who will". ~/git/rhizone/run-game is "super niche so fine to not move up".
 - **Other people's computers:** "it stuff like managing installs on other people's computers (and recovery/robustness against bad upgrades)", family and companies. A bad upgrade rolls back by
   itself unless the new version proves itself in time. Open: data already converted.
 - **A small boot system,** "huge impact", "pretty big", "but not necessarily high prio": "being able to, for any distro, add a boot entry with a minimal immutable ish version where
   `everything` can run to undo an update from inside the mini version". Uses nothing of the installed system; needs something to roll back to; in the way: encryption, Secure Boot, small boot
   partitions, no desktop for windows. Also helps with full disks, forgotten passwords, rescue.
+- **`bin/pdog` deletes the program copies of other versions** from the cache when it starts. A start of another version at the same moment probably failed from that ("there's no file dirent.h to
+  include"); the cause isn't confirmed.
 - **Rolling back the app:** `bin/pdog` deletes older copies, so only git is left after a broken update.
 - **Who gets which version:** "phased rollouts should just be compositions", "same with perhaps a/b testing, feature flags etc"; the parts are functions ("we can run arbitrary code so").
 - **Separate instances that can be locked down:** "if you need private stuff for work just. make another instance", bonus "fully lock down work stuff like enterprise grade", "we want the
@@ -448,7 +474,7 @@ Ideas, mostly not orders; the user put what comes next from this "on hold, there
   reduced. Separate OS user or sandbox, own encryption key (one write path for store, blobs, caches, clipboard, temp files), ability list, egress log, always visible to the user.
 - **Extension APIs,** "every extension api in the world", "unifying": one interface for tabs of Firefox, Chromium, VS Code and our windows, with "Firefox tabs sync, chromium, vscode etc state
   sync"; running their extensions is "TEMPTING".
-- **Extensions of other programs:** "extension managers for various apps", "updating etc etc". Built for VS Code ([extensions.md](extensions.md)); missing: update checks, GNOME Shell next.
+- **Extensions of other programs:** "extension managers for various apps", "updating etc etc". Built for VS Code and GNOME Shell, with update checks ([extensions.md](extensions.md)); missing: trying it against a real GNOME Shell.
 - **Clouds,** "just part of everything": Wrangler, AWS and Google Cloud APIs, workerd, LocalStack, `act`, Kitesurf; Deno's celld is merging into workerd.
 - **Folders on SMB.** **Btrfs on Windows:** "filesystem 'drivers'", "we'd need to be able to install winbtrfs too". **Sync, S3, backup;** nearby sending (AirDrop-like).
 - **Sync from anywhere to anywhere:** "any source/target, any direction, any method of reconciliation (for example)". Bookmarks are one kind of end ("explicit import", "or explicit sync i guess"; import is
@@ -471,6 +497,11 @@ Ideas, mostly not orders; the user put what comes next from this "on hold, there
 - **Better than VS Code:** "low prio". Same tasks in both; what's worse is a defect.
 - Token counts with several tokenizers ("low prio"), "card's fields for now mostly".
 - Not understood yet: "auth both clientside and serverside", "xyz usage, management etc".
+- **tldraw files** ([boards.md](boards.md)): creating, renaming and deleting pages; saying before saving that a file of tldraw 1 gets the current format, which tldraw 1 can't open; frames that cut off their contents;
+  previews in the page's folder list, which show the JSON of all board files. Not tried: Firefox, editing text in the page, copying between boards, files saved by other people.
+- **Files of game engines** (`lua/game_engine_files/`, built): view and edit saves, translate texts (none of this is in the app; `.rpa` archives open as folders). Only GameMaker's was tried with real games: their files are
+  read and written again, but no game was run with a changed file, and none of them had Flash or vector sprites. Least certain is RPG Maker MZ, whose format was written from memory. Not built:
+  Ren'Py archives from before 2009 (RPA 1.0).
 
 ## Coding agent sessions
 
@@ -488,34 +519,53 @@ client?": what is open is kept on the computer and can be listed and brought bac
 - **On a phone alone** with the computer off: Termux ("no and termux").
 - **Missing in the page** compared with windows: setting shortcuts, Compare, "Run…", script checks and language help (needs a decision on running this computer's checkers on a device's text),
   back navigation (folders open new windows), "Open as…", conditions as pills, sound views and process and service lists (sharing only covers one folder), history view, trash view, repository
-  signs, painting checkboxes, model-file and program info, data and image metadata, audio levels and visualizations, cards from PNG, archives as folders, several window states.
-- Connecting a device again with a new link leaves its earlier access valid.
+  signs, painting checkboxes, model-file and program info, data and image metadata, audio levels and visualizations, cards from PNG, extracting and packing archives, several window states.
 - Text fields in the page are still JavaScript, about 2,000 lines.
+- **Text behind a dialog shows through it,** so the dialog's own text is hard to read where nothing blurs what is behind: seen with the confirmations of installing and updating extensions, on headless Sway.
+- **Searching for "extension updates" doesn't find the setting** `extensions.check_for_extension_updates_daily`. "Settings…" opens at the appearance section, and the setting has to be found in the file.
+- **A window over another one isn't more opaque in the web page,** so what is behind a board or a text shows through. In pdog's own windows `stacking.needs_readable_background` and `stacking.opacity_gain` do this;
+  the page doesn't know the state `over_window`. Part of the one settings cascade for both ([changeable_ui.md](changeable_ui.md)).
 
 ## Platforms
 
-- **X11 and Arcan** window implementations beside Wayland and Windows (on X11 the app doesn't start; estimate for X11: 2,500-4,000 lines; Arcan only read about).
+- **An Arcan** window implementation beside Wayland, X11 and Windows (only read about).
+- **X11:** not tried with window managers other than Mutter, an Xorg server with real screens, or touch. Missing: window icons, global shortcuts without the portal (`XGrabKey`).
+- **Resizing a window very fast on Sway** sometimes leaves it at the wrong size: 11 of 40 rounds with virtual input, drawing on the CPU. The cause isn't known.
 - **macOS and native UI** (GTK, Qt) later.
 - **Never run or tried:** much of Windows since the Lua build scripts and interface work; ffmpeg, `write`, grammar, aarch64 and glibc builds; SQLite aarch64; anything needing D-Bus since the
   platform types; KDE and GNOME behavior (hiding windows, window stacking); Drives against real disks; a real encrypted volume.
-- **SQLite-style bindings** can't yet express memory C allocates and Lua frees, or a pointer C reads and advances.
+- **Bindings** can't pass memory that C allocated back to C (to a function that takes it over or reallocates it, such as `getline`), or take a pointer that C sets to NULL at the end
+  (`strsep`) or that writes where it moves (`iconv`'s output). No library's claims use `moves_pointer_forward` yet, or free a returned text.
 - Windows: `event_loop.lua` scans every watch and timer on each wait (use `scheduled_calls.lua`); nothing replaces folders that can't be written; no `disks.disk` implementation.
-- **A new window on labwc, niri, river, COSMIC and Windows can't be hidden** by "Hide all windows".
+- **"Hide all windows" doesn't work on niri and river**, which say "not supported on this desktop": niri has no way to minimize or hide a window
+  (it ignores the request), and river leaves hiding to its window manager (river-classic has no request for it at all).
+- **"Hide all windows" on Windows** is written (`windows/window_hiding.lua`) but not connected: `win.dll` has to be rebuilt first
+  ([windows.md](windows.md)). Tried in Wine with a DLL built for the test, never on Windows.
+- **"Hide all windows" on COSMIC** was never tried on COSMIC, only against the tests' own compositor.
+- **"Show all windows" when no window is hidden anymore:** after every hidden window was shown one at a time, by opening what it shows, the action still
+  reads "Show all windows", and the next Ctrl+Alt+H does nothing visible. It should hide the windows. Seen on Hyprland.
+- **"Show all windows" on KDE and GNOME** also brings back a window that was shown by opening what it shows and that the user then minimized. From
+  the code, not tried.
+- **Windows: a `.txt` file and "History" don't open**: opening a `.txt` file given on the command line, and choosing "History" in search, both
+  say "unsupported file type". Seen in Wine, not tried on Windows.
 
 ## Download, readme and website
 
 - **A download for non-programmers:** none; the Windows zip (`lua/windows/packaged/package.lua`) isn't published. A repository ZIP starts on Windows 11 (unsigned warning) and on Linux only with
-  executable bits kept; without them `sh bin/pdog` fails (it could set them on its copy).
+  executable bits kept; without them, it has to be started with `sh bin/pdog` the first time, which sets them.
 - **The readme** for `mythomania/pandoras-glass`; draft on branch `readme` ("not shit as a starting point but not what i want", "wrong register", "its empty and not full of the right content").
   "this readme is targeted towards users. we can show some neat features/trivia for programmers but they're not the primary audience". On top: icon, "pandora's glass" in lowercase, "- unlock
   your computer -"; "i dont want it to sound like aislop". A list of features "misrepresents it", "no number of examples can depict that accurately". Limitations are "poisoning": "for linux and
   windows", "needs wayland for now". Shortcuts and settings path are "worrying", `git clone` "too difficult", license a "nothingburger", the made-up garden screenshot "ew?". "readme is ux
   design".
-- **A website,** "which we do want": "full product website", "our static site for the public"; "doesnt need to be up" yet. Own repository with hand-written docs and changelog; reference
-  "(mostly)" from doc comments. "we should ideally get the architecture right. afterwards, the content is easy": a guide to a page is like PNG to WebP ("yes"); "a monolithic function is
+- **A website,** "which we do want": "full product website", "our static site for the public"; "doesnt need to be up" yet. Own repository. "idk if our docs are what we wanna release on our site. any user facing docs should be in the desktop app anyway": `docs` is not for the site, and the site gets no docs of its own. Reference "(mostly)" from doc comments,
+  "only in the app for now. if we need online docs then weve failed". "we should ideally get the architecture right. afterwards, the content is easy": a guide to a page is like PNG to WebP ("yes"); "a monolithic function is
   objectively wrong", "hardcoding is fundamentally wrong", "anything we come up with should ideally be fully general". Documents to HTML is done: `documents.html` and
   `ui.formatted_text_markup`, with the converters chosen in `lua/pdog/startup/`. Next:
-  links to things, joined doc comments. A website is a program that combines functions of the library ([converting.md](converting.md), "Converting many files into a folder"); one for `docs` was tried outside the repository. The home page text is undecided.
+  links to things, joined doc comments. A website is a program that combines functions of the library ([converting.md](converting.md), "Converting many files into a folder"); that of the public website is in the repository `pandoras-glass-website`, without documents or a design yet.
+  - The home page, nothing designed: people "should understand the entire app or something. what makes this different than any other software (if it even is different)". "pdog the app and pdog the
+    mindset aren't the same thing"; the mindset: "zero friction. computer as will". "'saying' is a terrible way to achieve this", and showing one chosen task is "overfitting".
+  - "pdog web, if/when it exists... it's not the homepage": it "*can* be the root page but that doesnt make it the homepage".
 - **What the website talk said the app is** (December 31): "unlock your computer", "pdog is just a library", "the entire thing is library", "the goal of this is *everything*". People can't:
   "how do you convert an image", "how do you make a quick note that's less... neolithic than a sticky note and doesnt get lost", "how do i restore my windows/group and hide/unhide them", "how do
   i browse my folder history", "how do i undo/manage deleted files and other actions without losing track of all of them in trash", "how do i undo a saved edited image".
@@ -537,16 +587,14 @@ client?": what is open is kept on the computer and can be listed and brought bac
   they're refused memory.
 - Automatic vectorization isn't planned ("Umm, err ... that's really tough", Pall).
 - Candidate, not asked for: compile `FNEW` for closures whose upvalues don't change (80 ns each today).
-- **Many overlapping windows** cost grows with their square (`ui/window_fade.lua`).
 
 ## Smaller items and known gaps
 
-- **tldraw files on boards:** "should we/could we support excalidraw/tldraw etc". Excalidraw is built; boards.md has what is known about tldraw's format.
 - Defects found on January 2, 2027, by reading the code:
   - A board that is being edited takes a folder dragged out of a path, but no dropped files: one from a folder's list opens in its own window, and one dragged by its window's name does nothing.
-  - A click beside the search window doesn't close it (seen in sway). Moving the pointer away mustn't close it, so losing the focus isn't enough where the focus follows the mouse.
-    On Hyprland, `hyprland_focus_grab_v1` reports the click and keeps the keyboard in the window until then. Not known: whether the click also reaches what was clicked, what a drag
-    out of the window does, and how to tell a click on sway, KDE, GNOME and Windows.
+  - A press beside the search window leaves it open on GNOME if it is on the empty desktop, or if the focus follows the mouse there. On Windows with "Activate a window by
+    hovering", resting the pointer on another window closes it. Why, and what each would take: docs/screens.md, "Presses outside of a window". Not tried: KWin, niri, COSMIC,
+    GNOME, Windows itself, X11 with a window manager, touch, and on a real Hyprland a popup with a grab over the search window, which opens none.
 - Dropping where there's no folder should make an unsaved, open file in a folder the app picks; a dropped image address shows the image if the web rules allow, else offers to load.
 - Trials are driven by screenshots; the UI work may give them text to read.
 - `bin/luajit` and `bin/pdog` as shell generated from Lua: obstacles open.
@@ -554,18 +602,25 @@ client?": what is open is kept on the computer and can be listed and brought bac
 - `data/x11-locale/` differs in bytes, not content, when regenerated. Six generated page files differed from their generator; nothing checks that.
 - Tests out: Unicode's test files, keymaps against libxkbcommon, programs the shell lacks. Page layout differs from Chromium in 47 of 150 random pages.
 - `pdog_tests/by_hand/running_test.lua` can leave busy loops running; they must end with the test. `terminals: interrupts_here` fails about 1 in 8 under load.
-- When the state folder becomes unwritable while running, later typing is lost at quit (program.md).
 - The disk-division warning names empty volumes whose format isn't recognized.
 - **Explicit synchronization** (`linux-drm-syncobj`) to hand over pictures 3-5 ms earlier: undecided, untried; the earlier sync-file version showed stale pictures on sway with OpenGL.
 - Archives: PDFs and database tables inside show only their name (readers take a path).
+- Archives: “Find and replace in files…” doesn’t search inside them. At an archive’s top folder it shows “No matches · skipped: 1 not readable” (seen with `.tar` and
+  `.rpa`); in a folder inside one nothing happens (seen with `.tar`).
 - `.vroid` files aren't shown (undocumented format; a real file would settle the proposed preview entry in `image/flattened.lua`).
-- VRM expressions, spring bones and look-at aren't animated.
+- VRM avatars don't move in web pages (nor in previews and tiles). For web pages: the page compiler rejects `model_3d.avatar_motion`,
+  `model_3d.mesh_deformation` and `model_3d.scene` (table writes it can't prove are inside a list, `math.deg`, `math.rad`, `math.ldexp`,
+  `%.6f`), and the scene, the behavior and the moved vertices have to be sent to the page.
+- Large VRM avatars move at a low frame rate, because their vertices are moved on the CPU: about 5 frames a second with 300,000 vertices, and the
+  view follows a drag that much later ([models.md](models.md)). Moving them on the graphics card should fix this. Turning an avatar by dragging
+  is untried; by key it works.
 - Trash: notes without items, `directorysizes`, searching the trash, and Windows aren't handled.
 - Conditions for loading from the web: "eventually arbitrary conditions right? host, host+path, https only, all (i personally would be fine with enabling all) etc. optionally blocklists for e.g. tracking pixels too :0", "eventually the same language as everything else". Blocklists aren't read yet; folder trust for language servers such as rust-analyzer isn't built (documents.md).
-- Thumbnails of a permanently deleted folder's files stay until the size limit.
-- MPRIS and levels-driven page visuals for folder audio aren't built (media.md).
-- Sound connections: window titles in the list update only with the next sound server change.
+- The desktop gets cover art over MPRIS only from inside the media file. A picture beside it, such as a folder's `cover.jpg` or `folder.jpg`, isn't looked for anywhere in pdog (media.md).
 - Lists: no search source for services, and no notice for a new row that a filter hides (lists.md).
+- **Documents don't say what of them isn't shown.** The readers report it for every format, docx included, but no view shows it, which settled.md requires ("Graceful degradation"). Needs the place for a
+  window's notices from the UI design. Also: lists numbered with letters or Roman numerals show ordinary numbers in RTF, reStructuredText and AsciiDoc, and a file of several megabytes in one line blocks
+  the window for up to 0.7 s.
 - Not asked for: a place in the info panel for a window's notices and their details (which textures, which items); a help page or expandable part for the sharing window's five paragraphs; a
   progress bar and Cancel button for uploads in the page; a countdown on the one-time browser link.
 - History has no times for typing from before the last start.

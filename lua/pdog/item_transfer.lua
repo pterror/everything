@@ -98,9 +98,7 @@ function M.read(text)
 		for _, one in ipairs(values.expect_items(f.at)) do at[#at + 1] = values.expect_text(one) end
 		return values.expect_text(f.verb)
 	end)
-	if not worked then verb = nil end
-	if not verb then return nil, at end
-	return verb, at
+	return worked and verb or nil, at
 end
 
 return M

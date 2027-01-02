@@ -9,6 +9,7 @@ local streams = require("net.streams")
 local types = require("net.service_types")
 local xml = require("net.xml")
 local xml_values = require("net.xml_values")
+local percent_encoding = require("web.percent_encoding")
 
 local M = {}
 
@@ -313,7 +314,7 @@ local function parse_response_body(text, media_type, response_description, named
 	elseif media_type:find("^application/x%-www%-form%-urlencoded") then
 		local fields = {}
 		--: is(fields, services.Arguments)
-		for key, value in text:gmatch("([^&=]+)=?([^&]*)") do fields[http.percent_decode((key:gsub("+", " ")))] = http.percent_decode((value:gsub("+", " "))) end
+		for key, value in text:gmatch("([^&=]+)=?([^&]*)") do fields[percent_encoding.decode((key:gsub("+", " ")))] = percent_encoding.decode((value:gsub("+", " "))) end
 		result = { discriminator = "object", fields = fields }
 	end
 	if response_description then
@@ -381,7 +382,7 @@ local function arguments_from_link_target(target, route, previous_arguments)
 	--: is(result, services.Arguments)
 	for name, value in pairs(previous_arguments) do result[name] = value end
 	for key, value in (target:match("%?([^#]*)") or ""):gmatch("([^&=]+)=?([^&]*)") do
-		key, value = http.percent_decode(key), http.percent_decode((value:gsub("+", " ")))
+		key, value = percent_encoding.decode(key), percent_encoding.decode((value:gsub("+", " ")))
 		for _, location in ipairs(route.parameter_locations) do
 			if location.discriminator == "query" and location.parameter_name == key and schema.items_from_json(result[location.argument_name]) == nil then
 				result[location.argument_name] = type(previous_arguments[location.argument_name]) == "number" and tonumber(value) or tonumber(value) and previous_arguments[location.argument_name] == nil and tonumber(value) or value

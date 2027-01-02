@@ -181,16 +181,7 @@ return function(options)
 			if #all == 0 then return told(results.failed(options.none)) end
 			local first = losses[1]
 			if first and #losses == #all then return told(results.failed("Can't list services: " .. first.reason .. ".")) end
-			local function part(from)
-				--: is(from, Number)
-				--: returns(results.Success(results.ListPage(rows.Row)))
-				local items = {} --: is(items, List(rows.Row))
-				for i = from, math.min(from + PART - 1, #found) do items[#items + 1] = found[i] end
-				local more = nil --: is(more, Optional(Function({ results.ResultCallback(results.ListPage(rows.Row)) }, { results.Operation })))
-				if from + PART <= #found then more = function(hear) return results.deliver_later(tools, hear, part(from + PART)) end end
-				return results.success_with_list_page(items, more, from == 1 and losses or {})
-			end
-			told(part(1))
+			told(results.success_with_first_page_of_list(tools, found, PART, losses))
 		end)
 		return { cancel = function()
 			if is_over then return end

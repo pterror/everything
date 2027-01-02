@@ -492,7 +492,6 @@ function M.create_desktop_adapter(options)
 			end
 		end
 		if #remaining_windows == 0 then
-			hidden_windows = nil
 			return callback(true)
 		end
 		send_request(RUN_COMMAND, create_restore_message(remaining_windows, state, layout), function(answer)
@@ -501,7 +500,6 @@ function M.create_desktop_adapter(options)
 			-- The windows are visible again even if a later command failed, such as one for the size.
 			local error_message = get_error_message(answer)
 			if error_message then log_once("a window didn't come back as it was: " .. error_message) end
-			hidden_windows = nil
 			callback(true)
 		end)
 	end
@@ -541,35 +539,65 @@ function M.create_desktop_adapter(options)
 		end)
 	end
 
-	local function set_windows_hidden(is_hidden, callback)
-		--: is(is_hidden, Boolean); is(callback, Function({ Boolean }, {}))
+	-- callback(nil, nil): The tree can't be read.
+	local function read_desktop_state_and_layout(callback)
+		--: is(callback, Function({ Optional(DesktopState), Optional(SwayTreeLayout) }, {}))
 		--: returns()
-		local windows_to_restore = hidden_windows
-		if is_hidden == (windows_to_restore ~= nil) then return callback(true) end
 		send_request(GET_TREE, "", function(tree)
 			--: is(tree, Optional(Json))
-			if tree == nil then
-				log_once("its windows can't be read")
-				return callback(false)
+			if tree ~= nil then
+				local is_state_valid, state = pcall(function() return parse_desktop_state(tree) end)
+				local is_layout_valid, layout = pcall(function() return parse_tree_layout(tree) end)
+				if is_state_valid and is_layout_valid then return callback(state, layout) end
 			end
-			local is_state_valid, state = pcall(function() return parse_desktop_state(tree) end)
-			local is_layout_valid, layout = pcall(function() return parse_tree_layout(tree) end)
-			if not is_state_valid or not is_layout_valid then
-				log_once("its windows can't be read")
-				return callback(false)
-			end
-			if windows_to_restore then
-				restore_windows(windows_to_restore, state, layout, callback)
-			else
-				hide_windows(state, layout, callback)
-			end
+			log_once("its windows can't be read")
+			callback(nil, nil)
 		end)
 	end
 
+	local function set_windows_hidden(is_hidden, callback)
+		--: is(is_hidden, Boolean); is(callback, Function({ Boolean }, {}))
+		--: returns()
+		if is_hidden == (hidden_windows ~= nil) then return callback(true) end
+		read_desktop_state_and_layout(function(state, layout)
+			--: is(state, Optional(DesktopState)); is(layout, Optional(SwayTreeLayout))
+			if not state or not layout then return callback(false) end
+			local windows_to_restore = hidden_windows
+			if not windows_to_restore then return hide_windows(state, layout, callback) end
+			restore_windows(windows_to_restore, state, layout, function(has_succeeded)
+				if has_succeeded then hidden_windows = nil end
+				callback(has_succeeded)
+			end)
+		end)
+	end
+
+	-- A window that is hidden comes back to where it was first, and the other hidden ones stay hidden. sway's "focus" alone would show it
+	-- floating on the current workspace.
 	local function focus_window(window_id)
 		--: is(window_id, String)
 		--: returns()
-		send_request(RUN_COMMAND, "[con_id=" .. window_id .. "] focus", function() end)
+		local function give_keyboard_to_window()
+			--: returns()
+			send_request(RUN_COMMAND, "[con_id=" .. window_id .. "] focus", function() end)
+		end
+		local windows_still_hidden = hidden_windows
+		for index, hidden_window in ipairs(windows_still_hidden or {}) do
+			if windows_still_hidden and hidden_window.window.id == window_id then
+				table.remove(windows_still_hidden, index)
+				return read_desktop_state_and_layout(function(state, layout)
+					--: is(state, Optional(DesktopState)); is(layout, Optional(SwayTreeLayout))
+					local function put_window_back_into_hidden_windows()
+						--: returns()
+						windows_still_hidden[#windows_still_hidden + 1] = hidden_window
+					end
+					if not state or not layout then return put_window_back_into_hidden_windows() end
+					restore_windows({ hidden_window }, state, layout, function(has_succeeded)
+						if has_succeeded then give_keyboard_to_window() else put_window_back_into_hidden_windows() end
+					end)
+				end)
+			end
+		end
+		give_keyboard_to_window()
 	end
 
 	return { name = "sway", has_press_relative_pointer_positions = true, has_popups_above_pinned_windows = true,

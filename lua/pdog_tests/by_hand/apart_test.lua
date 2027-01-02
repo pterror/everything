@@ -6,9 +6,7 @@ local support = ... or error("lua/pdog_tests/run.lua runs this", 0)
 
 local T = {}
 
-local function eq(got, want, what)
-	if got ~= want then error((what or "") .. ": expected " .. tostring(want) .. ", got " .. tostring(got), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 
 -- A shell script that the pretended person runs, with $1 and so on. root: the repository, dir: the test's own directory.
 local PERSON = [[
@@ -53,8 +51,7 @@ end
 local function writes_nothing(kind)
 	--: is(kind, String)
 	--: returns()
-	local bun = support.program("BUN", "bun")
-	local browser = kind == "firefox" and support.program("FIREFOX", "firefox") or support.program("CHROMIUM", "chromium")
+	local bun, browser = support.find_bun_and_browser_programs(kind)
 	local ok, said, written = as_person([["$root/bin/luajit" "$root/lua/pdog_tests/apart.lua" "$1" "$root/data/tests/apart.js" "$2" "$3" "$dir/own"]], bun, kind, browser)
 	eq(ok, true, said) eq(written, "")
 	-- Bun keeps larger scripts compiled, before any of it runs.

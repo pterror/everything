@@ -10,6 +10,7 @@ local folders = require("folders.folder")
 local hash = require("web.hash")
 local json = require("web.json")
 local json_rpc = require("net.json_rpc_http_client")
+local json_responses = require("downloads.json_responses")
 local results = require("results")
 local schema = require("net.json_schema")
 
@@ -25,23 +26,6 @@ local STATES = { active = "loading", waiting = "waiting", paused = "paused", err
 --: is(STATES, Map(String, OneOf("waiting", "loading", "paused", "complete", "failed")))
 
 local TRIES = 100
-
-local function field(value, name)
-	--: is(value, Optional(Json))
-	--: is(name, String)
-	--: returns(Optional(Json))
-	local own = value ~= nil and schema.fields_from_json(value) or nil
-	return own and own[name]
-end
--- For what has an answer in which nothing is of interest.
-local function done(told)
-	--: is(told, results.ResultCallback(Nothing))
-	--: returns(results.ResultCallback(Json))
-	return function(result)
-		--: is(result, results.Result(Json))
-		if result.discriminator == "done" then told(results.success_without_value) else told(result) end
-	end
-end
 
 return function(options)
 	--: is(options, Options)
@@ -119,7 +103,7 @@ return function(options)
 		--: is(id, String)
 		--: is(told, results.ResultCallback(Nothing))
 		--: returns(Running)
-		return ask(method, { id }, "change", done(told))
+		return ask(method, { id }, "change", json_responses.create_result_callback_that_ignores_response_value(told))
 	end
 	-- address: where it's from, as long as anybody knows: aria2 forgets it once it failed.
 	-- saved: the file in which it keeps the torrent that it was handed (--rpc-save-upload-metadata), if that's known.
@@ -242,9 +226,9 @@ return function(options)
 				--: returns()
 				local kind = kinds[i]
 				if not kind then
-					for _, one in ipairs(rows) do for _, id in ipairs(schema.items_from_json(field(one, "followedBy")) or {}) do skipped[schema.text_from_json(id) or ""] = true end end
+					for _, one in ipairs(rows) do for _, id in ipairs(schema.items_from_json(schema.get_field_from_json_object(one, "followedBy")) or {}) do skipped[schema.text_from_json(id) or ""] = true end end
 					for _, one in ipairs(rows) do
-						local id = schema.text_from_json(field(one, "gid")) or ""
+						local id = schema.text_from_json(schema.get_field_from_json_object(one, "gid")) or ""
 						if not skipped[id] then all[#all + 1] = download_of(id, nil, nil) end
 					end
 					return told(results.success(all))
@@ -259,6 +243,6 @@ return function(options)
 			return steps.operation
 		end,
 		limit_speed = function(bytes_per_second, told)
-			return ask("changeGlobalOption", { { discriminator = "object", fields = { ["max-overall-download-limit"] = ("%d"):format(bytes_per_second or 0) } } }, "change", done(told))
+			return ask("changeGlobalOption", { { discriminator = "object", fields = { ["max-overall-download-limit"] = ("%d"):format(bytes_per_second or 0) } } }, "change", json_responses.create_result_callback_that_ignores_response_value(told))
 		end }
 end

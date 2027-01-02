@@ -19,8 +19,7 @@ local function find_format(path)
 		local language = hyprland_configuration.create_hyprland_configuration_language({ create_syntax_node = syntax_tree.new, finish_syntax_tree = syntax_tree.finish, create_language_from_specification = syntax_tree.language })
 		return assert(data_file_entries.find_data_file_format("hyprland", language))
 	end
-	local found = assert(languages.find_format_by_file_name(path))
-	return assert(data_file_entries.find_data_file_format(found.id, found.language))
+	return require("pdog_tests.data_file_format_lookup")(path)
 end
 local function open_target(path, program, file_functions)
 	return configuration_file_target.create_configuration_file_target({

@@ -1,10 +1,10 @@
--- Shows a document formatted (Markdown, HTML, Org, DOCX and EPUB), and those that are written as text also as that. The text, its undo steps and saving are those of the Way for texts, whose View this one wraps.
+-- Shows a document formatted (Markdown, HTML, Org, reStructuredText, AsciiDoc, DOCX, ODT, RTF and EPUB), and those that are written as text also as that. The text, its undo steps and saving are those of the Way for texts, whose View this one wraps.
 --
 --   document({ text, drawing, view_of, web }) -> a Way. drawing: { draw, glance, reads }
 --     web: what may be loaded from the web (pdog.web_access), by the thing at an address; nil: nothing is. has_file(at): whether something can be remembered for it alone. is_general: whether also for all files.
 --       allow(at, scope, address, done), forget(at, done): done(why). has_own(at) text: pdog.viewers.text's Way. view_of("markdown"), or another format: "formatted" or "text", as set by the user; nil: formatted, unless the file is large. What was selected for a
 --     file is stored with its window
---     draw(around, offer, place) -> a Drawn: pdog.drawn_document in windows, page/pdog/drawing_documents.js in a page. offer(address): somebody pressed what stands instead of a picture on the web. place: for one that is a part of a window, as a cell: the name under which it keeps where it is scrolled to, and it has no space around it; nil: it is the window's
+--     draw(around, offer, place, expected_document_width_px) -> a Drawn: pdog.drawn_document in windows, page/pdog/drawing_documents.js in a page. offer(address): somebody pressed what stands instead of a picture on the web. place: for one that is a part of a window, as a cell: the name under which it keeps where it is scrolled to, and it has no space around it; nil: it is the window's
 --     reads: it reads files that aren't text itself, and gets "" as their content
 --     glance(content, format, told, of): of: whose content it is. told(a preview of a document of which this is the beginning, or all for those that aren't text), or told(nil) if there's nothing to see; nil: previews show the text
 --   Drawn:
@@ -39,6 +39,7 @@ local M = {}
 --: Heading = { level = Number, name = String, id = String }
 local Drawn = {} --: is_interface(Drawn)
 Drawn.shown = {} --: is_interface_field(Drawn.shown, shown.DocumentView)
+-- on_document_shown: Gets the reason if the document can't be shown. Isn't called if another one is shown before this one is ready.
 function Drawn.show(document_text, format_id, on_document_shown)
 	--: is(document_text, String); is(format_id, String); is(on_document_shown, Ready)
 	--: returns()
@@ -96,8 +97,9 @@ end
 --: Packed = { view = way.View, content = Function({}, { String }), version = Function({}, { Number }) }
 --: Glance = Function({ String, String, Function({ Optional(way.Thumbnail) }, {}), way.ThumbnailRequest }, {})
 local Drawing = {} --: is_interface(Drawing)
-function Drawing.draw(viewer_context, on_web_picture_blocked, scroll_position_key)
-	--: is(viewer_context, way.ViewerContext); is(on_web_picture_blocked, Function({ String }, {})); is(scroll_position_key, Optional(String))
+-- expected_document_width_px: in which the document will probably be shown. Without it, or if it's wrong, all of a document is laid out once more.
+function Drawing.draw(viewer_context, on_web_picture_blocked, scroll_position_key, expected_document_width_px)
+	--: is(expected_document_width_px, Optional(Number)); is(viewer_context, way.ViewerContext); is(on_web_picture_blocked, Function({ String }, {})); is(scroll_position_key, Optional(String))
 	--: returns(Drawn)
 end
 Drawing.glance = {} --: is_interface_field(Drawing.glance, Optional(Glance))
@@ -110,7 +112,7 @@ Drawing.reads = {} --: is_interface_field(Drawing.reads, Optional(Boolean))
 -- In bytes. Up to here it's shown within about half a second, which grows with the length.
 local LARGE = 2 ^ 20
 -- What the formats with an entry in the setting `default_view` are called in "Always open … files as…".
-local LABELS = { markdown = "Markdown", html = "HTML", org = "Org" } --: is(LABELS, Map(String, String))
+local LABELS = { markdown = "Markdown", html = "HTML", org = "Org", rst = "reStructuredText", asciidoc = "AsciiDoc" } --: is(LABELS, Map(String, String))
 -- Logical pixels.
 local WIDE, LEAST_HIGH, MOST_HIGH = 720, 160, 800
 -- They show something in the text.
@@ -232,7 +234,7 @@ function M.new(o)
 			local function draw(document, ready)
 				--: is(document, seens.Document); is(ready, Optional(Ready))
 				--: returns(Drawn)
-				local one = drawn or o.drawing.draw(around, ask_about)
+				local one = drawn or o.drawing.draw(around, ask_about, nil, WIDE)
 				drawn = one
 				if worn ~= document or worn_scale ~= scale then
 					worn, worn_scale = document, scale

@@ -17,8 +17,8 @@ local band, bor, lshift, rshift = bit.band, bit.bor, bit.lshift, bit.rshift
 local CONDITION_OPCODES = { less = 0x8C }
 
 -- 66 0F xx: operations on two XMM operands.
-local PACKED_OPCODES = { paddd = 0xFE, pand = 0xDB, por = 0xEB, pxor = 0xEF, pmullw = 0xD5, movdqa = 0x6F }
---: PackedOperation = OneOf("paddd", "pand", "por", "pxor", "pmullw", "movdqa")
+local PACKED_OPCODES = { paddd = 0xFE, pand = 0xDB, por = 0xEB, pxor = 0xEF, pmullw = 0xD5, movdqa = 0x6F, punpcklbw = 0x60, punpcklwd = 0x61 }
+--: PackedOperation = OneOf("paddd", "pand", "por", "pxor", "pmullw", "movdqa", "punpcklbw", "punpcklwd")
 
 --: X86_64Assembler = {
 --:     append_packed_instruction = Function({ PackedOperation, Number, RegisterOrMemory }, {}),
@@ -32,6 +32,7 @@ local PACKED_OPCODES = { paddd = 0xFE, pand = 0xDB, por = 0xEB, pxor = 0xEF, pmu
 --:     append_movd_load = Function({ Number, RegisterOrMemory }, {}),
 --:     append_movd_store = Function({ MemoryOperand, Number }, {}),
 --:     append_move_immediate = Function({ RegisterOrMemory, Number }, {}),
+--:     append_movzx_byte_load = Function({ Number, MemoryOperand }, {}),
 --:     append_compare_int32_immediate = Function({ Number, Number }, {}),
 --:     append_add_pointer_immediate = Function({ Number, Number }, {}),
 --:     append_subtract_pointer_immediate = Function({ Number, Number }, {}),
@@ -151,6 +152,12 @@ function x86_64_assemblers.create_x86_64_assembler()
 		append_encoded_instruction(nil, false, 0xC7, 0, destination, false)
 		append_int32(value)
 	end
+	-- Moves one byte and makes the rest of the register 0.
+	local function append_movzx_byte_load(destination, source)
+		--: is(destination, Number); is(source, MemoryOperand)
+		--: returns()
+		append_encoded_instruction(nil, true, 0xB6, destination, source, false)
+	end
 	local function append_compare_int32_immediate(register, value)
 		--: is(register, Number); is(value, Number)
 		--: returns()
@@ -221,6 +228,7 @@ function x86_64_assemblers.create_x86_64_assembler()
 		append_movd_load = append_movd_load,
 		append_movd_store = append_movd_store,
 		append_move_immediate = append_move_immediate,
+		append_movzx_byte_load = append_movzx_byte_load,
 		append_compare_int32_immediate = append_compare_int32_immediate,
 		append_add_pointer_immediate = append_add_pointer_immediate,
 		append_subtract_pointer_immediate = append_subtract_pointer_immediate,

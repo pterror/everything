@@ -1,6 +1,6 @@
 -- What one Lua source declares, as far as the source alone says it: for code_lookup_commands.lua.
 --
--- create_source_declaration_reader({ parse_lua_source, syntax_node_children }) -> reader. Both: `parse` and `children` of syntax.lua.
+-- create_source_declaration_reader({ parse_lua_source, visit_child_syntax_nodes }) -> reader. Both: `parse` and `visit_child_syntax_nodes` of syntax.lua.
 -- reader.read_file_declarations(source) -> { file_header_comment, required_module_names, declarations, is_unparsable? }
 --   file_header_comment: the comment at the top of the file, or "". required_module_names: the texts that `require` is called with
 --   declarations: in source order, each { declared_name, declaration_kind, enclosing_name, line_number, name_first_byte, table_key_first_bytes,
@@ -18,18 +18,7 @@ local function join_annotation_lines(text)
 end
 
 local function create_source_declaration_reader(dependencies)
-	local parse_lua_source, syntax_node_children = dependencies.parse_lua_source, dependencies.syntax_node_children
-
-	local function visit_child_nodes(node, visit_node)
-		for _, field_name in ipairs(syntax_node_children[node.type]) do
-			local child = node[field_name]
-			if child and child.type then
-				visit_node(child)
-			else
-				for _, element in ipairs(child or {}) do visit_node(element) end
-			end
-		end
-	end
+	local parse_lua_source, visit_child_syntax_nodes = dependencies.parse_lua_source, dependencies.visit_child_syntax_nodes
 
 	local function read_file_declarations(source)
 		local chunk = parse_lua_source(source)
@@ -132,7 +121,7 @@ local function create_source_declaration_reader(dependencies)
 					end
 				end
 			else
-				visit_child_nodes(type_node, function(child) read_type_fields(child, enclosing_name) end)
+				visit_child_syntax_nodes(type_node, function(child) read_type_fields(child, enclosing_name) end)
 			end
 		end
 		local function read_annotation_statement(statement, annotation_node)
@@ -212,7 +201,7 @@ local function create_source_declaration_reader(dependencies)
 			elseif node_type == "Call" and node.callee.type == "Name" and node.callee.name == "require" and node.args[1] and node.args[1].type == "String" then
 				file_outline.required_module_names[#file_outline.required_module_names + 1] = node.args[1].value
 			end
-			visit_child_nodes(node, function(child) visit_code(child, enclosing_name) end)
+			visit_child_syntax_nodes(node, function(child) visit_code(child, enclosing_name) end)
 		end
 		for _, statement in ipairs(chunk.body) do visit_code(statement, "") end
 
@@ -318,10 +307,10 @@ local function create_source_declaration_reader(dependencies)
 			elseif node.type == "MethodCall" then
 				add_name(node.method.value, node.method.from)
 			end
-			visit_child_nodes(node, visit_node)
+			visit_child_syntax_nodes(node, visit_node)
 		end
 		local chunk = parse_lua_source(source)
-		if chunk then visit_child_nodes(chunk, visit_node) end
+		if chunk then visit_child_syntax_nodes(chunk, visit_node) end
 		table.sort(referenced_names, function(first, second) return first.name_first_byte < second.name_first_byte end)
 		return referenced_names
 	end

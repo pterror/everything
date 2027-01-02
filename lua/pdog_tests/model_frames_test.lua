@@ -22,7 +22,7 @@ local function create_pretended_gpu_process(device_number)
 		-- There is no process to end, and the ID 0 would mean the process group of the tests.
 		c = setmetatable({ close = function(descriptor) closed_descriptors[#closed_descriptors + 1] = descriptor end, kill = nothing, waitpid = function(process_id) return process_id, 0 end }, { __index = support.libc }),
 		memory = support.memory, architecture = "x86_64", root = support.root, now_ms = support.now_ms, log = nothing, files = support.files,
-		blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, getenv = nothing, get_shader_cache_path = nothing, on_unusable = nothing,
+		pixel_row_blender = support.pixel_row_blender, getenv = nothing, get_shader_cache_path = nothing, on_unusable = nothing,
 		socket_event_loop = { watch_descriptor = nothing, schedule = nothing },
 	})
 	local function answer(word, id, fields, descriptors)

@@ -170,6 +170,8 @@ function M.new(tools, known, options, helper_program)
 		end --: is(hear, rpc_talking.ResponseCallback)
 		talk.ask_program(function() return name, params, "" end, function(result)
 			if result.discriminator == "done" then return end
+			-- session/list and session/load only read, so a request that may or may not have arrived can just be made again.
+			if result.discriminator == "unclear" then return answered({ discriminator = "not now", error_message = result.error_message, retry_after_ms = nil }) end
 			answered(result)
 		end, hear)
 	end

@@ -56,6 +56,16 @@ function Cursor:on_pointer_entered(enter_serial)
 	self:send_cursor()
 end
 
+-- For a surface of this program that isn't the window: shows the default shape there, and keeps the window's shape for its next entry.
+function Cursor:on_pointer_entered_other_surface(enter_serial)
+	--: is(enter_serial, Number)
+	--: returns()
+	local shape, is_hidden = self.shape, self.is_hidden
+	self.shape, self.is_hidden, self.enter_serial = "default", false, enter_serial
+	self:send_cursor()
+	self.shape, self.is_hidden = shape, is_hidden
+end
+
 -- scale: Device pixels per logical pixel. The scale of a buffer is an integer, so the image is loaded for the next higher one.
 function Cursor:set_scale(scale)
 	--: is(scale, Number)

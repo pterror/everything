@@ -39,9 +39,9 @@ local floor, max, min, huge = math.floor, math.max, math.min, math.huge
 --: CollapsedMargin = { largest_positive = Number, most_negative = Number, largest_quirky = Number, ignores_quirky_margins = Boolean }
 -- top_margin, bottom_margin: those that collapse with the container's margins, unless it contains them.
 --: Flow = { leaves = List(Leaf), containers = List(Container), pending_markers = List(PendingMarker), space_below = Number, top_margin = CollapsedMargin, bottom_margin = CollapsedMargin }
--- layout_flow: gets the size of the viewport. layout_page: lays out all leaves at once in a width. get_formatting_context: by text block
+-- layout_flow: gets the size of the viewport, and a function that is called regularly. layout_page: lays out all leaves at once in a width. get_formatting_context: by text block
 -- index.
---: PageLayout = { layout_flow = Function({ Number, Number }, { Flow }), layout_page = Function({ Flow, Number }, { BoxFragment }), get_formatting_context = Function({ Number }, { inline_formatting.InlineFormattingContext }) }
+--: PageLayout = { layout_flow = Function({ Number, Number, Optional(Function({}, {})) }, { Flow }), layout_page = Function({ Flow, Number }, { BoxFragment }), get_formatting_context = Function({ Number }, { inline_formatting.InlineFormattingContext }) }
 -- An outside marker that has to be placed at the first line box of its list item. edge_x: of the list item's border box. container_depth:
 -- the number of containers up to and including the list item.
 --: PendingMarker = { marker = box_tree.Marker, edge_x = Number, is_rtl = Boolean, container_depth = Number }
@@ -405,8 +405,8 @@ function M.create(page_boxes, options)
 	-- Creates the leaves for boxes, without laying out their contents. containing_block_height: nil if it depends on the content. markers:
 	-- pending ones for the first line box. quirky_margin_container: "body" or "cell" if quirky margins are ignored at its edges, otherwise
 	-- "".
-	local function create_flow(child_boxes, width, containing_block_height, containing_style, markers, quirky_margin_container)
-		--: is(quirky_margin_container, String); is(child_boxes, List(Box)); is(width, Number); is(containing_block_height, Optional(Number)); is(containing_style, Style); is(markers, List(PendingMarker))
+	local function create_flow(child_boxes, width, containing_block_height, containing_style, markers, quirky_margin_container, pause)
+		--: is(pause, Optional(Function({}, {}))); is(quirky_margin_container, String); is(child_boxes, List(Box)); is(width, Number); is(containing_block_height, Optional(Number)); is(containing_style, Style); is(markers, List(PendingMarker))
 		--: returns(Flow)
 		local flow = { leaves = {}, containers = {}, pending_markers = {}, space_below = 0, top_margin = create_margin(false), bottom_margin = create_margin(false) }
 		--: is(flow, Flow)
@@ -475,6 +475,7 @@ function M.create(page_boxes, options)
 		local function add_box(box, x, containing_width, containing_height, parent_style)
 			--: is(box, Box); is(x, Number); is(containing_width, Number); is(containing_height, Optional(Number)); is(parent_style, Style)
 			--: returns()
+			if pause then pause() end
 			local style, box_content = box.style, box.content
 			if not box.has_own_style then
 				if box_content.discriminator == "inline" then
@@ -819,9 +820,9 @@ function M.create(page_boxes, options)
 	end
 
 	return {
-		layout_flow = function(width, height)
-			--: is(width, Number); is(height, Number)
-			return create_flow({ page_boxes.root }, width, height, page_boxes.root.style, {}, "")
+		layout_flow = function(width, height, pause)
+			--: is(width, Number); is(height, Number); is(pause, Optional(Function({}, {})))
+			return create_flow({ page_boxes.root }, width, height, page_boxes.root.style, {}, "", pause)
 		end,
 		layout_page = function(flow, width)
 			--: is(flow, Flow); is(width, Number)

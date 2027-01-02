@@ -13,7 +13,7 @@
 -- Source: the interface definitions (IDL) of the standards (https://github.com/w3c/webref), which also say what can be null. The class of
 -- each event is only in the text of the standards.
 
---: CSSStyleDeclaration = { background = String, colorScheme = String, cssText = String, overflow = String, overflowAnchor = String, marginBlock = String, marginBlockStart = String, blockSize = String, lineHeight = String, whiteSpace = String, contentVisibility = String, containIntrinsicBlockSize = String,
+--: CSSStyleDeclaration = { fontSize = String, minHeight = String, background = String, colorScheme = String, cssText = String, overflow = String, overflowAnchor = String, marginBlock = String, marginBlockStart = String, blockSize = String, lineHeight = String, whiteSpace = String, contentVisibility = String, containIntrinsicBlockSize = String,
 --:   scrollMarginBlockStart = String, display = String, width = String, height = String, border = String, cursor = String, touchAction = String, margin = String, left = String, top = String, getPropertyValue = Function({ String }, { String }), setProperty = Function({ String, String }, {}), removeProperty = Function({ String }, {}) }
 -- The computed style of an element. Lengths are in CSS pixels, such as "12.5px".
 --: ComputedStyle = { display = String, overflowY = String, paddingBottom = String, borderBottomWidth = String, gridTemplateColumns = String, rowGap = String }
@@ -54,22 +54,32 @@
 --: DOMTokenList = { contains = Function({ String }, { Boolean }), toggle = Function({ String, Boolean }, {}) }
 -- Indices count from 0. The list in `children` is updated when the document changes, the result of querySelectorAll isn't.
 --: NodeList = { length = Number, item = Function({ Number }, { Optional(Element) }) }
+--: HTMLCollection = { length = Number, item = Function({ Number }, { Optional(Element) }) }
 --: FocusOptions = { preventScroll = Optional(Boolean) }
 --: ScrollIntoViewOptions = { block = Optional(String) }
 --: ScrollToOptions = { left = Optional(Number), top = Optional(Number), behavior = Optional(String) }
---: ShowPopoverOptions = { source = Optional(Element) }
---: Element = { role = Optional(String), parentNode = Optional(EventTarget), shadowRoot = Optional(ShadowRoot), attachShadow = Function({ ShadowRootInit }, { ShadowRoot }), textContent = Optional(String), localName = String, isConnected = Boolean, closest = Function({ String }, { Optional(Element) }), matches = Function({ String }, { Boolean }), click = Function({}, {}), getAttribute = Function({ String }, { Optional(String) }), append = Function({ Element }, {}), insertAdjacentText = Function({ String, String }, {}), remove = Function({}, {}), replaceChildren = Function({ Rest(Element) }, {}), listen = NodeEvents,
---:   id = String, className = String, classList = DOMTokenList, style = CSSStyleDeclaration, hidden = Boolean, tabIndex = Number, parentElement = Optional(Element), children = NodeList, setAttribute = Function({ String, String }, {}), removeAttribute = Function({ String }, {}), contains = Function({ Optional(Element) }, { Boolean }), querySelector = Function({ String }, { Optional(Element) }), querySelectorAll = Function({ String }, { NodeList }),
---:   focus = Function({ FocusOptions }, {}), getBoundingClientRect = Function({}, { DOMRect }), setPointerCapture = Function({ Number }, {}), firstElementChild = Optional(Element), nextElementSibling = Optional(Element), previousElementSibling = Optional(Element), hasAttribute = Function({ String }, { Boolean }), getAttributeNames = Function({}, { List(String) }),
---:   insertBefore = Function({ Element, Optional(Element) }, {}), scrollIntoView = Function({ ScrollIntoViewOptions }, {}), scrollTo = Function({ ScrollToOptions }, {}), scrollBy = Function({ ScrollToOptions }, {}), showPopover = Function({ ShowPopoverOptions }, {}), hidePopover = Function({}, {}),
---:   clientLeft = Number, clientTop = Number, clientWidth = Number, clientHeight = Number, offsetTop = Number, offsetWidth = Number, offsetHeight = Number, scrollLeft = Number, scrollTop = Number, scrollWidth = Number, scrollHeight = Number }
+--: ShowPopoverOptions = { source = Optional(HTMLElement) }
+-- An element of any namespace, such as an SVG element. querySelector, closest and the like can find one of those.
+--: Element = { role = Optional(String), parentNode = Optional(EventTarget), shadowRoot = Optional(ShadowRoot), attachShadow = Function({ ShadowRootInit }, { ShadowRoot }), textContent = Optional(String), localName = String, isConnected = Boolean, closest = Function({ String }, { Optional(Element) }), matches = Function({ String }, { Boolean }), getAttribute = Function({ String }, { Optional(String) }), append = Function({ Element }, {}), insertAdjacentText = Function({ String, String }, {}), remove = Function({}, {}), replaceChildren = Function({ Rest(Element) }, {}), listen = NodeEvents,
+--:   id = String, className = String, classList = DOMTokenList, parentElement = Optional(HTMLElement), children = HTMLCollection, setAttribute = Function({ String, String }, {}), removeAttribute = Function({ String }, {}), contains = Function({ Optional(Element) }, { Boolean }), querySelector = Function({ String }, { Optional(Element) }), querySelectorAll = Function({ String }, { NodeList }),
+--:   getBoundingClientRect = Function({}, { DOMRect }), setPointerCapture = Function({ Number }, {}), firstElementChild = Optional(Element), nextElementSibling = Optional(Element), previousElementSibling = Optional(Element), hasAttribute = Function({ String }, { Boolean }), getAttributeNames = Function({}, { List(String) }),
+--:   insertBefore = Function({ Element, Optional(Element) }, {}), scrollIntoView = Function({ ScrollIntoViewOptions }, {}), scrollTo = Function({ ScrollToOptions }, {}), scrollBy = Function({ ScrollToOptions }, {}),
+--:   clientLeft = Number, clientTop = Number, clientWidth = Number, clientHeight = Number, scrollLeft = Number, scrollTop = Number, scrollWidth = Number, scrollHeight = Number }
 --: extends(Element, EventTarget)
+--: HTMLElement = { role = Optional(String), parentNode = Optional(EventTarget), shadowRoot = Optional(ShadowRoot), attachShadow = Function({ ShadowRootInit }, { ShadowRoot }), textContent = Optional(String), localName = String, isConnected = Boolean, closest = Function({ String }, { Optional(Element) }), matches = Function({ String }, { Boolean }), getAttribute = Function({ String }, { Optional(String) }), append = Function({ Element }, {}), insertAdjacentText = Function({ String, String }, {}), remove = Function({}, {}), replaceChildren = Function({ Rest(Element) }, {}), listen = NodeEvents,
+--:   id = String, className = String, classList = DOMTokenList, parentElement = Optional(HTMLElement), children = HTMLCollection, setAttribute = Function({ String, String }, {}), removeAttribute = Function({ String }, {}), contains = Function({ Optional(Element) }, { Boolean }), querySelector = Function({ String }, { Optional(Element) }), querySelectorAll = Function({ String }, { NodeList }),
+--:   getBoundingClientRect = Function({}, { DOMRect }), setPointerCapture = Function({ Number }, {}), firstElementChild = Optional(Element), nextElementSibling = Optional(Element), previousElementSibling = Optional(Element), hasAttribute = Function({ String }, { Boolean }), getAttributeNames = Function({}, { List(String) }),
+--:   insertBefore = Function({ Element, Optional(Element) }, {}), scrollIntoView = Function({ ScrollIntoViewOptions }, {}), scrollTo = Function({ ScrollToOptions }, {}), scrollBy = Function({ ScrollToOptions }, {}),
+--:   clientLeft = Number, clientTop = Number, clientWidth = Number, clientHeight = Number, scrollLeft = Number, scrollTop = Number, scrollWidth = Number, scrollHeight = Number,
+--:   style = CSSStyleDeclaration, hidden = Boolean, tabIndex = Number, title = String, dir = String, click = Function({}, {}), focus = Function({ FocusOptions }, {}), showPopover = Function({ ShowPopoverOptions }, {}), hidePopover = Function({}, {}), offsetTop = Number, offsetWidth = Number, offsetHeight = Number }
+--: extends(HTMLElement, Element)
 -- files: The chosen files if the type is "file".
 --: HTMLInputElement = { showPicker = Function({}, {}), value = String, valueAsNumber = Number, checked = Boolean, indeterminate = Boolean, files = Optional(FileList) }
 --: EyeDroppers = { new = Function({}, { { open = Function({}, { Promise({ sRGBHex = String }) }) } }) }
 --: Inputs = { of = Function({ Optional(EventTarget) }, { Optional(HTMLInputElement) }) }
 -- Positions count UTF-16 code units, from 0.
---: HTMLTextAreaElement = { value = String, selectionStart = Number, selectionEnd = Number, selectionDirection = String, setSelectionRange = Function({ Number, Number, String }, {}) }
+--: SelectionDirection = OneOf("forward", "backward", "none")
+--: HTMLTextAreaElement = { value = String, selectionStart = Number, selectionEnd = Number, selectionDirection = SelectionDirection, setSelectionRange = Function({ Number, Number, SelectionDirection }, {}) }
 --: TextAreas = { of = Function({ Optional(EventTarget) }, { Optional(HTMLTextAreaElement) }) }
 --: HTMLSelectElement = { value = String }
 --: Selects = { of = Function({ Optional(EventTarget) }, { Optional(HTMLSelectElement) }) }
@@ -128,10 +138,16 @@
 --: ShadowRootInit = { mode = String }
 --: ShadowRoot = { adoptedStyleSheets = List(CSSStyleSheet), replaceChildren = Function({ Rest(Element) }, {}) }
 --: extends(ShadowRoot, EventTarget)
+-- Fonts that a page has loaded itself. source: url("...").
+--: FontFace = { load = Function({}, { Promise(Boolean) }) }
+--: FontFaces = { new = Function({ String, String }, { FontFace }) }
+--: FontFaceSet = { add = Function({ FontFace }, {}), delete = Function({ FontFace }, {}) }
+--: CodePointStrings = { fromCodePoint = Function({ Number }, { String }) }
 --: Elements = { of = Function({ Optional(EventTarget) }, { Optional(Element) }) }
+--: HTMLElements = { of = Function({ Optional(EventTarget) }, { Optional(HTMLElement) }) }
 --: DocumentEvents = { click = Listen(ClickEvent), mousedown = Listen(MouseEvent), pointerdown = Listen(PointerEvent), pointermove = Listen(PointerEvent), pointerup = Listen(PointerEvent), pointercancel = Listen(PointerEvent), keydown = Listen(KeyboardEvent), keyup = Listen(KeyboardEvent), paste = Listen(ClipboardEvent), copy = Listen(ClipboardEvent), cut = Listen(ClipboardEvent), dragstart = Listen(DragEvent), dragend = Listen(DragEvent), dragover = Listen(DragEvent), dragleave = Listen(DragEvent), drop = Listen(DragEvent), scroll = Listen(Event), selectionchange = Listen(Event), visibilitychange = Listen(Event) }
 --: Documents = { of = Function({ Optional(EventTarget) }, { Optional(Document) }) }
---: Document = { dir = String, visibilityState = String, hasFocus = Function({}, { Boolean }), createElementNS = Function({ String, String }, { Element }), title = String, body = Element, documentElement = Element, activeElement = Optional(Element), adoptedStyleSheets = AdoptedStyleSheets, getElementById = Function({ String }, { Optional(Element) }), elementFromPoint = Function({ Number, Number }, { Optional(Element) }), execCommand = Function({ String }, {}), querySelector = Function({ String }, { Optional(Element) }), createElement = Function({ String }, { Element }), baseURI = String, listen = DocumentEvents }
+--: Document = { fonts = FontFaceSet, dir = String, visibilityState = String, hasFocus = Function({}, { Boolean }), createElementNS = Function({ String, String }, { Element }), title = String, body = HTMLElement, documentElement = HTMLElement, activeElement = Optional(Element), adoptedStyleSheets = AdoptedStyleSheets, getElementById = Function({ String }, { Optional(HTMLElement) }), elementFromPoint = Function({ Number, Number }, { Optional(Element) }), execCommand = Function({ String }, {}), querySelector = Function({ String }, { Optional(Element) }), createElement = Function({ String }, { HTMLElement }), baseURI = String, listen = DocumentEvents }
 
 -- protocol: Includes the colon. host: Includes the port, if any.
 --: Location = { protocol = String, host = String, hostname = String, pathname = String, search = String, replace = Function({ String }, {}) }
@@ -150,7 +166,8 @@
 --: FileList = { length = Number, item = Function({ Number }, { Optional(File) }) }
 -- A dropped file or folder. file(): Only for a file. createReader(): Only for a folder. readEntries() passes some entries to its callback
 -- at each call, and none at the end.
---: FileSystemEntry = { name = String, isDirectory = Boolean, file = Function({ Function({ File }, {}), Function({ Error }, {}) }, {}), createReader = Function({}, { FileSystemDirectoryReader }) }
+-- A file has file() and a folder has createReader(). No instanceof tells them apart: Chromium has no global for either interface.
+--: FileSystemEntry = { name = String, isDirectory = Boolean, file = Optional(Function({ Function({ File }, {}), Function({ Error }, {}) }, {})), createReader = Optional(Function({}, { FileSystemDirectoryReader })) }
 --: FileSystemDirectoryReader = { readEntries = Function({ Function({ List(FileSystemEntry) }, {}), Function({ Error }, {}) }, {}) }
 --: BlobPropertyBag = { type = Optional(String) }
 -- For text, pass { browser.TextEncoder.new().encode(text) }.
@@ -159,7 +176,7 @@
 --: TextEncoders = { new = Function({}, { TextEncoder }) }
 -- result: The data: URL, once readAsDataURL() has finished and "load" was reported.
 --: FileReaderEvents = { load = Listen(Event), error = Listen(Event) }
---: FileReader = { result = Optional(String), readAsDataURL = Function({ Blob }, {}), listen = FileReaderEvents }
+--: FileReader = { result = Optional(OneOf(String, ArrayBuffer)), readAsDataURL = Function({ Blob }, {}), listen = FileReaderEvents }
 --: FileReaders = { new = Function({}, { FileReader }) }
 --: URL = { href = String }
 -- new(url, base)
@@ -251,7 +268,7 @@
 -- is the current state.
 -- rootMargin, scrollMargin: By how much the visible area is extended, in the syntax of CSS margins.
 --: IntersectionObserverEntry = { target = Element, isIntersecting = Boolean, boundingClientRect = DOMRect }
---: IntersectionObserverInit = { rootMargin = Optional(String), scrollMargin = Optional(String) }
+--: IntersectionObserverInit = { root = Optional(Element), rootMargin = Optional(String), scrollMargin = Optional(String) }
 --: IntersectionObserver = { observe = Function({ Element }, {}), unobserve = Function({ Element }, {}), disconnect = Function({}, {}) }
 --: IntersectionObservers = { new = Function({ Function({ List(IntersectionObserverEntry) }, {}), Optional(IntersectionObserverInit) }, { IntersectionObserver }) }
 
@@ -289,13 +306,13 @@
 -- key: nil if the storage was cleared.
 --: StorageEvent = { key = Optional(String) }
 --: WindowEvents = { storage = Function({ Function({ StorageEvent }, {}), Optional(AddEventListenerOptions) }, {}), pagehide = Function({ Function({ Event }, {}), Optional(AddEventListenerOptions) }, {}), popstate = Listen(Event), resize = Listen(Event), online = Listen(Event), blur = Listen(Event), copy = Listen(ClipboardEvent) }
---: Window = { document = Document, location = Location, history = History, sessionStorage = Storage, localStorage = Storage, performance = Performance, navigator = Navigator, console = Console, listen = WindowEvents, unlisten = WindowEvents, innerWidth = Number, innerHeight = Number, scrollY = Number, devicePixelRatio = Number, visualViewport = Optional(VisualViewport), CSS = Css, getComputedStyle = Function({ Element }, { ComputedStyle }), parseFloat = Function({ String }, { Number }), scrollTo = Function({ Number, Number }, {}), getSelection = Function({}, { Optional(Selection) }), queueMicrotask = Function({ Function({}, {}) }, {}),
+--: Window = { FontFace = FontFaces, String = CodePointStrings, document = Document, location = Location, history = History, sessionStorage = Storage, localStorage = Storage, performance = Performance, navigator = Navigator, console = Console, listen = WindowEvents, unlisten = WindowEvents, innerWidth = Number, innerHeight = Number, scrollY = Number, devicePixelRatio = Number, visualViewport = Optional(VisualViewport), CSS = Css, getComputedStyle = Function({ Element }, { ComputedStyle }), parseFloat = Function({ String }, { Number }), scrollTo = Function({ Number, Number }, {}), getSelection = Function({}, { Optional(Selection) }), queueMicrotask = Function({ Function({}, {}) }, {}),
 --:   AudioContext = AudioContexts,
 --:   AbortController = AbortControllers, fetch = Function({ String, Optional(RequestInit) }, { Promise(Response) }), Headers = HeadersClass, WebSocket = WebSockets, crypto = Crypto, CSSStyleSheet = CSSStyleSheets, HTMLDialogElement = Dialogs, HTMLInputElement = Inputs, HTMLTextAreaElement = TextAreas, HTMLSelectElement = Selects, HTMLDetailsElement = DetailsElements, HTMLImageElement = Images, HTMLIFrameElement = IFrames, OffscreenCanvas = OffscreenCanvases, Document = Documents, HTMLAnchorElement = Anchors, HTMLVideoElement = Videos, HTMLAudioElement = Audios, ResizeObserver = ResizeObservers,
 --:   ArrayBuffer = ArrayBuffers, Int8Array = TypedArrays, Uint8Array = TypedArrays, Int16Array = TypedArrays, Uint16Array = TypedArrays, Int32Array = TypedArrays, Uint32Array = TypedArrays, Float32Array = TypedArrays,
 --:   createImageBitmap = Function({ Blob, Optional(ImageBitmapOptions) }, { Promise(ImageBitmap) }),
 --:   requestAnimationFrame = Function({ Function({ Number }, {}) }, { Number }), cancelAnimationFrame = Function({ Number }, {}),
---:   Element = Elements, IntersectionObserver = IntersectionObservers, Blob = Blobs, TextEncoder = TextEncoders, URL = Urls, Date = Dates, Intl = Intl,
+--:   Element = Elements, HTMLElement = HTMLElements, IntersectionObserver = IntersectionObservers, Blob = Blobs, TextEncoder = TextEncoders, URL = Urls, Date = Dates, Intl = Intl,
 --:   EyeDropper = Optional(EyeDroppers), matchMedia = Function({ String }, { MediaQueryList }), confirm = Function({ String }, { Boolean }), open = Function({ String, String, String }, {}), encodeURI = Function({ String }, { String }), encodeURIComponent = Function({ String }, { String }), decodeURIComponent = Function({ String }, { String }), FileReader = FileReaders,
 --:   setTimeout = Function({ Function({}, {}), Number }, { Timer }), clearTimeout = Function({ Optional(Timer) }, {}) }
 

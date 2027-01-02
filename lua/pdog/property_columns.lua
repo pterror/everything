@@ -82,7 +82,7 @@ function M.list_type_with_properties(base, names, kind_of)
 	local parts = {} --: is(parts, List(arranging.Part))
 	for i, one in ipairs(base.parts) do parts[i] = one end
 	for _, name in ipairs(names) do parts[#parts + 1] = part_of(name, kind_of) end
-	local own = { id = base.id, label = base.label, parts = parts, groups = base.groups, sort = base.sort, layout = base.layout, has_folders = base.has_folders, words_in = base.words_in, squares_by = base.squares_by } --: is(own, arranging.Kind)
+	local own = { id = base.id, label = base.label, parts = parts, groups = base.groups, sort = base.sort, layout = base.layout, has_folders = base.has_folders, can_items_have_thumbnails = base.can_items_have_thumbnails, words_in = base.words_in, squares_by = base.squares_by } --: is(own, arranging.Kind)
 	return own
 end
 

@@ -189,9 +189,7 @@ local function value_at(r, p)
 		local function ended(last, why)
 			--: is(last, Number); is(why, Optional(String))
 			--: returns(Node, Number)
-			node.entry.value_to, node.entry.end_byte, node.entry.full_end_byte, node.entry.error_message = last, last, last, why
-			for _, one in ipairs(node.comments) do r.comments[#r.comments + 1] = one end
-			return node, last + 1
+			return tree.finish_bracketed_syntax_tree_node(node, last, why, r.comments)
 		end
 		while true do
 			at = find(text, "[^ \t\r\n]", at) or #text + 1
@@ -308,33 +306,12 @@ function M.read(text, pause)
 		now.entry.value_to = max(now.entry.value_to, said_to)
 	end
 	local begins = find(text, "%S") or 0
-	-- Of the comments that wait, those that don't stand right above the line at `from` are of what the lines above are about. Where the others begin.
 	local function first_of(from)
 		--: is(from, Number)
 		--: returns(Number)
-		local first, attached = from, #waiting + 1
-		for i = #waiting, 1, -1 do
-			local one = waiting[i]
-			local _, breaks = sub(text, (one and one.to or 0) + 1, first):gsub("\n", "")
-			if not one or breaks > 1 then break end
-			first, attached = one.from, i
-		end
-		-- What a file begins with is about all of it, and stays if its first entry goes.
-		if first < begins then first, attached = from, #waiting + 1 end
-		for _ = 1, attached - 1 do
-			local one = table.remove(waiting, 1)
-			if one then
-				now.comments[#now.comments + 1] = one
-				said_to = max(said_to, one.to)
-			end
-		end
+		local first, moved_end = tree.move_detached_comments_to_syntax_tree_node(text, waiting, from, begins, now)
+		said_to = max(said_to, moved_end)
 		return first
-	end
-	local function hand_out(over)
-		--: is(over, Node)
-		--: returns()
-		for _, one in ipairs(waiting) do over.comments[#over.comments + 1] = one end
-		waiting = {}
 	end
 
 	-- From behind something to the end of its line: the comment there, or why something else is.
@@ -369,7 +346,7 @@ function M.read(text, pause)
 			local node, after = assign(r, now, at, "\n")
 			local over = node.over or now
 			local first = first_of(at - 1)
-			hand_out(now)
+			tree.move_comments_to_syntax_tree_node(now, waiting)
 			local last, why, said = finish_line(after, over)
 			if why then
 				node.node_type, node.value, node.items, node.entry.value_to, node.entry.end_byte, node.entry.full_end_byte = "mistake", sub(text, node.entry.value_from + 1, last), {}, last, last, last
@@ -396,7 +373,7 @@ function M.read(text, pause)
 			local last = line_end(text, at)
 			local node = broken(text, at, last, why or "Missing closing " .. (is_many and "]]" or "]") .. ".")
 			first_of(at - 1)
-			hand_out(now)
+			tree.move_comments_to_syntax_tree_node(now, waiting)
 			now.items[#now.items + 1] = node
 			node.over, said_to, at = now, last, last + 1
 			continue
@@ -416,7 +393,7 @@ function M.read(text, pause)
 					list.style = "tables"
 					put(r, over, key, list)
 				end
-				hand_out(list)
+				tree.move_comments_to_syntax_tree_node(list, waiting)
 				local item = tree.new("record", key.to + 1, key.to + 1)
 				item.style, item.over = "table", list
 				item.entry.start_byte, item.entry.first, item.entry.name_from, item.entry.name_to, item.entry.end_byte, item.entry.full_end_byte = at - 1, at - 1, at - 1, at - 1, closed - 1, closed - 1
@@ -441,18 +418,18 @@ function M.read(text, pause)
 				if is_last then
 					if known.style ~= "implied" then wrong = "Duplicate table." end
 					known.style = known.style == "implied" and "header" or known.style
-					hand_out(over)
+					tree.move_comments_to_syntax_tree_node(over, waiting)
 				end
 			else
 				if known then wrong = "“" .. key.name .. "” already has a value and can't be extended." end
 				known = between(key, is_last and "header" or "implied")
-				if is_last then hand_out(over) end
+				if is_last then tree.move_comments_to_syntax_tree_node(over, waiting) end
 				put(r, over, key, known)
 				known.entry.end_byte, known.entry.full_end_byte = closed - 1, closed - 1
 			end
 			on[#on + 1], over = known, known
 		end
-		hand_out(over)
+		tree.move_comments_to_syntax_tree_node(over, waiting)
 		if wrong then over.entry.error_message = over.entry.error_message or wrong end
 		now, now_on, section_from = over, on, first
 		local last, more, said = finish_line(closed, over.over or top)

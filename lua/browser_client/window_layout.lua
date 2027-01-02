@@ -24,14 +24,14 @@ local EDGE = 10
 -- Logical pixels: the least width of each part of a window with something docked, and the space between them, where they're resized.
 local LEAST_PART, BETWEEN = 120, 8
 
---: Entry = { root = browsers.Element, keep = Function({}, {}), moved = Function({}, {}), y = Number, is_shown = Boolean }
+--: Entry = { root = browsers.HTMLElement, keep = Function({}, {}), moved = Function({}, {}), y = Number, is_shown = Boolean }
 --: is_data_type(Entry)
 --: At = { x = Number, y = Number, is_filling = Boolean }
 --: Held = { pointer = Number, x = Number, y = Number, by = Function({ Number, Number }, {}), done = Function({}, {}) }
 --: Edge = { id = String, at = stacks.WindowGeometry, across = Number, down = Number }
 -- grows: it makes the window wider. grown: how wide the window became for it, while it has that; before: how wide it was.
---: Dock = { grows = Boolean, grown = Optional(Number), before = Number, root = Optional(browsers.Element), inside = browsers.Element, width = Function({}, { Number }), resized = Function({ Number }, {}), dragged = Optional(Number) }
---: Desk = { show = Function({ String, browsers.Element }, { Optional(Entry) }), dock = Function({ String, browsers.Element, Function({}, { Number }), Function({ Number }, {}), Boolean }, { Function({}, {}) }), add = Function({ String, browsers.Element, Number, Number, Optional(At) }, { Entry }), remove = Function({ String }, { Boolean }), activate = Function({ String }, {}), active = Function({}, { Optional(String) }), is_single = Function({}, { Boolean }), stands = Function({ String }, { Optional(stacks.StackedWindow) }), fill = Function({ String }, {}), move = Function({ String, browsers.PointerEvent }, { Boolean }), drag = Function({ browsers.PointerEvent }, {}), place = Function({}, {}), focus = Function({}, {}) }
+--: Dock = { grows = Boolean, grown = Optional(Number), before = Number, root = Optional(browsers.HTMLElement), inside = browsers.HTMLElement, width = Function({}, { Number }), resized = Function({ Number }, {}), dragged = Optional(Number) }
+--: Desk = { show = Function({ String, browsers.HTMLElement }, { Optional(Entry) }), dock = Function({ String, browsers.HTMLElement, Function({}, { Number }), Function({ Number }, {}), Boolean }, { Function({}, {}) }), add = Function({ String, browsers.HTMLElement, Number, Number, Optional(At) }, { Entry }), remove = Function({ String }, { Boolean }), activate = Function({ String }, {}), active = Function({}, { Optional(String) }), is_single = Function({}, { Boolean }), stands = Function({ String }, { Optional(stacks.StackedWindow) }), fill = Function({ String }, {}), move = Function({ String, browsers.PointerEvent }, { Boolean }), drag = Function({ browsers.PointerEvent }, {}), place = Function({}, {}), focus = Function({}, {}) }
 
 function M.new(browser, activated)
 	--: is(browser, browsers.Window); is(activated, Function({ Optional(String) }, {}))

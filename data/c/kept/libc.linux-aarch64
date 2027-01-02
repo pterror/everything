@@ -1,9 +1,9 @@
 Made by lua/bind/from_headers/write_bindings.lua. docs/c.md, "What is kept between starts"
 version musl 1.2.6
-entry libc musl 1.2.6 linux-aarch64 dirent.h errno.h fcntl.h limits.h netinet/in.h netinet/tcp.h poll.h signal.h spawn.h stdio.h stdlib.h string.h sys/epoll.h sys/inotify.h sys/mman.h sys/prctl.h sys/resource.h sys/file.h sys/ioctl.h sys/socket.h sys/stat.h sys/statvfs.h sys/syscall.h sys/wait.h sys/xattr.h termios.h time.h unistd.h linux/filter.h linux/landlock.h linux/netlink.h linux/seccomp.h ; data/c/LIBC/ data/c/linux/ARCH/ data/c/linux/ ; data/c/claims/libc/man-pages.claims data/c/claims/libc/syzkaller.claims data/c/claims/libc/llvm.claims data/c/claims/libc/vala.claims data/c/claims/libc/looked-up.claims ; _GNU_SOURCE=1 ;
+entry libc musl 1.2.6 linux-aarch64 dirent.h errno.h fcntl.h limits.h netinet/in.h netinet/tcp.h poll.h signal.h spawn.h stdio.h stdlib.h string.h sys/epoll.h sys/inotify.h sys/mman.h sys/prctl.h sys/resource.h sys/file.h sys/ioctl.h sys/socket.h sys/stat.h sys/statvfs.h sys/syscall.h sys/wait.h sys/xattr.h termios.h time.h unistd.h linux/filter.h linux/input.h linux/landlock.h linux/netlink.h linux/seccomp.h ; data/c/LIBC/ data/c/linux/ARCH/ data/c/linux/ ; data/c/claims/libc/man-pages.claims data/c/claims/libc/syzkaller.claims data/c/claims/libc/llvm.claims data/c/claims/libc/vala.claims data/c/claims/libc/looked-up.claims ; _GNU_SOURCE=1 ;
 file a2407ccede8e47850e8ee6af52d0f8cc2effa2e0
 input 80d090d4fd1562d4 data/c/claims/libc/llvm.claims
-input f2fde1e2da7dd41b data/c/claims/libc/looked-up.claims
+input 4089edf0ae84380d data/c/claims/libc/looked-up.claims
 input 6f456a5377228af2 data/c/claims/libc/man-pages.claims
 input 89b6cca9ad91bc9f data/c/claims/libc/syzkaller.claims
 input 19d0ad68d06d8f5d data/c/claims/libc/vala.claims
@@ -41,6 +41,7 @@ input - data/c/libc/aarch64/limits.h
 input - data/c/libc/aarch64/linux/bpf_common.h
 input - data/c/libc/aarch64/linux/const.h
 input - data/c/libc/aarch64/linux/filter.h
+input - data/c/libc/aarch64/linux/input.h
 input - data/c/libc/aarch64/linux/landlock.h
 input - data/c/libc/aarch64/linux/netlink.h
 input - data/c/libc/aarch64/linux/posix_types.h
@@ -95,6 +96,7 @@ input c7de6e52f49ea7a2 data/c/libc/limits.h
 input - data/c/libc/linux/bpf_common.h
 input - data/c/libc/linux/const.h
 input - data/c/libc/linux/filter.h
+input - data/c/libc/linux/input.h
 input - data/c/libc/linux/landlock.h
 input - data/c/libc/linux/netlink.h
 input - data/c/libc/linux/posix_types.h
@@ -141,6 +143,7 @@ input d3600b1ef1094b91 data/c/linux/aarch64/asm/types.h
 input - data/c/linux/aarch64/linux/bpf_common.h
 input - data/c/linux/aarch64/linux/const.h
 input - data/c/linux/aarch64/linux/filter.h
+input - data/c/linux/aarch64/linux/input.h
 input - data/c/linux/aarch64/linux/landlock.h
 input - data/c/linux/aarch64/linux/netlink.h
 input - data/c/linux/aarch64/linux/posix_types.h
@@ -155,6 +158,8 @@ input 4e6585d1c5fca7ac data/c/linux/asm-generic/types.h
 input 0eefe5a96df6facf data/c/linux/linux/bpf_common.h
 input 4de23dfa24b2cc5e data/c/linux/linux/const.h
 input 2b4966e725a2fa06 data/c/linux/linux/filter.h
+input 6b070e5ac9d607a5 data/c/linux/linux/input-event-codes.h
+input 11835b51b28badfa data/c/linux/linux/input.h
 input 8e38df0e406f3ff7 data/c/linux/linux/landlock.h
 input 217cc9bd1f1efbc0 data/c/linux/linux/netlink.h
 input 4aaeef7be945142c data/c/linux/linux/posix_types.h
@@ -166,11 +171,11 @@ input 742e23507aab4a72 lua/bind/argument_checks.lua
 input 2b6ad1ddfa4b730b lua/bind/binding_cache.lua
 input bb5bb781510af67a lua/bind/binding_generator.lua
 input 134bbc89a6c5d693 lua/bind/c_platform.lua
-input 7d616f98e4c34c94 lua/bind/call_plan.lua
-input 9c1bbd6b29ad02e9 lua/bind/call_plan_builder.lua
+input d0a3f675b5643775 lua/bind/call_plan.lua
+input aaf84aedcf7bba7c lua/bind/call_plan_builder.lua
 input 578ff54b07e38fb4 lua/bind/claims.lua
 input e0970bc1e1194cac lua/bind/comments.lua
-input 625c9e0d6e3340c3 lua/bind/core.lua
+input fb342238bfeb0e6f lua/bind/core.lua
 input d2bfc19c3cb3a983 lua/bind/declarations.lua
 input 3296f246213b78af lua/bind/expressions.lua
 input 97d69926de7f55c0 lua/bind/fields.lua
@@ -180,13 +185,13 @@ input d3c02bd645ba1295 lua/bind/integers.lua
 input 96a8392ffa848cfb lua/bind/library.lua
 input c1ad5f7105e289a0 lua/bind/lifetimes.lua
 input e8cbea8bc933239b lua/bind/preprocess.lua
-input 303c244911673201 lua/bind/raw.lua
+input e05ab1f0c99c0ccf lua/bind/raw.lua
 input c90a6e62bbafdabf lua/bind/raw_linux.lua
 input ada7660794d933a6 lua/bind/raw_windows.lua
 input acb75d8b6ada93c6 lua/bind/records.lua
 input d372734d9f58ee27 lua/bind/struct_calling_convention.lua
 input e87c20981c98756c lua/bind/tokens.lua
-input 367fbc78cf390d5b lua/bind/wrappers.lua
+input 65701519851fa4e0 lua/bind/wrappers.lua
 needs Bytes	
 needs Doubles	
 needs Floats	
@@ -238,9 +243,11 @@ needs getxattr	declare getxattr;
 needs inotify_add_watch	declare inotify_add_watch;kind Descriptor;
 needs inotify_init1	declare release_close;declare inotify_init1;kind Descriptor;release close;
 needs inotify_rm_watch	declare inotify_rm_watch;kind Descriptor;
+needs ioctl.EVIOCSMASK	declare ioctl_EVIOCSMASK;kind Descriptor;
 needs iovec	declare type_iovec;layout iovec;
 needs kill	declare kill;
 needs landlock_ruleset_attr	declare type_landlock_ruleset_attr;layout landlock_ruleset_attr;
+needs lchown	declare lchown;
 needs lgetxattr	declare lgetxattr;
 needs link	declare link;
 needs listen	declare listen;kind Descriptor;
@@ -271,6 +278,7 @@ needs posix_spawn_file_actions_init	declare type_posix_spawn_file_actions_t;decl
 needs posix_spawnattr_destroy	declare posix_spawnattr_destroy;kind posix_spawnattr_t;
 needs posix_spawnattr_init	declare type_posix_spawnattr_t;declare release_posix_spawnattr_destroy;declare posix_spawnattr_init;kind posix_spawnattr_t;release posix_spawnattr_destroy;
 needs posix_spawnattr_setflags	declare posix_spawnattr_setflags;kind posix_spawnattr_t;
+needs prctl.PR_SET_DUMPABLE	declare prctl_PR_SET_DUMPABLE;
 needs prctl.PR_SET_NAME	declare prctl_PR_SET_NAME;
 needs prctl.PR_SET_NO_NEW_PRIVS	declare prctl_PR_SET_NO_NEW_PRIVS;
 needs prctl.PR_SET_PDEATHSIG	declare prctl_PR_SET_PDEATHSIG;
@@ -289,12 +297,16 @@ needs renameat2	declare renameat2;kind Descriptor;
 needs rlimit	declare type_rlimit;layout rlimit;
 needs rmdir	declare rmdir;
 needs sendmsg	declare type_msghdr;declare type_iovec;declare type_cmsghdr;declare release_close;declare sendmsg;layout cmsghdr;layout iovec;layout msghdr;kind Descriptor;release close;
+needs setgid	declare setgid;
+needs setgroups	declare setgroups;
 needs setpriority	declare setpriority;
 needs setrlimit	declare type_rlimit;declare setrlimit;layout rlimit;
 needs setsid	declare setsid;
 needs setsockopt.NETLINK_ADD_MEMBERSHIP	declare setsockopt_NETLINK_ADD_MEMBERSHIP;kind Descriptor;
+needs setsockopt.SO_PASSCRED	declare setsockopt_SO_PASSCRED;kind Descriptor;
 needs setsockopt.SO_REUSEADDR	declare setsockopt_SO_REUSEADDR;kind Descriptor;
 needs setsockopt.TCP_NODELAY	declare setsockopt_TCP_NODELAY;kind Descriptor;
+needs setuid	declare setuid;
 needs setusershell	declare setusershell;
 needs setxattr	declare setxattr;
 needs sigaddset	declare type_sigset_t;declare sigaddset;layout sigset_t;
@@ -370,87 +382,94 @@ call getxattr	21294 754
 call inotify_add_watch	22049 688
 call inotify_init1	22738 668
 call inotify_rm_watch	23407 624
-call kill	24032 535
-call lgetxattr	24568 760
-call link	25329 491
-call listen	25821 594
-call listxattr	26416 778
-call llistxattr	27195 783
-call lremovexattr	27979 533
-call lseek	28513 740
-call lsetxattr	29254 876
-call lstat	30131 566
-call memfd_create	30698 717
-call mkdir	31416 619
-call open	32036 717
-call open.O_CREAT	32754 927
-call opendir	33682 549
-call pipe2	34232 856
-call poll	35089 893
-call posix_getdents	35983 964
-call posix_openpt	36948 675
-call posix_spawn	37624 1079
-call posix_spawn_file_actions_addchdir_np	38704 631
-call posix_spawn_file_actions_addclose	39336 621
-call posix_spawn_file_actions_adddup2	39958 1079
-call posix_spawn_file_actions_addopen	41038 942
-call posix_spawn_file_actions_destroy	41981 627
-call posix_spawn_file_actions_init	42609 590
-call posix_spawnattr_destroy	43200 581
-call posix_spawnattr_init	43782 555
-call posix_spawnattr_setflags	44338 682
-call prctl.PR_SET_NAME	45021 515
-call prctl.PR_SET_NO_NEW_PRIVS	45537 915
-call prctl.PR_SET_PDEATHSIG	46453 529
-call prctl.PR_SET_SECCOMP	46983 969
-call pread	47953 899
-call ptsname_r	48853 746
-call pwrite	49600 851
-call read	50452 803
-call readdir	51256 569
-call readlink	51826 701
-call realpath	52528 676
-call recvmsg	53205 1071
-call removexattr	54277 529
-call rename	54807 499
-call renameat2	55307 909
-call rmdir	56217 455
-call sendmsg	56673 1063
-call setpriority	57737 677
-call setrlimit	58415 704
-call setsid	59120 423
-call setsockopt.NETLINK_ADD_MEMBERSHIP	59544 1019
-call setsockopt.SO_REUSEADDR	60564 957
-call setsockopt.TCP_NODELAY	61522 951
-call setusershell	62474 241
-call setxattr	62716 869
-call sigaddset	63586 672
-call sigemptyset	64259 545
-call sigismember	64805 672
-call sigpending	65478 542
-call sigprocmask	66021 1038
-call sigtimedwait	67060 1118
-call socket	68179 945
-call socketpair	69125 1083
-call stat	70209 562
-call statvfs	70772 584
-call statx	71357 1055
-call strerror	72413 371
-call symlink	72785 503
-call sync	73289 225
-call syncfs	73515 511
-call syscall.SYS_ioctl	74027 921
-call syscall.SYS_landlock_create_ruleset	74949 1091
-call syscall.SYS_landlock_restrict_self	76041 799
-call syscall.SYS_pidfd_open	76841 759
-call tcgetattr	77601 715
-call tcsetwinsize	78317 703
-call tzset	79021 227
-call unlink	79249 458
-call unlockpt	79708 517
-call vhangup	80226 415
-call waitpid	80642 785
-call write	81428 754
+call ioctl.EVIOCSMASK	24032 689
+call kill	24722 535
+call lchown	25258 588
+call lgetxattr	25847 760
+call link	26608 491
+call listen	27100 594
+call listxattr	27695 778
+call llistxattr	28474 783
+call lremovexattr	29258 533
+call lseek	29792 740
+call lsetxattr	30533 876
+call lstat	31410 566
+call memfd_create	31977 717
+call mkdir	32695 619
+call open	33315 717
+call open.O_CREAT	34033 927
+call opendir	34961 549
+call pipe2	35511 856
+call poll	36368 893
+call posix_getdents	37262 964
+call posix_openpt	38227 675
+call posix_spawn	38903 1079
+call posix_spawn_file_actions_addchdir_np	39983 631
+call posix_spawn_file_actions_addclose	40615 621
+call posix_spawn_file_actions_adddup2	41237 1079
+call posix_spawn_file_actions_addopen	42317 942
+call posix_spawn_file_actions_destroy	43260 627
+call posix_spawn_file_actions_init	43888 590
+call posix_spawnattr_destroy	44479 581
+call posix_spawnattr_init	45061 555
+call posix_spawnattr_setflags	45617 682
+call prctl.PR_SET_DUMPABLE	46300 578
+call prctl.PR_SET_NAME	46879 515
+call prctl.PR_SET_NO_NEW_PRIVS	47395 915
+call prctl.PR_SET_PDEATHSIG	48311 529
+call prctl.PR_SET_SECCOMP	48841 969
+call pread	49811 899
+call ptsname_r	50711 746
+call pwrite	51458 851
+call read	52310 803
+call readdir	53114 569
+call readlink	53684 701
+call realpath	54386 676
+call recvmsg	55063 1071
+call removexattr	56135 529
+call rename	56665 499
+call renameat2	57165 909
+call rmdir	58075 455
+call sendmsg	58531 1063
+call setgid	59595 466
+call setgroups	60062 639
+call setpriority	60702 677
+call setrlimit	61380 704
+call setsid	62085 423
+call setsockopt.NETLINK_ADD_MEMBERSHIP	62509 1019
+call setsockopt.SO_PASSCRED	63529 952
+call setsockopt.SO_REUSEADDR	64482 957
+call setsockopt.TCP_NODELAY	65440 951
+call setuid	66392 466
+call setusershell	66859 241
+call setxattr	67101 869
+call sigaddset	67971 672
+call sigemptyset	68644 545
+call sigismember	69190 672
+call sigpending	69863 542
+call sigprocmask	70406 1038
+call sigtimedwait	71445 1118
+call socket	72564 945
+call socketpair	73510 1083
+call stat	74594 562
+call statvfs	75157 584
+call statx	75742 1055
+call strerror	76798 371
+call symlink	77170 503
+call sync	77674 225
+call syncfs	77900 511
+call syscall.SYS_ioctl	78412 921
+call syscall.SYS_landlock_create_ruleset	79334 1091
+call syscall.SYS_landlock_restrict_self	80426 799
+call syscall.SYS_pidfd_open	81226 759
+call tcgetattr	81986 715
+call tcsetwinsize	82702 703
+call tzset	83406 227
+call unlink	83634 458
+call unlockpt	84093 517
+call vhangup	84611 415
+call waitpid	85027 785
+call write	85813 754
 declare accept4	int32_t @accept4(int32_t, void *, void *, int32_t) __asm__("accept4");
 declare access	int32_t @access(const char *, int32_t) __asm__("access");
 declare bind	int32_t @bind(int32_t, void *, uint32_t) __asm__("bind");
@@ -490,7 +509,9 @@ declare getxattr	int64_t @getxattr(const char *, const char *, void *, uint64_t)
 declare inotify_add_watch	int32_t @inotify_add_watch(int32_t, const char *, uint32_t) __asm__("inotify_add_watch");
 declare inotify_init1	int32_t @inotify_init1(int32_t) __asm__("inotify_init1");
 declare inotify_rm_watch	int32_t @inotify_rm_watch(int32_t, int32_t) __asm__("inotify_rm_watch");
+declare ioctl_EVIOCSMASK	int32_t @ioctl_EVIOCSMASK(int32_t, int32_t, void *) __asm__("ioctl");
 declare kill	int32_t @kill(int32_t, int32_t) __asm__("kill");
+declare lchown	int32_t @lchown(const char *, uint32_t, uint32_t) __asm__("lchown");
 declare lgetxattr	int64_t @lgetxattr(const char *, const char *, void *, uint64_t) __asm__("lgetxattr");
 declare link	int32_t @link(const char *, const char *) __asm__("link");
 declare listen	int32_t @listen(int32_t, int32_t) __asm__("listen");
@@ -519,6 +540,7 @@ declare posix_spawn_file_actions_init	int32_t @posix_spawn_file_actions_init(voi
 declare posix_spawnattr_destroy	int32_t @posix_spawnattr_destroy(void *) __asm__("posix_spawnattr_destroy");
 declare posix_spawnattr_init	int32_t @posix_spawnattr_init(void *) __asm__("posix_spawnattr_init");
 declare posix_spawnattr_setflags	int32_t @posix_spawnattr_setflags(void *, int16_t) __asm__("posix_spawnattr_setflags");
+declare prctl_PR_SET_DUMPABLE	int32_t @prctl_PR_SET_DUMPABLE(int32_t, int64_t) __asm__("prctl");
 declare prctl_PR_SET_NAME	int32_t @prctl_PR_SET_NAME(int32_t, const char *) __asm__("prctl");
 declare prctl_PR_SET_NO_NEW_PRIVS	int32_t @prctl_PR_SET_NO_NEW_PRIVS(int32_t, uint64_t, uint64_t, uint64_t, uint64_t) __asm__("prctl");
 declare prctl_PR_SET_PDEATHSIG	int32_t @prctl_PR_SET_PDEATHSIG(int32_t, int64_t) __asm__("prctl");
@@ -540,12 +562,16 @@ declare rename	int32_t @rename(const char *, const char *) __asm__("rename");
 declare renameat2	int32_t @renameat2(int32_t, const char *, int32_t, const char *, uint32_t) __asm__("renameat2");
 declare rmdir	int32_t @rmdir(const char *) __asm__("rmdir");
 declare sendmsg	int64_t @sendmsg(int32_t, void *, int32_t) __asm__("sendmsg");
+declare setgid	int32_t @setgid(uint32_t) __asm__("setgid");
+declare setgroups	int32_t @setgroups(uint64_t, void *) __asm__("setgroups");
 declare setpriority	int32_t @setpriority(int32_t, uint32_t, int32_t) __asm__("setpriority");
 declare setrlimit	int32_t @setrlimit(int32_t, void *) __asm__("setrlimit");
 declare setsid	int32_t @setsid(void) __asm__("setsid");
 declare setsockopt_NETLINK_ADD_MEMBERSHIP	int32_t @setsockopt_NETLINK_ADD_MEMBERSHIP(int32_t, int32_t, int32_t, void *, uint32_t) __asm__("setsockopt");
+declare setsockopt_SO_PASSCRED	int32_t @setsockopt_SO_PASSCRED(int32_t, int32_t, int32_t, void *, uint32_t) __asm__("setsockopt");
 declare setsockopt_SO_REUSEADDR	int32_t @setsockopt_SO_REUSEADDR(int32_t, int32_t, int32_t, void *, uint32_t) __asm__("setsockopt");
 declare setsockopt_TCP_NODELAY	int32_t @setsockopt_TCP_NODELAY(int32_t, int32_t, int32_t, void *, uint32_t) __asm__("setsockopt");
+declare setuid	int32_t @setuid(uint32_t) __asm__("setuid");
 declare setusershell	void @setusershell(void) __asm__("setusershell");
 declare setxattr	int32_t @setxattr(const char *, const char *, void *, uint64_t, int32_t) __asm__("setxattr");
 declare sigaddset	int32_t @sigaddset(void *, int32_t) __asm__("sigaddset");
@@ -599,29 +625,29 @@ kind DIR	address
 kind Descriptor	number
 kind posix_spawn_file_actions_t	address
 kind posix_spawnattr_t	address
-layout cmsghdr	82183 466
-layout dirent	82650 864
-layout epoll_event	83515 1877
-layout iovec	85393 1037
-layout landlock_ruleset_attr	86431 3979
-layout msghdr	90411 2792
-layout pollfd	93204 1642
-layout rlimit	94847 739
-layout siginfo_t	95587 2295
-layout sigset_t	97883 195
-layout sock_filter	98079 1692
-layout sock_fprog	99772 995
-layout stat	100768 3062
-layout statvfs	103831 1727
-layout statx	105559 4266
-layout termios	109826 817
-layout timespec	110644 759
-layout winsize	111404 1230
+layout cmsghdr	86568 466
+layout dirent	87035 864
+layout epoll_event	87900 1877
+layout iovec	89778 1037
+layout landlock_ruleset_attr	90816 3979
+layout msghdr	94796 2792
+layout pollfd	97589 1642
+layout rlimit	99232 739
+layout siginfo_t	99972 2295
+layout sigset_t	102268 195
+layout sock_filter	102464 1692
+layout sock_fprog	104157 995
+layout stat	105153 3062
+layout statvfs	108216 1727
+layout statx	109944 4266
+layout termios	114211 817
+layout timespec	115029 759
+layout winsize	115789 1230
 release close	release_close
 release closedir	release_closedir
 release posix_spawn_file_actions_destroy	release_posix_spawn_file_actions_destroy
 release posix_spawnattr_destroy	release_posix_spawnattr_destroy
-values 112635
+values 117020
 
 -- accept4
 local core, library = ...
@@ -1481,6 +1507,28 @@ return function(fd, wd)
 	return o1
 end
 
+-- ioctl.EVIOCSMASK, which is C's ioctl
+local core, library = ...
+local C = library.find("ioctl_EVIOCSMASK")
+
+return function(fd, mask)
+	core.sweep()
+	core.handle("ioctl.EVIOCSMASK, fd", library.kinds.Descriptor, fd)
+	core.memory("ioctl.EVIOCSMASK, mask", library.layouts.Bytes, mask, 1)
+	local call = C
+	if library.callback_count > 0 or fd.cell.leads_back or mask.store.leads_back then call = core.calling(library, C, core.list(fd, mask)) end
+	core.errno[0] = 0
+	local result = call(fd.cell.pointer, 1074808211, mask.p)
+	local reason = core.last_errno()
+	if result == -1 then
+		core.raise()
+		return false, reason ~= 0 and reason or nil
+	end
+	local o1 = true
+	core.raise()
+	return o1
+end
+
 -- kill
 local core, library = ...
 local C = library.find("kill")
@@ -1493,6 +1541,29 @@ return function(pid, sig)
 	if library.callback_count > 0 then call = core.calling(library, C, core.list()) end
 	core.errno[0] = 0
 	local result = call(pid, sig)
+	local reason = core.last_errno()
+	if result == -1 then
+		core.raise()
+		return false, reason ~= 0 and reason or nil
+	end
+	local o1 = true
+	core.raise()
+	return o1
+end
+
+-- lchown
+local core, library = ...
+local C = library.find("lchown")
+
+return function(path, owner, group)
+	core.sweep()
+	core.text("lchown, path", path)
+	core.whole("lchown, owner", owner, 0, 4294967295)
+	core.whole("lchown, group", group, 0, 4294967295)
+	local call = C
+	if library.callback_count > 0 then call = core.calling(library, C, core.list(path)) end
+	core.errno[0] = 0
+	local result = call(path, owner, group)
 	local reason = core.last_errno()
 	if result == -1 then
 		core.raise()
@@ -2161,6 +2232,28 @@ return function(attr, flags)
 	return o1
 end
 
+-- prctl.PR_SET_DUMPABLE, which is C's prctl
+local core, library = ...
+local C = library.find("prctl_PR_SET_DUMPABLE")
+local state_values = { [0] = true }
+
+return function(state)
+	core.sweep()
+	core.choice("prctl.PR_SET_DUMPABLE, state", state, state_values)
+	local call = C
+	if library.callback_count > 0 then call = core.calling(library, C, core.list()) end
+	core.errno[0] = 0
+	local result = call(4, state)
+	local reason = core.last_errno()
+	if result == -1 then
+		core.raise()
+		return false, reason ~= 0 and reason or nil
+	end
+	local o1 = true
+	core.raise()
+	return o1
+end
+
 -- prctl.PR_SET_NAME, which is C's prctl
 local core, library = ...
 local C = library.find("prctl_PR_SET_NAME")
@@ -2583,6 +2676,50 @@ return function(fd, msg, flags)
 	return o1
 end
 
+-- setgid
+local core, library = ...
+local C = library.find("setgid")
+
+return function(gid)
+	core.sweep()
+	core.whole("setgid, gid", gid, 0, 4294967295)
+	local call = C
+	if library.callback_count > 0 then call = core.calling(library, C, core.list()) end
+	core.errno[0] = 0
+	local result = call(gid)
+	local reason = core.last_errno()
+	if result == -1 then
+		core.raise()
+		return false, reason ~= 0 and reason or nil
+	end
+	local o1 = true
+	core.raise()
+	return o1
+end
+
+-- setgroups
+local core, library = ...
+local C = library.find("setgroups")
+
+return function(list)
+	core.sweep()
+	core.memory("setgroups, list", library.layouts.UInt32s, list, 0)
+	local size_size = list.length
+	core.whole("setgroups, size", size_size, 0, 9007199254740991)
+	local call = C
+	if library.callback_count > 0 or list.store.leads_back then call = core.calling(library, C, core.list(list)) end
+	core.errno[0] = 0
+	local result = call(size_size, list.p)
+	local reason = core.last_errno()
+	if result == -1 then
+		core.raise()
+		return nil, reason ~= 0 and reason or nil
+	end
+	local o1 = tonumber(result)
+	core.raise()
+	return o1
+end
+
 -- setpriority
 local core, library = ...
 local C = library.find("setpriority")
@@ -2678,6 +2815,32 @@ return function(fd, level, value)
 	return o1
 end
 
+-- setsockopt.SO_PASSCRED, which is C's setsockopt
+local core, library = ...
+local C = library.find("setsockopt_SO_PASSCRED")
+local level_values = { [1] = true }
+
+return function(fd, level, value)
+	core.sweep()
+	core.handle("setsockopt.SO_PASSCRED, fd", library.kinds.Descriptor, fd)
+	core.choice("setsockopt.SO_PASSCRED, level", level, level_values)
+	core.memory("setsockopt.SO_PASSCRED, value", library.layouts.Bytes, value, 0)
+	local len_size = value.length
+	core.whole("setsockopt.SO_PASSCRED, len", len_size, 0, 4294967295)
+	local call = C
+	if library.callback_count > 0 or fd.cell.leads_back or value.store.leads_back then call = core.calling(library, C, core.list(fd, value)) end
+	core.errno[0] = 0
+	local result = call(fd.cell.pointer, level, 16, value.p, len_size)
+	local reason = core.last_errno()
+	if result == -1 then
+		core.raise()
+		return nil, reason ~= 0 and reason or nil
+	end
+	local o1 = tonumber(result)
+	core.raise()
+	return o1
+end
+
 -- setsockopt.SO_REUSEADDR, which is C's setsockopt
 local core, library = ...
 local C = library.find("setsockopt_SO_REUSEADDR")
@@ -2726,6 +2889,27 @@ return function(fd, level, value)
 		return nil, reason ~= 0 and reason or nil
 	end
 	local o1 = tonumber(result)
+	core.raise()
+	return o1
+end
+
+-- setuid
+local core, library = ...
+local C = library.find("setuid")
+
+return function(uid)
+	core.sweep()
+	core.whole("setuid, uid", uid, 0, 4294967295)
+	local call = C
+	if library.callback_count > 0 then call = core.calling(library, C, core.list()) end
+	core.errno[0] = 0
+	local result = call(uid)
+	local reason = core.last_errno()
+	if result == -1 then
+		core.raise()
+		return false, reason ~= 0 and reason or nil
+	end
+	local o1 = true
 	core.raise()
 	return o1
 end
@@ -4443,6 +4627,52 @@ return {
 }
 
 
+constant ABS_BRAKE	10
+constant ABS_CNT	64
+constant ABS_DISTANCE	25
+constant ABS_GAS	9
+constant ABS_HAT0X	16
+constant ABS_HAT0Y	17
+constant ABS_HAT1X	18
+constant ABS_HAT1Y	19
+constant ABS_HAT2X	20
+constant ABS_HAT2Y	21
+constant ABS_HAT3X	22
+constant ABS_HAT3Y	23
+constant ABS_MAX	63
+constant ABS_MISC	40
+constant ABS_MT_BLOB_ID	56
+constant ABS_MT_DISTANCE	59
+constant ABS_MT_ORIENTATION	52
+constant ABS_MT_POSITION_X	53
+constant ABS_MT_POSITION_Y	54
+constant ABS_MT_PRESSURE	58
+constant ABS_MT_SLOT	47
+constant ABS_MT_TOOL_TYPE	55
+constant ABS_MT_TOOL_X	60
+constant ABS_MT_TOOL_Y	61
+constant ABS_MT_TOUCH_MAJOR	48
+constant ABS_MT_TOUCH_MINOR	49
+constant ABS_MT_TRACKING_ID	57
+constant ABS_MT_WIDTH_MAJOR	50
+constant ABS_MT_WIDTH_MINOR	51
+constant ABS_PRESSURE	24
+constant ABS_PROFILE	33
+constant ABS_RESERVED	46
+constant ABS_RUDDER	7
+constant ABS_RX	3
+constant ABS_RY	4
+constant ABS_RZ	5
+constant ABS_SND_PROFILE	34
+constant ABS_THROTTLE	6
+constant ABS_TILT_X	26
+constant ABS_TILT_Y	27
+constant ABS_TOOL_WIDTH	28
+constant ABS_VOLUME	32
+constant ABS_WHEEL	8
+constant ABS_X	0
+constant ABS_Y	1
+constant ABS_Z	2
 constant AF_ALG	38
 constant AF_APPLETALK	5
 constant AF_ASH	18
@@ -4589,12 +4819,159 @@ constant BRKINT	2
 constant BS0	0
 constant BS1	8192
 constant BSDLY	8192
+constant BTN_0	256
+constant BTN_1	257
+constant BTN_2	258
+constant BTN_3	259
+constant BTN_4	260
+constant BTN_5	261
+constant BTN_6	262
+constant BTN_7	263
+constant BTN_8	264
+constant BTN_9	265
+constant BTN_A	304
+constant BTN_B	305
+constant BTN_BACK	278
+constant BTN_BASE	294
+constant BTN_BASE2	295
+constant BTN_BASE3	296
+constant BTN_BASE4	297
+constant BTN_BASE5	298
+constant BTN_BASE6	299
+constant BTN_C	306
+constant BTN_DEAD	303
+constant BTN_DIGI	320
+constant BTN_DPAD_DOWN	545
+constant BTN_DPAD_LEFT	546
+constant BTN_DPAD_RIGHT	547
+constant BTN_DPAD_UP	544
+constant BTN_EAST	305
+constant BTN_EXTRA	276
+constant BTN_FORWARD	277
+constant BTN_GAMEPAD	304
+constant BTN_GEAR_DOWN	336
+constant BTN_GEAR_UP	337
+constant BTN_GRIPL	548
+constant BTN_GRIPL2	550
+constant BTN_GRIPR	549
+constant BTN_GRIPR2	551
+constant BTN_JOYSTICK	288
+constant BTN_LEFT	272
+constant BTN_MIDDLE	274
+constant BTN_MISC	256
+constant BTN_MODE	316
+constant BTN_MOUSE	272
+constant BTN_NORTH	307
+constant BTN_PINKIE	293
+constant BTN_RIGHT	273
+constant BTN_SELECT	314
+constant BTN_SIDE	275
+constant BTN_SOUTH	304
+constant BTN_START	315
+constant BTN_STYLUS	331
+constant BTN_STYLUS2	332
+constant BTN_STYLUS3	329
+constant BTN_TASK	279
+constant BTN_THUMB	289
+constant BTN_THUMB2	290
+constant BTN_THUMBL	317
+constant BTN_THUMBR	318
+constant BTN_TL	310
+constant BTN_TL2	312
+constant BTN_TOOL_AIRBRUSH	324
+constant BTN_TOOL_BRUSH	322
+constant BTN_TOOL_DOUBLETAP	333
+constant BTN_TOOL_FINGER	325
+constant BTN_TOOL_LENS	327
+constant BTN_TOOL_MOUSE	326
+constant BTN_TOOL_PEN	320
+constant BTN_TOOL_PENCIL	323
+constant BTN_TOOL_QUADTAP	335
+constant BTN_TOOL_QUINTTAP	328
+constant BTN_TOOL_RUBBER	321
+constant BTN_TOOL_TRIPLETAP	334
+constant BTN_TOP	291
+constant BTN_TOP2	292
+constant BTN_TOUCH	330
+constant BTN_TR	311
+constant BTN_TR2	313
+constant BTN_TRIGGER	288
+constant BTN_TRIGGER_HAPPY	704
+constant BTN_TRIGGER_HAPPY1	704
+constant BTN_TRIGGER_HAPPY10	713
+constant BTN_TRIGGER_HAPPY11	714
+constant BTN_TRIGGER_HAPPY12	715
+constant BTN_TRIGGER_HAPPY13	716
+constant BTN_TRIGGER_HAPPY14	717
+constant BTN_TRIGGER_HAPPY15	718
+constant BTN_TRIGGER_HAPPY16	719
+constant BTN_TRIGGER_HAPPY17	720
+constant BTN_TRIGGER_HAPPY18	721
+constant BTN_TRIGGER_HAPPY19	722
+constant BTN_TRIGGER_HAPPY2	705
+constant BTN_TRIGGER_HAPPY20	723
+constant BTN_TRIGGER_HAPPY21	724
+constant BTN_TRIGGER_HAPPY22	725
+constant BTN_TRIGGER_HAPPY23	726
+constant BTN_TRIGGER_HAPPY24	727
+constant BTN_TRIGGER_HAPPY25	728
+constant BTN_TRIGGER_HAPPY26	729
+constant BTN_TRIGGER_HAPPY27	730
+constant BTN_TRIGGER_HAPPY28	731
+constant BTN_TRIGGER_HAPPY29	732
+constant BTN_TRIGGER_HAPPY3	706
+constant BTN_TRIGGER_HAPPY30	733
+constant BTN_TRIGGER_HAPPY31	734
+constant BTN_TRIGGER_HAPPY32	735
+constant BTN_TRIGGER_HAPPY33	736
+constant BTN_TRIGGER_HAPPY34	737
+constant BTN_TRIGGER_HAPPY35	738
+constant BTN_TRIGGER_HAPPY36	739
+constant BTN_TRIGGER_HAPPY37	740
+constant BTN_TRIGGER_HAPPY38	741
+constant BTN_TRIGGER_HAPPY39	742
+constant BTN_TRIGGER_HAPPY4	707
+constant BTN_TRIGGER_HAPPY40	743
+constant BTN_TRIGGER_HAPPY5	708
+constant BTN_TRIGGER_HAPPY6	709
+constant BTN_TRIGGER_HAPPY7	710
+constant BTN_TRIGGER_HAPPY8	711
+constant BTN_TRIGGER_HAPPY9	712
+constant BTN_WEST	308
+constant BTN_WHEEL	336
+constant BTN_X	307
+constant BTN_Y	308
+constant BTN_Z	309
 constant BUFSIZ	1024
+constant BUS_ADB	23
 constant BUS_ADRALN	1
 constant BUS_ADRERR	2
+constant BUS_AMD_SFH	32
+constant BUS_AMIGA	22
+constant BUS_ATARI	27
+constant BUS_BLUETOOTH	5
+constant BUS_CEC	30
+constant BUS_GAMEPORT	20
+constant BUS_GSC	26
+constant BUS_HIL	4
+constant BUS_HOST	25
+constant BUS_I2C	24
+constant BUS_I8042	17
+constant BUS_INTEL_ISHTP	31
+constant BUS_ISA	16
+constant BUS_ISAPNP	2
 constant BUS_MCEERR_AO	5
 constant BUS_MCEERR_AR	4
 constant BUS_OBJERR	3
+constant BUS_PARPORT	21
+constant BUS_PCI	1
+constant BUS_RMI	29
+constant BUS_RS232	19
+constant BUS_SDW	33
+constant BUS_SPI	28
+constant BUS_USB	3
+constant BUS_VIRTUAL	6
+constant BUS_XTKBD	18
 constant BYTE_ORDER	1234
 constant CBAUD	4111
 constant CBAUDEX	4096
@@ -4819,6 +5196,37 @@ constant ETXTBSY	26
 constant EUCLEAN	117
 constant EUNATCH	49
 constant EUSERS	87
+constant EVIOCGEFFECTS	2147763588
+constant EVIOCGID	2148025602
+constant EVIOCGKEYCODE	2148025604
+constant EVIOCGKEYCODE_V2	2150122756
+constant EVIOCGMASK	2148550034
+constant EVIOCGRAB	1074021776
+constant EVIOCGREP	2148025603
+constant EVIOCGVERSION	2147763457
+constant EVIOCREVOKE	1074021777
+constant EVIOCRMFF	1074021761
+constant EVIOCSCLOCKID	1074021792
+constant EVIOCSFF	1076905344
+constant EVIOCSKEYCODE	1074283780
+constant EVIOCSKEYCODE_V2	1076380932
+constant EVIOCSMASK	1074808211
+constant EVIOCSREP	1074283779
+constant EV_ABS	3
+constant EV_CNT	32
+constant EV_FF	21
+constant EV_FF_STATUS	23
+constant EV_KEY	1
+constant EV_LED	17
+constant EV_MAX	31
+constant EV_MSC	4
+constant EV_PWR	22
+constant EV_REL	2
+constant EV_REP	20
+constant EV_SND	18
+constant EV_SW	5
+constant EV_SYN	0
+constant EV_VERSION	65537
 constant EWOULDBLOCK	11
 constant EXDEV	18
 constant EXFULL	54
@@ -4839,6 +5247,33 @@ constant FF0	0
 constant FF1	32768
 constant FFDLY	32768
 constant FFSYNC	1052672
+constant FF_AUTOCENTER	97
+constant FF_CNT	128
+constant FF_CONSTANT	82
+constant FF_CUSTOM	93
+constant FF_DAMPER	85
+constant FF_EFFECT_MAX	87
+constant FF_EFFECT_MIN	79
+constant FF_FRICTION	84
+constant FF_GAIN	96
+constant FF_HAPTIC	79
+constant FF_INERTIA	86
+constant FF_MAX	127
+constant FF_MAX_EFFECTS	96
+constant FF_PERIODIC	81
+constant FF_RAMP	87
+constant FF_RUMBLE	80
+constant FF_SAW_DOWN	92
+constant FF_SAW_UP	91
+constant FF_SINE	90
+constant FF_SPRING	83
+constant FF_SQUARE	88
+constant FF_STATUS_MAX	1
+constant FF_STATUS_PLAYING	1
+constant FF_STATUS_STOPPED	0
+constant FF_TRIANGLE	89
+constant FF_WAVEFORM_MAX	93
+constant FF_WAVEFORM_MIN	88
 constant FILENAME_MAX	4096
 constant FILESIZEBITS	64
 constant FIOASYNC	21586
@@ -4914,6 +5349,10 @@ constant HOST_NAME_MAX	255
 constant HUPCL	1024
 constant ICANON	2
 constant ICRNL	256
+constant ID_BUS	0
+constant ID_PRODUCT	2
+constant ID_VENDOR	1
+constant ID_VERSION	3
 constant IEXTEN	32768
 constant IGNBRK	1
 constant IGNCR	128
@@ -4941,6 +5380,17 @@ constant INET6_ADDRSTRLEN	46
 constant INET_ADDRSTRLEN	16
 constant INLCR	64
 constant INPCK	16
+constant INPUT_KEYMAP_BY_INDEX	1
+constant INPUT_PROP_ACCELEROMETER	6
+constant INPUT_PROP_BUTTONPAD	2
+constant INPUT_PROP_CNT	32
+constant INPUT_PROP_DIRECT	1
+constant INPUT_PROP_MAX	31
+constant INPUT_PROP_POINTER	0
+constant INPUT_PROP_POINTING_STICK	5
+constant INPUT_PROP_PRESSUREPAD	7
+constant INPUT_PROP_SEMI_MT	3
+constant INPUT_PROP_TOPBUTTONPAD	4
 constant INT16_MAX	32767
 constant INT16_MIN	-32768
 constant INT32_MAX	2147483647
@@ -5175,6 +5625,533 @@ constant IUTF8	16384
 constant IXANY	2048
 constant IXOFF	4096
 constant IXON	1024
+constant KEY_0	11
+constant KEY_1	2
+constant KEY_102ND	86
+constant KEY_10CHANNELSDOWN	441
+constant KEY_10CHANNELSUP	440
+constant KEY_2	3
+constant KEY_3	4
+constant KEY_3D_MODE	623
+constant KEY_4	5
+constant KEY_5	6
+constant KEY_6	7
+constant KEY_7	8
+constant KEY_8	9
+constant KEY_9	10
+constant KEY_A	30
+constant KEY_AB	406
+constant KEY_ACCESSIBILITY	590
+constant KEY_ACTION_ON_SELECTION	596
+constant KEY_ADDRESSBOOK	429
+constant KEY_AGAIN	129
+constant KEY_ALL_APPLICATIONS	204
+constant KEY_ALS_TOGGLE	560
+constant KEY_ALTERASE	222
+constant KEY_ANGLE	371
+constant KEY_APOSTROPHE	40
+constant KEY_APPSELECT	580
+constant KEY_ARCHIVE	361
+constant KEY_ASPECT_RATIO	375
+constant KEY_ASSISTANT	583
+constant KEY_ATTENDANT_OFF	540
+constant KEY_ATTENDANT_ON	539
+constant KEY_ATTENDANT_TOGGLE	541
+constant KEY_AUDIO	392
+constant KEY_AUDIO_DESC	622
+constant KEY_AUTOPILOT_ENGAGE_TOGGLE	637
+constant KEY_AUX	390
+constant KEY_B	48
+constant KEY_BACK	158
+constant KEY_BACKSLASH	43
+constant KEY_BACKSPACE	14
+constant KEY_BASSBOOST	209
+constant KEY_BATTERY	236
+constant KEY_BLUE	401
+constant KEY_BLUETOOTH	237
+constant KEY_BOOKMARKS	156
+constant KEY_BREAK	411
+constant KEY_BRIGHTNESSDOWN	224
+constant KEY_BRIGHTNESSUP	225
+constant KEY_BRIGHTNESS_AUTO	244
+constant KEY_BRIGHTNESS_CYCLE	243
+constant KEY_BRIGHTNESS_MAX	593
+constant KEY_BRIGHTNESS_MENU	649
+constant KEY_BRIGHTNESS_MIN	592
+constant KEY_BRIGHTNESS_TOGGLE	431
+constant KEY_BRIGHTNESS_ZERO	244
+constant KEY_BRL_DOT1	497
+constant KEY_BRL_DOT10	506
+constant KEY_BRL_DOT2	498
+constant KEY_BRL_DOT3	499
+constant KEY_BRL_DOT4	500
+constant KEY_BRL_DOT5	501
+constant KEY_BRL_DOT6	502
+constant KEY_BRL_DOT7	503
+constant KEY_BRL_DOT8	504
+constant KEY_BRL_DOT9	505
+constant KEY_BUTTONCONFIG	576
+constant KEY_C	46
+constant KEY_CALC	140
+constant KEY_CALENDAR	397
+constant KEY_CAMERA	212
+constant KEY_CAMERA_ACCESS_DISABLE	588
+constant KEY_CAMERA_ACCESS_ENABLE	587
+constant KEY_CAMERA_ACCESS_TOGGLE	589
+constant KEY_CAMERA_DOWN	536
+constant KEY_CAMERA_FOCUS	528
+constant KEY_CAMERA_LEFT	537
+constant KEY_CAMERA_RIGHT	538
+constant KEY_CAMERA_UP	535
+constant KEY_CAMERA_ZOOMIN	533
+constant KEY_CAMERA_ZOOMOUT	534
+constant KEY_CANCEL	223
+constant KEY_CAPSLOCK	58
+constant KEY_CD	383
+constant KEY_CHANNEL	363
+constant KEY_CHANNELDOWN	403
+constant KEY_CHANNELUP	402
+constant KEY_CHAT	216
+constant KEY_CLEAR	355
+constant KEY_CLEARVU_SONAR	646
+constant KEY_CLOSE	206
+constant KEY_CLOSECD	160
+constant KEY_CNT	768
+constant KEY_COFFEE	152
+constant KEY_COMMA	51
+constant KEY_COMPOSE	127
+constant KEY_COMPUTER	157
+constant KEY_CONFIG	171
+constant KEY_CONNECT	218
+constant KEY_CONTEXTUAL_INSERT	597
+constant KEY_CONTEXTUAL_QUERY	598
+constant KEY_CONTEXT_MENU	438
+constant KEY_CONTROLPANEL	579
+constant KEY_COPY	133
+constant KEY_CUT	137
+constant KEY_CYCLEWINDOWS	154
+constant KEY_D	32
+constant KEY_DASHBOARD	204
+constant KEY_DATA	631
+constant KEY_DATABASE	426
+constant KEY_DELETE	111
+constant KEY_DELETEFILE	146
+constant KEY_DEL_EOL	448
+constant KEY_DEL_EOS	449
+constant KEY_DEL_LINE	451
+constant KEY_DICTATE	586
+constant KEY_DIGITS	413
+constant KEY_DIRECTION	153
+constant KEY_DIRECTORY	394
+constant KEY_DISPLAYTOGGLE	431
+constant KEY_DISPLAY_OFF	245
+constant KEY_DOCUMENTS	235
+constant KEY_DOLLAR	434
+constant KEY_DOT	52
+constant KEY_DOWN	108
+constant KEY_DO_NOT_DISTURB	591
+constant KEY_DUAL_RANGE_RADAR	643
+constant KEY_DVD	389
+constant KEY_E	18
+constant KEY_EDIT	176
+constant KEY_EDITOR	422
+constant KEY_EJECTCD	161
+constant KEY_EJECTCLOSECD	162
+constant KEY_EMAIL	215
+constant KEY_EMOJI_PICKER	585
+constant KEY_END	107
+constant KEY_ENTER	28
+constant KEY_EPG	365
+constant KEY_EPRIVACY_SCREEN_OFF	595
+constant KEY_EPRIVACY_SCREEN_ON	594
+constant KEY_EQUAL	13
+constant KEY_ESC	1
+constant KEY_EURO	435
+constant KEY_EXIT	174
+constant KEY_F	33
+constant KEY_F1	59
+constant KEY_F10	68
+constant KEY_F11	87
+constant KEY_F12	88
+constant KEY_F13	183
+constant KEY_F14	184
+constant KEY_F15	185
+constant KEY_F16	186
+constant KEY_F17	187
+constant KEY_F18	188
+constant KEY_F19	189
+constant KEY_F2	60
+constant KEY_F20	190
+constant KEY_F21	191
+constant KEY_F22	192
+constant KEY_F23	193
+constant KEY_F24	194
+constant KEY_F3	61
+constant KEY_F4	62
+constant KEY_F5	63
+constant KEY_F6	64
+constant KEY_F7	65
+constant KEY_F8	66
+constant KEY_F9	67
+constant KEY_FASTFORWARD	208
+constant KEY_FASTREVERSE	629
+constant KEY_FAVORITES	364
+constant KEY_FILE	144
+constant KEY_FINANCE	219
+constant KEY_FIND	136
+constant KEY_FIRST	404
+constant KEY_FISHING_CHART	641
+constant KEY_FN	464
+constant KEY_FN_1	478
+constant KEY_FN_2	479
+constant KEY_FN_B	484
+constant KEY_FN_D	480
+constant KEY_FN_E	481
+constant KEY_FN_ESC	465
+constant KEY_FN_F	482
+constant KEY_FN_F1	466
+constant KEY_FN_F10	475
+constant KEY_FN_F11	476
+constant KEY_FN_F12	477
+constant KEY_FN_F2	467
+constant KEY_FN_F3	468
+constant KEY_FN_F4	469
+constant KEY_FN_F5	470
+constant KEY_FN_F6	471
+constant KEY_FN_F7	472
+constant KEY_FN_F8	473
+constant KEY_FN_F9	474
+constant KEY_FN_RIGHT_SHIFT	485
+constant KEY_FN_S	483
+constant KEY_FORWARD	159
+constant KEY_FORWARDMAIL	233
+constant KEY_FRAMEBACK	436
+constant KEY_FRAMEFORWARD	437
+constant KEY_FRONT	132
+constant KEY_FULL_SCREEN	372
+constant KEY_G	34
+constant KEY_GAMES	417
+constant KEY_GOTO	354
+constant KEY_GRAPHICSEDITOR	424
+constant KEY_GRAVE	41
+constant KEY_GREEN	399
+constant KEY_H	35
+constant KEY_HANGEUL	122
+constant KEY_HANGUEL	122
+constant KEY_HANGUP_PHONE	446
+constant KEY_HANJA	123
+constant KEY_HELP	138
+constant KEY_HENKAN	92
+constant KEY_HIRAGANA	91
+constant KEY_HOME	102
+constant KEY_HOMEPAGE	172
+constant KEY_HP	211
+constant KEY_I	23
+constant KEY_IMAGES	442
+constant KEY_INFO	358
+constant KEY_INSERT	110
+constant KEY_INS_LINE	450
+constant KEY_ISO	170
+constant KEY_J	36
+constant KEY_JOURNAL	578
+constant KEY_K	37
+constant KEY_KATAKANA	90
+constant KEY_KATAKANAHIRAGANA	93
+constant KEY_KBDILLUMDOWN	229
+constant KEY_KBDILLUMTOGGLE	228
+constant KEY_KBDILLUMUP	230
+constant KEY_KBDINPUTASSIST_ACCEPT	612
+constant KEY_KBDINPUTASSIST_CANCEL	613
+constant KEY_KBDINPUTASSIST_NEXT	609
+constant KEY_KBDINPUTASSIST_NEXTGROUP	611
+constant KEY_KBDINPUTASSIST_PREV	608
+constant KEY_KBDINPUTASSIST_PREVGROUP	610
+constant KEY_KBD_LAYOUT_NEXT	584
+constant KEY_KBD_LCD_MENU1	696
+constant KEY_KBD_LCD_MENU2	697
+constant KEY_KBD_LCD_MENU3	698
+constant KEY_KBD_LCD_MENU4	699
+constant KEY_KBD_LCD_MENU5	700
+constant KEY_KEYBOARD	374
+constant KEY_KP0	82
+constant KEY_KP1	79
+constant KEY_KP2	80
+constant KEY_KP3	81
+constant KEY_KP4	75
+constant KEY_KP5	76
+constant KEY_KP6	77
+constant KEY_KP7	71
+constant KEY_KP8	72
+constant KEY_KP9	73
+constant KEY_KPASTERISK	55
+constant KEY_KPCOMMA	121
+constant KEY_KPDOT	83
+constant KEY_KPENTER	96
+constant KEY_KPEQUAL	117
+constant KEY_KPJPCOMMA	95
+constant KEY_KPLEFTPAREN	179
+constant KEY_KPMINUS	74
+constant KEY_KPPLUS	78
+constant KEY_KPPLUSMINUS	118
+constant KEY_KPRIGHTPAREN	180
+constant KEY_KPSLASH	98
+constant KEY_L	38
+constant KEY_LANGUAGE	368
+constant KEY_LAST	405
+constant KEY_LEFT	105
+constant KEY_LEFTALT	56
+constant KEY_LEFTBRACE	26
+constant KEY_LEFTCTRL	29
+constant KEY_LEFTMETA	125
+constant KEY_LEFTSHIFT	42
+constant KEY_LEFT_DOWN	617
+constant KEY_LEFT_UP	616
+constant KEY_LIGHTS_TOGGLE	542
+constant KEY_LINEFEED	101
+constant KEY_LINK_PHONE	447
+constant KEY_LIST	395
+constant KEY_LOGOFF	433
+constant KEY_M	50
+constant KEY_MACRO	112
+constant KEY_MACRO1	656
+constant KEY_MACRO10	665
+constant KEY_MACRO11	666
+constant KEY_MACRO12	667
+constant KEY_MACRO13	668
+constant KEY_MACRO14	669
+constant KEY_MACRO15	670
+constant KEY_MACRO16	671
+constant KEY_MACRO17	672
+constant KEY_MACRO18	673
+constant KEY_MACRO19	674
+constant KEY_MACRO2	657
+constant KEY_MACRO20	675
+constant KEY_MACRO21	676
+constant KEY_MACRO22	677
+constant KEY_MACRO23	678
+constant KEY_MACRO24	679
+constant KEY_MACRO25	680
+constant KEY_MACRO26	681
+constant KEY_MACRO27	682
+constant KEY_MACRO28	683
+constant KEY_MACRO29	684
+constant KEY_MACRO3	658
+constant KEY_MACRO30	685
+constant KEY_MACRO4	659
+constant KEY_MACRO5	660
+constant KEY_MACRO6	661
+constant KEY_MACRO7	662
+constant KEY_MACRO8	663
+constant KEY_MACRO9	664
+constant KEY_MACRO_PRESET1	691
+constant KEY_MACRO_PRESET2	692
+constant KEY_MACRO_PRESET3	693
+constant KEY_MACRO_PRESET_CYCLE	690
+constant KEY_MACRO_RECORD_START	688
+constant KEY_MACRO_RECORD_STOP	689
+constant KEY_MAIL	155
+constant KEY_MARK_WAYPOINT	638
+constant KEY_MAX	767
+constant KEY_MEDIA	226
+constant KEY_MEDIA_REPEAT	439
+constant KEY_MEDIA_TOP_MENU	619
+constant KEY_MEMO	396
+constant KEY_MENU	139
+constant KEY_MESSENGER	430
+constant KEY_MHP	367
+constant KEY_MICMUTE	248
+constant KEY_MINUS	12
+constant KEY_MIN_INTERESTING	113
+constant KEY_MODE	373
+constant KEY_MOVE	175
+constant KEY_MP3	391
+constant KEY_MSDOS	151
+constant KEY_MUHENKAN	94
+constant KEY_MUTE	113
+constant KEY_N	49
+constant KEY_NAV_CHART	640
+constant KEY_NAV_INFO	648
+constant KEY_NEW	181
+constant KEY_NEWS	427
+constant KEY_NEXT	407
+constant KEY_NEXTSONG	163
+constant KEY_NEXT_ELEMENT	635
+constant KEY_NEXT_FAVORITE	624
+constant KEY_NOTIFICATION_CENTER	444
+constant KEY_NUMERIC_0	512
+constant KEY_NUMERIC_1	513
+constant KEY_NUMERIC_11	620
+constant KEY_NUMERIC_12	621
+constant KEY_NUMERIC_2	514
+constant KEY_NUMERIC_3	515
+constant KEY_NUMERIC_4	516
+constant KEY_NUMERIC_5	517
+constant KEY_NUMERIC_6	518
+constant KEY_NUMERIC_7	519
+constant KEY_NUMERIC_8	520
+constant KEY_NUMERIC_9	521
+constant KEY_NUMERIC_A	524
+constant KEY_NUMERIC_B	525
+constant KEY_NUMERIC_C	526
+constant KEY_NUMERIC_D	527
+constant KEY_NUMERIC_POUND	523
+constant KEY_NUMERIC_STAR	522
+constant KEY_NUMLOCK	69
+constant KEY_O	24
+constant KEY_OK	352
+constant KEY_ONSCREEN_KEYBOARD	632
+constant KEY_OPEN	134
+constant KEY_OPTION	357
+constant KEY_P	25
+constant KEY_PAGEDOWN	109
+constant KEY_PAGEUP	104
+constant KEY_PASTE	135
+constant KEY_PAUSE	119
+constant KEY_PAUSECD	201
+constant KEY_PAUSE_RECORD	626
+constant KEY_PC	376
+constant KEY_PERFORMANCE	701
+constant KEY_PHONE	169
+constant KEY_PICKUP_PHONE	445
+constant KEY_PLAY	207
+constant KEY_PLAYCD	200
+constant KEY_PLAYER	387
+constant KEY_PLAYPAUSE	164
+constant KEY_POWER	116
+constant KEY_POWER2	356
+constant KEY_PRESENTATION	425
+constant KEY_PREVIOUS	412
+constant KEY_PREVIOUSSONG	165
+constant KEY_PREVIOUS_ELEMENT	636
+constant KEY_PRINT	210
+constant KEY_PRIVACY_SCREEN_TOGGLE	633
+constant KEY_PROG1	148
+constant KEY_PROG2	149
+constant KEY_PROG3	202
+constant KEY_PROG4	203
+constant KEY_PROGRAM	362
+constant KEY_PROPS	130
+constant KEY_PVR	366
+constant KEY_Q	16
+constant KEY_QUESTION	214
+constant KEY_R	19
+constant KEY_RADAR_OVERLAY	644
+constant KEY_RADIO	385
+constant KEY_RECORD	167
+constant KEY_RED	398
+constant KEY_REDO	182
+constant KEY_REFRESH	173
+constant KEY_REFRESH_RATE_TOGGLE	562
+constant KEY_REPLY	232
+constant KEY_RESERVED	0
+constant KEY_RESTART	408
+constant KEY_REWIND	168
+constant KEY_RFKILL	247
+constant KEY_RIGHT	106
+constant KEY_RIGHTALT	100
+constant KEY_RIGHTBRACE	27
+constant KEY_RIGHTCTRL	97
+constant KEY_RIGHTMETA	126
+constant KEY_RIGHTSHIFT	54
+constant KEY_RIGHT_DOWN	615
+constant KEY_RIGHT_UP	614
+constant KEY_RO	89
+constant KEY_ROOT_MENU	618
+constant KEY_ROTATE_DISPLAY	153
+constant KEY_ROTATE_LOCK_TOGGLE	561
+constant KEY_S	31
+constant KEY_SAT	381
+constant KEY_SAT2	382
+constant KEY_SAVE	234
+constant KEY_SCALE	120
+constant KEY_SCREEN	375
+constant KEY_SCREENLOCK	152
+constant KEY_SCREENSAVER	581
+constant KEY_SCROLLDOWN	178
+constant KEY_SCROLLLOCK	70
+constant KEY_SCROLLUP	177
+constant KEY_SEARCH	217
+constant KEY_SELECT	353
+constant KEY_SELECTIVE_SCREENSHOT	634
+constant KEY_SEMICOLON	39
+constant KEY_SEND	231
+constant KEY_SENDFILE	145
+constant KEY_SETUP	141
+constant KEY_SHOP	221
+constant KEY_SHUFFLE	410
+constant KEY_SIDEVU_SONAR	647
+constant KEY_SINGLE_RANGE_RADAR	642
+constant KEY_SLASH	53
+constant KEY_SLEEP	142
+constant KEY_SLOW	409
+constant KEY_SLOWREVERSE	630
+constant KEY_SOS	639
+constant KEY_SOUND	213
+constant KEY_SPACE	57
+constant KEY_SPELLCHECK	432
+constant KEY_SPORT	220
+constant KEY_SPREADSHEET	423
+constant KEY_STOP	128
+constant KEY_STOPCD	166
+constant KEY_STOP_RECORD	625
+constant KEY_SUBTITLE	370
+constant KEY_SUSPEND	205
+constant KEY_SWITCHVIDEOMODE	227
+constant KEY_SYSRQ	99
+constant KEY_T	20
+constant KEY_TAB	15
+constant KEY_TAPE	384
+constant KEY_TASKMANAGER	577
+constant KEY_TEEN	414
+constant KEY_TEXT	388
+constant KEY_TIME	359
+constant KEY_TITLE	369
+constant KEY_TOUCHPAD_OFF	532
+constant KEY_TOUCHPAD_ON	531
+constant KEY_TOUCHPAD_TOGGLE	530
+constant KEY_TRADITIONAL_SONAR	645
+constant KEY_TUNER	386
+constant KEY_TV	377
+constant KEY_TV2	378
+constant KEY_TWEN	415
+constant KEY_U	22
+constant KEY_UNDO	131
+constant KEY_UNKNOWN	240
+constant KEY_UNMUTE	628
+constant KEY_UP	103
+constant KEY_UWB	239
+constant KEY_V	47
+constant KEY_VCR	379
+constant KEY_VCR2	380
+constant KEY_VENDOR	360
+constant KEY_VIDEO	393
+constant KEY_VIDEOPHONE	416
+constant KEY_VIDEO_NEXT	241
+constant KEY_VIDEO_PREV	242
+constant KEY_VOD	627
+constant KEY_VOICECOMMAND	582
+constant KEY_VOICEMAIL	428
+constant KEY_VOLUMEDOWN	114
+constant KEY_VOLUMEUP	115
+constant KEY_W	17
+constant KEY_WAKEUP	143
+constant KEY_WIMAX	246
+constant KEY_WLAN	238
+constant KEY_WORDPROCESSOR	421
+constant KEY_WPS_BUTTON	529
+constant KEY_WWAN	246
+constant KEY_WWW	150
+constant KEY_X	45
+constant KEY_XFER	147
+constant KEY_Y	21
+constant KEY_YELLOW	400
+constant KEY_YEN	124
+constant KEY_Z	44
+constant KEY_ZENKAKUHANKAKU	85
+constant KEY_ZOOM	372
+constant KEY_ZOOMIN	418
+constant KEY_ZOOMOUT	419
+constant KEY_ZOOMRESET	420
 constant LANDLOCK_ACCESS_FS_EXECUTE	1
 constant LANDLOCK_ACCESS_FS_IOCTL_DEV	32768
 constant LANDLOCK_ACCESS_FS_MAKE_BLOCK	2048
@@ -5208,6 +6185,19 @@ constant LANDLOCK_RULE_NET_PORT	2
 constant LANDLOCK_RULE_PATH_BENEATH	1
 constant LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET	1
 constant LANDLOCK_SCOPE_SIGNAL	2
+constant LED_CAPSL	1
+constant LED_CHARGING	10
+constant LED_CNT	16
+constant LED_COMPOSE	3
+constant LED_KANA	4
+constant LED_MAIL	9
+constant LED_MAX	15
+constant LED_MISC	8
+constant LED_MUTE	7
+constant LED_NUML	0
+constant LED_SCROLLL	2
+constant LED_SLEEP	5
+constant LED_SUSPEND	6
 constant LINE_MAX	4096
 constant LITTLE_ENDIAN	1234
 constant LLONG_MIN	-9.2233720368547758e+18
@@ -5307,6 +6297,14 @@ constant MQ_PRIO_MAX	32768
 constant MREMAP_DONTUNMAP	4
 constant MREMAP_FIXED	2
 constant MREMAP_MAYMOVE	1
+constant MSC_CNT	8
+constant MSC_GESTURE	2
+constant MSC_MAX	7
+constant MSC_PULSELED	1
+constant MSC_RAW	3
+constant MSC_SCAN	4
+constant MSC_SERIAL	0
+constant MSC_TIMESTAMP	5
 constant MSG_BATCH	262144
 constant MSG_CMSG_CLOEXEC	1073741824
 constant MSG_CONFIRM	2048
@@ -5331,6 +6329,11 @@ constant MSG_ZEROCOPY	67108864
 constant MS_ASYNC	1
 constant MS_INVALIDATE	2
 constant MS_SYNC	4
+constant MT_TOOL_DIAL	10
+constant MT_TOOL_FINGER	0
+constant MT_TOOL_MAX	15
+constant MT_TOOL_PALM	2
+constant MT_TOOL_PEN	1
 constant NAME_MAX	255
 constant NCCS	32
 constant NETLINK_ADD_MEMBERSHIP	1
@@ -5855,9 +6858,28 @@ constant P_PID	1
 constant P_PIDFD	3
 string P_tmpdir	/tmp
 constant RAND_MAX	2147483647
+constant REL_CNT	16
+constant REL_DIAL	7
+constant REL_HWHEEL	6
+constant REL_HWHEEL_HI_RES	12
+constant REL_MAX	15
+constant REL_MISC	9
+constant REL_RESERVED	10
+constant REL_RX	3
+constant REL_RY	4
+constant REL_RZ	5
+constant REL_WHEEL	8
+constant REL_WHEEL_HI_RES	11
+constant REL_X	0
+constant REL_Y	1
+constant REL_Z	2
 constant RENAME_EXCHANGE	2
 constant RENAME_NOREPLACE	1
 constant RENAME_WHITEOUT	4
+constant REP_CNT	2
+constant REP_DELAY	0
+constant REP_MAX	1
+constant REP_PERIOD	1
 constant RE_DUP_MAX	255
 constant RLIMIT_AS	9
 constant RLIMIT_CORE	4
@@ -6165,6 +7187,14 @@ constant SKF_AD_VLAN_TAG_PRESENT	48
 constant SKF_AD_VLAN_TPID	60
 constant SKF_LL_OFF	-2097152
 constant SKF_NET_OFF	-1048576
+constant SND_BELL	1
+constant SND_CLICK	0
+constant SND_CNT	8
+constant SND_MAX	7
+constant SND_PROFILE_RING	2
+constant SND_PROFILE_SILENT	0
+constant SND_PROFILE_VIBRATE	1
+constant SND_TONE	2
 constant SOCK_BUF_LOCK_MASK	3
 constant SOCK_CLOEXEC	524288
 constant SOCK_DCCP	6
@@ -6337,10 +7367,37 @@ constant SVE_VL_MIN	16
 constant SVE_VQ_BYTES	16
 constant SVE_VQ_MAX	512
 constant SVE_VQ_MIN	1
+constant SW_CAMERA_LENS_COVER	9
+constant SW_CNT	18
+constant SW_DOCK	5
+constant SW_FRONT_PROXIMITY	11
+constant SW_HEADPHONE_INSERT	2
+constant SW_JACK_PHYSICAL_INSERT	7
+constant SW_KEYPAD_SLIDE	10
+constant SW_LID	0
+constant SW_LINEIN_INSERT	13
+constant SW_LINEOUT_INSERT	6
+constant SW_MACHINE_COVER	16
+constant SW_MAX	17
+constant SW_MICROPHONE_INSERT	4
+constant SW_MUTE_DEVICE	14
+constant SW_PEN_INSERTED	15
+constant SW_RADIO	3
+constant SW_RFKILL_ALL	3
+constant SW_ROTATE_LOCK	12
+constant SW_TABLET_MODE	1
+constant SW_USB_INSERT	17
+constant SW_VIDEOOUT_INSERT	8
 constant SYMLOOP_MAX	40
 constant SYNC_FILE_RANGE_WAIT_AFTER	4
 constant SYNC_FILE_RANGE_WAIT_BEFORE	1
 constant SYNC_FILE_RANGE_WRITE	2
+constant SYN_CNT	16
+constant SYN_CONFIG	1
+constant SYN_DROPPED	3
+constant SYN_MAX	15
+constant SYN_MT_REPORT	2
+constant SYN_REPORT	0
 constant SYSCALL_DISPATCH_FILTER_ALLOW	0
 constant SYSCALL_DISPATCH_FILTER_BLOCK	1
 constant SYS_SECCOMP	1

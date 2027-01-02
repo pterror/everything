@@ -3,6 +3,8 @@
 import { bytes_from_text, text_from_bytes } from "../web/bytes.js";
 import * as encodings_ from "../unicode/encodings.js";
 import { binary_string_from_bytes } from "../unicode/encoding_detection.js";
+import { create_content_from_text } from "../ui/text_field.js";
+/** @typedef {import("../text/piece_tree.js").PieceTree} Version A version of the text of a field, see page/ui/text_field.js. */
 
 /** @typedef {{ mark: string, ends: string }} Form */
 /** @typedef {import("../unicode/encodings.js").EncodingInfo} Written */
@@ -25,10 +27,12 @@ function whole_of(bytes) {
 /**
  * @param {string} bytes
  * @param {string | undefined} language
- * @param {number | undefined} most
+ * @param {number} [most]
  * @returns {[string | undefined, boolean]}
  */
 export function recognized(bytes, language, most) {
+	// The header of a Ren'Py archive, which opens as a folder: as in lua/pdog/text_files.lua.
+	if (/^RPA-[23]\.0 [0-9a-fA-F]/.test(bytes)) return [undefined, false];
 	if (is_text(most === undefined ? bytes : whole_letters(bytes, most))) return ["utf-8", false];
 	const all = bytes_from_text(bytes), is_whole = most === undefined || all.length < most, even = is_whole ? all : all.subarray(0, all.length - all.length % 2);
 	const marked = MARKS.find(([, a, b]) => all[0] === a && all[1] === b)?.[0];
@@ -118,10 +122,10 @@ export function write(text, form) {
 
 // The size of the parts in which a long file is read (bytes), so that no response has all of it. The text is a single string in a page.
 export const PART = 8 * 2 ** 20;
-/** Always false, because lua/pdog/shared_folder.lua doesn't offer pages to write a file in parts. @param {string} _content */
+/** Always false, because lua/pdog/shared_folder.lua doesn't offer pages to write a file in parts. @param {Version} _content */
 export const is_long = (_content) => false;
 
-/** @typedef {{ content: string, form: Form, written: Written, id: string, is_guess: boolean, sample: string }} Read */
+/** @typedef {{ content: Version, form: Form, written: Written, id: string, is_guess: boolean, sample: string }} Read */
 /** @typedef {{ id: string | undefined, is_guess: boolean, language: string | undefined }} ToRead */
 /** @typedef {"more" | "again" | "none"} Added */
 
@@ -146,7 +150,7 @@ export function reader(to_read) {
 		const [text, written] = decoded(all, id);
 		if (!is_text(text)) return "none";
 		const [content, form] = read(text);
-		done = { content, form, written, id, is_guess, sample: sample(all) };
+		done = { content: create_content_from_text(content), form, written, id, is_guess, sample: sample(all) };
 		return "more";
 	}
 	return {
@@ -166,12 +170,12 @@ export function reader(to_read) {
 		},
 		next_id: () => "utf-8",
 		/** @returns {Read} */
-		finish: () => done ?? { content: "", form: { mark: "", ends: "\n" }, written: unwritten("utf-8"), id: "utf-8", is_guess: false, sample: "" },
+		finish: () => done ?? { content: create_content_from_text(""), form: { mark: "", ends: "\n" }, written: unwritten("utf-8"), id: "utf-8", is_guess: false, sample: "" },
 	};
 }
 
 /**
- * @param {string} content
+ * @param {Version} content
  * @param {Form} form
  * @param {Written} written
  * @returns {() => [string | undefined, Wrong | undefined]}
@@ -181,7 +185,7 @@ export function writer(content, form, written) {
 	return () => {
 		if (!is_first) return [undefined, undefined];
 		is_first = false;
-		const [bytes, letter, line] = encoded(write(content, form), written);
+		const [bytes, letter, line] = encoded(write(content.piece, form), written);
 		return [bytes, bytes === undefined ? { letter: letter ?? "", line: line ?? 1 } : undefined];
 	};
 }
@@ -235,10 +239,10 @@ export function digest(text) {
 	return last.digest;
 }
 
-/** The same for a Version of page/ui/text_field.js, which is a string. */
-export const digest_of = digest;
-/** @param {string} said @param {string} content */
-export const is_of = (said, content) => said === content || said === digest(content);
+/** @param {Version} content */
+export const digest_of = (content) => digest(content.piece);
+/** @param {string} said @param {Version} content */
+export const is_of = (said, content) => said === content.piece || said === digest(content.piece);
 
 /** @param {string} said @param {string} text */
 export function is_digest_of(said, text) { return said === digest(text); }

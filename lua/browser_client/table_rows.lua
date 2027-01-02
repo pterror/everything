@@ -20,7 +20,7 @@ local things = require("ui.page_description")
 
 local M = {}
 
---: local Element = browsers.Element
+--: local HTMLElement = browsers.HTMLElement
 --: local Table = things.TableElement
 --: local Wanted = markup.Element
 -- index: of the line in the table, from 1. is_unseen: made without what costs something to get (ui.page_description' Table).
@@ -28,9 +28,9 @@ local M = {}
 -- top: of the line below the header (CSS pixels). first: index of the first line that is whole on the screen.
 --: Place = { id = String, index = Number, top = Number, first = Number }
 -- height: when it was near the last time; nil if it never was. stands: the size that the browser has instead of laying it out, "" for none. reader: of which lines are in it.
---: Group = { node = Element, lines = Optional(List(Line)), is_near = Boolean, names = String, height = Optional(Number), stands = Optional(String), reader = changes.ChangeReader }
+--: Group = { node = HTMLElement, lines = Optional(List(Line)), is_near = Boolean, names = String, height = Optional(Number), stands = Optional(String), reader = changes.ChangeReader }
 --: Ids = { all = List(String), is_here = Boolean }
---: Options = { browser = browsers.Window, matcher = matching.Matcher, when_idle = Function({ Function({}, {}) }, {}), table = Element, port = ports.Port, el = Table, make = Function({ String, Number, Boolean }, { Wanted }), soon = Function({}, {}), shown = Function({}, {}) }
+--: Options = { browser = browsers.Window, matcher = matching.Matcher, when_idle = Function({ Function({}, {}) }, {}), table = HTMLElement, port = ports.Port, el = Table, make = Function({ String, Number, Boolean }, { Wanted }), soon = Function({}, {}), shown = Function({}, {}) }
 --: is_data_type(Options)
 
 -- About as many lines in a group.
@@ -52,8 +52,8 @@ local function group_at(self, index)
 end
 
 local function add(self, node)
-	--: is(self, Rows); is(node, Element)
-	--: returns(Element)
+	--: is(self, Rows); is(node, HTMLElement)
+	--: returns(HTMLElement)
 	local group = { node = node, lines = nil, is_near = false, names = "", height = nil, stands = nil, reader = changes.create_change_reader(self.soon) } --: is(group, Group)
 	self.groups[#self.groups + 1] = group
 	self.sight.observe(node)
@@ -294,7 +294,7 @@ function M.new(o)
 	-- later: the next of those that aren't near to be brought up to date; nil if all are. held: where to go, while it isn't known yet where that is, or its lines aren't here. stood: the line that it stood at last.
 	local self = setmetatable({ browser = browser, matcher = o.matcher, when_idle = o.when_idle, table = node, port = o.port, el = o.el, make = o.make, soon = o.soon, shown = o.shown, groups = groups, lines = lines, sight = sight, size = SIZE, wide = 1, each = 30, width = 0,
 		later = nil, marked = nil, held = nil, stood = nil, going = changes.create_change_reader(o.soon), watcher = nil, is_closed = false }, Rows)
-	--: is(self.later, Optional(Number)); is(self.marked, Optional(Element)); is(self.held, Optional(Place)); is(self.stood, Optional(String)); is(self.watcher, Optional(browsers.ResizeObserver))
+	--: is(self.later, Optional(Number)); is(self.marked, Optional(HTMLElement)); is(self.held, Optional(Place)); is(self.stood, Optional(String)); is(self.watcher, Optional(browsers.ResizeObserver))
 	seen = function(entries)
 		for _, entry in ipairs(entries) do
 			for _, group in ipairs(self.groups) do
@@ -311,7 +311,7 @@ function M.new(o)
 	end
 	local there = node.querySelectorAll("tbody")
 	for i = 0, there.length - 1 do
-		local one = there.item(i)
+		local one = browser.HTMLElement.of(there.item(i))
 		if one then add(self, one) end
 	end
 	-- Whoever scrolls by hand doesn't want to go anywhere else any more.
@@ -350,10 +350,10 @@ end
 
 function Rows:node(id)
 	--: is(id, String)
-	--: returns(Optional(Element))
+	--: returns(Optional(HTMLElement))
 	local line = self.lines[id]
 	local group = line and group_at(self, line.index)
-	return line and group and group.node.children.item((line.index - 1) % self.size) or nil
+	return line and group and self.browser.HTMLElement.of(group.node.children.item((line.index - 1) % self.size)) or nil
 end
 
 function Rows:forget_heights()
@@ -506,7 +506,7 @@ end
 
 function Rows:reveal(id, first)
 	--: is(id, String); is(first, Optional(Number))
-	--: returns(Optional(Element))
+	--: returns(Optional(HTMLElement))
 	local index, is_there = self.el.item_source.find_index_of(id)
 	local group = index and group_at(self, index)
 	if not index or not is_there or not group then return nil end
@@ -522,7 +522,7 @@ function Rows:reveal(id, first)
 end
 
 function Rows:mark(node)
-	--: is(node, Optional(Element))
+	--: is(node, Optional(HTMLElement))
 	--: returns()
 	local before = self.marked
 	if before and before ~= node then

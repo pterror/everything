@@ -16,6 +16,7 @@ local marks = require("resource_annotations.mark")
 local pages = require("pages.page")
 local results = require("results")
 local things = require("resource_annotations.combined_shelf")
+local percent_encoding = require("web.percent_encoding")
 
 local M = {}
 
@@ -39,7 +40,7 @@ local function split(note)
 	--: is(note, String)
 	--: returns(String, String)
 	local name, key = note:match("^([^\t]*)\t(.*)$")
-	return http.percent_decode(name or ""), key or ""
+	return percent_encoding.decode(name or ""), key or ""
 end
 
 -- told: what was found, or that it's gone.

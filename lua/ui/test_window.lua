@@ -9,9 +9,8 @@ local input_handlers = require("ui.input")
 local persistent_state = require("ui.persistent_state")
 local memory = require("bind.memory")
 local raster_painter = require("draw.raster")
---: local vector_operation_interface = require("vector_operations.vector_operation_interface")
---: local premultiplied_source_over_blending = require("draw.premultiplied_source_over_blending")
 local element_tree = require("ui.element_tree")
+--: local pixel_row_blenders = require("draw.pixel_row_blender")
 
 local M = {}
 
@@ -23,10 +22,10 @@ local M = {}
 --:   user_preferences = elements.UserPreferences, glyphs = glyphs.GlyphImages, memory = memory.Memory, ui_state = persistent_state.UiState,
 --:   create_root_element = Function({ String }, { elements.Element }), width = Number, height = Number, scale = Optional(Number), clock = TestClock,
 --:   process_external_input = Optional(Function({}, { Boolean })), should_focus_first_element = Optional(Boolean),
---:   blend_premultiplied_pixels_source_over = vector_operation_interface.PixelRowOperationFunction,
+--:   pixel_row_blender = pixel_row_blenders.PixelRowBlender,
 --: }
 --: is_data_type(TestWindowOptions)
---: extends(TestWindowOptions, premultiplied_source_over_blending.PremultipliedSourceOverBlendingHolder)
+--: extends(TestWindowOptions, pixel_row_blenders.PixelRowBlenderHolder)
 --: PressModifiers = { is_shift_pressed = Optional(Boolean), is_ctrl_pressed = Optional(Boolean), is_alt_pressed = Optional(Boolean), is_touch = Optional(Boolean) }
 
 local TestWindow = {}
@@ -46,7 +45,7 @@ function M.new(options)
 		read_text = function(selection_name, callback) callback(copied[selection_name]) end,
 	})
 	local self = setmetatable({ ui = ui, input = input, clock = clock, copied = copied, came = options.process_external_input, glyphs = options.glyphs,
-		surface = raster_painter.create_surface(options.memory, math.ceil(options.width * scale), math.ceil(options.height * scale), options.blend_premultiplied_pixels_source_over) }, TestWindow)
+		surface = raster_painter.create_surface(options.memory, math.ceil(options.width * scale), math.ceil(options.height * scale), options.pixel_row_blender) }, TestWindow)
 	self:process_pending_changes()
 	return self
 end

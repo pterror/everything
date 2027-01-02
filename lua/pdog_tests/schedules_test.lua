@@ -19,14 +19,6 @@ function TASKS.cron(world)
 end
 local tests = neighbors.each(support, TASKS, require("pdog_tests.task_checks"))
 
-local function in_a_world(f)
-	return function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() f(world, support.eq) end, support.traceback)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
 local tasks = require("schedules.task")
 local function join(list, field)
 	local all = {}
@@ -46,7 +38,7 @@ local function task_with(world, runs, since, due)
 	end }
 end
 
-tests.failures_and_what_nobody_knows = in_a_world(function(world, eq)
+tests.failures_and_what_nobody_knows = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local function verdict(...)
 		local runs = { ... }
 		local told = world.value(function(hear) return tasks.find_failures(world.tools, task_with(world, runs), hear) end)
@@ -63,7 +55,7 @@ tests.failures_and_what_nobody_knows = in_a_world(function(world, eq)
 	eq(world.ask(function(told) return tasks.find_failures(world.tools, {}, told) end).discriminator, "failed")
 end)
 
-tests.missed_times_and_what_nobody_knows = in_a_world(function(world, eq)
+tests.missed_times_and_what_nobody_knows = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local function verdict(runs, since, due, to)
 		local told = world.value(function(hear) return tasks.find_missed(task_with(world, runs, since, due), { from_unix_seconds = 0, to_unix_seconds = to }, 5, hear) end)
 		return told.discriminator .. " " .. (told.count_due or join(told.due) .. (told.unknown and "; " .. join(told.unknown) or ""))
@@ -85,7 +77,7 @@ tests.missed_times_and_what_nobody_knows = in_a_world(function(world, eq)
 end)
 
 -- What cronie, and Debian's cron, which doesn't say when something ends, write by syslog.
-tests.what_a_log_of_cron_says = in_a_world(function(world, eq)
+tests.what_a_log_of_cron_says = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local now = math.floor(world.tools.now_unix_seconds() / 60) * 60 - 3600
 	local zone = assert(require("schedules.local_times")(UTC))
 	local report = "trap 'logger -t cron-ended \"$$ $?\"' EXIT; "
@@ -156,7 +148,7 @@ function tests.lines_of_a_crontab()
 end
 
 -- A made-up crontab, and a log that has nothing in it. Each line is changed only by carrying out what was shown.
-tests.noting_how_runs_end = in_a_world(function(world, eq)
+tests.noting_how_runs_end = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local own, empty = world.directory(), world.directory()
 	empty.write("cron.log", "")
 	local log = require("logs.syslog_files")({ tools = world.tools, folder = world.folder(empty.path), name = "cron.log", zone = assert(require("schedules.local_times")(UTC)) })
@@ -220,7 +212,7 @@ tests.noting_how_runs_end = in_a_world(function(world, eq)
 end)
 
 -- The shell writes what the log is searched for: with a `logger` that only prints it.
-tests.what_the_line_notes = in_a_world(function(world, eq)
+tests.what_the_line_notes = neighbors.create_test_in_new_neighbors_world(support, function(world, eq)
 	local own = world.directory()
 	own.write("tab", "0 3 * * * exit 3\n")
 	local log = require("logs.syslog_files")({ tools = world.tools, folder = world.folder(own.path), name = "none", zone = assert(require("schedules.local_times")(UTC)) })

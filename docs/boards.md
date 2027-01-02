@@ -1,8 +1,8 @@
 # Boards
 
 A board (also called a canvas or whiteboard) holds items and lines on a plane. The user asked for Excalidraw and tldraw files and "our own infinite and/or finite
-canvas". `.excalidraw` and `.canvas` (JSON Canvas) files are opened and edited in place, in windows and in the page. A format of our own is optional for now.
-tldraw isn't built. Collaboration isn't planned, but every change is data, so it could be sent elsewhere later.
+canvas". `.excalidraw`, `.tldr` (tldraw) and `.canvas` (JSON Canvas) files are opened and edited in place, in windows and in the page. A format of our own is
+optional for now. Collaboration isn't planned, but every change is data, so it could be sent elsewhere later.
 
 ## Design
 
@@ -11,7 +11,9 @@ tldraw isn't built. Collaboration isn't planned, but every change is data, so it
 - **An edit states the new value for one item.** Changes to other items that follow from it (lines that hold on to a moved item, what is in a frame) are more edits,
   made only in `boards/dependent_edits.lua`, so whoever receives edits needs no rules.
 - **A format only reads and writes.** Writing changes only the bytes of what differs, so what the app doesn't understand is kept. A format lists what it can store
-  (`supported_features`); JSON Canvas has no shapes, strokes or rotation, so those tools aren't offered there.
+  (`supported_features`); JSON Canvas has no shapes, strokes or rotation, so those tools aren't offered there. If it can only store certain colors and sizes,
+  `boards/storage_limits.lua` replaces others with the nearest ones when an edit is made, so what is shown is what will be saved.
+- **A board can have pages.** One is shown at a time. Undoing a change on another page shows that page.
 - **Unsaved changes are edits,** applied to whatever is in the file, also after another program changed it. A board and its text can't have unsaved changes at once.
 - **In the page the computer reads the file** and sends the board as JSON: the readers work with byte positions, which JavaScript strings don't have.
 - **No spatial index:** going through 20,000 items to find the visible ones takes 0.07 ms.
@@ -50,6 +52,8 @@ Measured with 20,000 items:
 - Opening takes about 350 ms, in slices of about 4 ms. Saving after all of them were changed takes 2.5 s, after four were changed 0.9 s.
 - After a save the board is read again and all of it is drawn anew; the heap reaches about 400 MB meanwhile.
 - All unsaved edits are written out again each time the window's state is kept, about 130 ms.
+- Laying out text takes about 1 KB of memory for each character. So of each text only the first 50,000 characters are shown, and if more than 200 kB of text is
+  visible at once, the texts behind are drawn as bars (`boards/displayed_text.lua`). A `.tldr` file with one text of 14 MB takes 320 MB instead of 2.5 GB.
 - A step with more than 2,000 edits can't be undone after a restart, though its result is kept.
 
 ## Excalidraw
@@ -72,6 +76,37 @@ Kept in the file, but shown or handled differently from Excalidraw:
 - Pictures are embedded as `data:` URLs, which adds a third to their size. Other files can't be embedded; a pasted one becomes a rectangle with a link.
 - Excalidraw drops element types it doesn't know, so the app never writes one of its own.
 - Not read: libraries (`.excalidrawlib`), drawings in Markdown (Obsidian's plugin), PNG and SVG exports.
+
+## tldraw
+
+tldraw's license doesn't allow taking over its code. It was only read for facts about the format, and `boards/tldraw/` was written independently. The npm package
+`tldraw` 5.7.0 was used for tests: it accepted all files that the app wrote in tests with random edits of files of seven versions.
+
+- **A `.tldr` file** is JSON with `tldrawFileFormatVersion` (1), a `schema` and a list of `records`: pages, shapes, bindings and assets. Shapes are positioned
+  relative to their parent, rotated around their top left corner, and ordered by strings that are compared byte by byte (`order_keys.lua`).
+- **Each type of record has its own version.** `schema` lists them (`recordVersions` in old files, `sequences` in new ones). tldraw refuses the whole file if a
+  record has an unknown field or lacks one, so a new item gets exactly the fields that the file's versions have (`record_formats.lua`). A file with a newer
+  version than `KNOWN_VERSIONS` is shown, but can't be changed. For a new version of tldraw, its changes go into that file.
+- **What differs between versions:** text is plain, later nested JSON (`rich_text.lua`); the points of strokes are JSON, later base64 (`encoded_points.lua`);
+  attached arrow ends are in the arrow, later in binding records.
+- **Files of tldraw 1** (`document.pages`) are converted in memory. They keep their bytes until a change is saved; then the file has the current format.
+- An arrow that is attached to a shape ends at its outline. tldraw doesn't store that point, so the app computes it (`arrow_geometry.lua`).
+
+Kept in the file, but shown or handled differently from tldraw:
+
+| In the file | In the app |
+|---|---|
+| videos, images that are only on the web | a placeholder; nothing is loaded from the web |
+| hand-drawn look, hatching, pen pressure | clean lines, even fills in the average color of the hatching |
+| fonts, and bold, lists or links in parts of a text | plain text in our font at the same size |
+| frames that cut off their contents | all of each item is shown |
+| arrowheads other than the usual arrow, arrow text beside the middle | a simple arrowhead, the text in the middle |
+| highlighter | one layer with opacity 0.5; tldraw draws one behind and one in front of everything |
+| images cut out as circles | rectangles |
+
+- The app reports these as `display_losses` (not shown at all) and `display_differences`.
+- Pages can't be created, renamed or deleted. Changing a text keeps the formatting of its unchanged paragraphs.
+- Not read: tldraw's clipboard format, and the drawings in its PNG and SVG exports.
 
 ## Files and addresses on a board
 
@@ -99,7 +134,3 @@ preview. Relative paths in a JSON Canvas start at the vault (the closest folder 
 
 - Controls for stacking order, dashes and rounded corners, and typing an item's text in place.
 - "Save as Excalidraw drawing" for a picture with what is drawn on it (the picture embedded), and "Save as picture" for a board, which flattens it.
-- **tldraw.** A `.tldr` file is JSON with `tldrawFileFormatVersion`, a `schema` and a flat list of `records` (tldraw's `file.ts`). A reader needs pages (show one at
-  a time), shapes positioned relative to their parent, bindings and assets as records, text as nested JSON, and strokes as base64 of 16-bit differences
-  (`TLDrawShape.ts`). Each record type has a version and tldraw migrates old files on load, so we would edit only the newest versions and show others read-only.
-  That is most of the work, and it continues with each release. Reading and converting comes before editing in place.

@@ -47,7 +47,7 @@ local NOBODY = { file = "", places = {} }
 return function(outside)
 	--: is(outside, Outside)
 	local core = make_core(outside)
-	local bind = { memory = core.memory, count = core.count, core = core, find_uint32_memory_address = core.find_uint32_memory_address }
+	local bind = { memory = core.memory, count = core.count, core = core, find_uint32_memory_address = core.find_uint32_memory_address, find_bytes_memory_address = core.find_bytes_memory_address }
 	local function problem(file, message)
 		--: is(file, String); is(message, String)
 		return { { file = file, from = 1, to = 1, message = message, places = {} } }

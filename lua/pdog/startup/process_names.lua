@@ -14,6 +14,7 @@ local APP = "pdog"
 -- What a helper's name has after "pdog-": at most 10 bytes.
 local HELPERS = {
 	["pdog/index_start"] = "idx",
+	["pdog/startup/folder_server"] = "web",
 	["annotated_lua/page_companion"] = "page",
 	["pdog/startup/installed_software_worker"] = "apps",
 	["pdog/startup/screenshot_qoi_encoding_worker"] = "qoi",

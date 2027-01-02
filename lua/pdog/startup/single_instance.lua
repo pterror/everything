@@ -2,6 +2,7 @@
 --
 --   passing(outside) -> what this start is to do, as nobody else did it. Where it's done, or was called wrongly, the process has ended by then (nil is only for the checker, which can't say that). outside:
 --     root: the folder with lua/, native/ and data/. arguments: those of the command line, without the program. is_linux: whether this is Linux
+--     processor_architecture_name: as the folders of native/ name it, such as "x86_64"
 --     few(process_name) -> what is there with the C library alone. process_name: nil: the process keeps the one it has
 --     getenv(name). exit(status): doesn't return. execute(line) -> the status of a command of the system's shell, 0: it went well. read_file(path) -> the content, or nil and why
 --     read_input(): all of the standard input. write(text), write_error(text): at once, to the standard output and the standard error
@@ -21,6 +22,7 @@ local memories = require("bind.memory")
 --:   root = String,
 --:   arguments = List(String),
 --:   is_linux = Boolean,
+--:   processor_architecture_name = String,
 --:   few = Function({ Optional(String) }, { Few }),
 --:   getenv = Function({ String }, { Optional(String) }),
 --:   exit = Function({ Number }, {}),
@@ -89,7 +91,7 @@ local function passing(outside)
 		elseif shares or changes then on_web, can_change = shares or changes, changes ~= nil
 		elseif one == "--" and not is_path then is_path = true
 		elseif one:sub(1, 1) == "-" and not is_path then
-			log("Unknown option " .. one .. "\nUsage: pdog [drop=FILE] [state=DIR] [web=PATH] [change=PATH] [--] [PATH...]\n       pdog do ACTION [JSON-OBJECT]")
+			log("Unknown option " .. one .. "\nUsage: pdog [drop=FILE] [state=DIR] [web=PATH] [change=PATH] [--] [PATH...]\n       pdog do ACTION [JSON-OBJECT]\n       pdog serve=FOLDER [port=NUMBER] [listen=ADDRESS]... [host=NAME]... [prefix=PATH]")
 			outside.exit(1)
 			return nil
 		else named[#named + 1] = one end
@@ -111,9 +113,8 @@ local function passing(outside)
 		local few = outside.few(nil)
 		local files = require("linux.files")(few.c, few.memory)
 		local on_disk, join = files.get_file_system(), require("path").join
-		local state_home, token = outside.getenv("XDG_STATE_HOME") or "", outside.getenv("XDG_ACTIVATION_TOKEN")
+		local state_home, token = outside.getenv("XDG_STATE_HOME") or "", require("linux.launch_token").find_launch_token(outside.getenv)
 		if state_home == "" then state_home = join(outside.getenv("HOME") or "/", ".local/state") end
-		if token == "" then token = nil end
 		local directory = join(state_home, "pdog")
 		local wanted, not_there = asks.files_in(named, on_disk)
 		if (#named == 0 or #wanted > 0) and on_disk.find_file_type(directory) == "dir" then

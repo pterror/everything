@@ -49,9 +49,7 @@ function M.read_facts(texts)
 	if not image then return facts end
 	local attributes, image_entries = image.attributes, {} --: is(image_entries, List(Entry))
 	local width, height = tonumber(attributes.w or ""), tonumber(attributes.h or "")
-	if width and height and width >= 1 and height >= 1 and width % 1 == 0 and height % 1 == 0 and width < 2 ^ 31 and height < 2 ^ 31 then
-		facts.width, facts.height = width, height
-	end
+	krita.set_image_dimensions_if_valid(facts, width, height)
 	-- In pixels per inch. The default is 72.
 	local across, down = tonumber(attributes.xres or "") or 72, tonumber(attributes.yres or "") or 72
 	if across >= 1 and down >= 1 then metadata_entries.add_text(image_entries, "Resolution", (across == down and tostring(across) or across .. " × " .. down) .. " ppi") end

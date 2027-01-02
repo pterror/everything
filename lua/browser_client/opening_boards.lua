@@ -19,8 +19,9 @@ local texts = require("unicode.text_operations")
 local thing = require("pdog.resource")
 local transfer = require("browser_client.data_transfer")
 
---: Options = { palette = List(color_choosers.NamedColor), boards = Function({ Function({ board_views.BoardViews }, {}) }, {}), side = carried.Endpoint, file_of = Function({ thing.Resource }, { Optional(files.File) }), image_of = Function({ String, Function({ Optional(pixel_images.PixelImage) }, {}) }, {}), let_go = Function({ pixel_images.PixelImage }, {}), browser = browsers.Window }
+--: Options = { palette = List(color_choosers.NamedColor), palettes_by_board_format = Map(String, List(color_choosers.NamedColor)), boards = Function({ Function({ board_views.BoardViews }, {}) }, {}), side = carried.Endpoint, file_of = Function({ thing.Resource }, { Optional(files.File) }), image_of = Function({ String, Function({ Optional(pixel_images.PixelImage) }, {}) }, {}), let_go = Function({ pixel_images.PixelImage }, {}), browser = browsers.Window }
 --: is_data_type(Options)
+--: extends(Options, board_way.BoardFormatPalettes)
 --: Embedded = { image = Optional(pixel_images.PixelImage), why = String }
 
 -- Bytes: as pdog.opening_boards has it.
@@ -29,7 +30,7 @@ local MOST_EMBEDDED = 16 * 1000 * 1000
 return function(o)
 	--: is(o, Options)
 	local kind = board_codec.Board(o.side)
-	local opener = { palette = o.palette, new_id = function()
+	local opener = { palette = o.palette, palettes_by_board_format = o.palettes_by_board_format, new_id = function()
 		-- The one for pages needs no bytes.
 		return ids(function() return "" end)
 	end, change = function(around, format, edits, told)
@@ -77,7 +78,8 @@ return function(o)
 				new.image, new.why = image, image and "" or "This image can't be read."
 				told()
 			end
-			o.image_of(address, put)
+			-- Files come from anyone, and the browser would load any other address.
+			if texts.starts_with(address, "data:image/") then o.image_of(address, put) else put(nil) end
 			return nil, ""
 		end, close = function()
 			is_closed = true
@@ -115,7 +117,7 @@ return function(o)
 			reader.listen.error(function() skip("Can't paste “" .. name .. "”: the browser can't read it.") end)
 			reader.listen.load(function()
 				local address = reader.result
-				if not address then return skip(nil) end
+				if type(address) ~= "string" then return skip(nil) end
 				o.image_of(address, function(image)
 					if not image then return skip("Can't paste “" .. name .. "”: unknown format.") end
 					add(name, nil, address, image.width, image.height)

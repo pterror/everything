@@ -71,10 +71,11 @@ local sin, cos, abs, sqrt = math.sin, math.cos, math.abs, math.sqrt
 --: }
 -- has_blending: something in the group blends with what is behind it.
 -- blends_with_backdrop: that includes what is behind the group.
+-- is_alpha_reduction: its content replaces the backdrop (draw.painter's content_replaces_backdrop) instead of being drawn over it. nil: false.
 -- movable: the bounds are unlimited if there is one.
 --: GroupOperation = {
 --:   discriminator = "group", x0 = Number, y0 = Number, x1 = Number, y1 = Number,
---:   contents = DisplayListContent, has_blending = Boolean, blends_with_backdrop = Boolean, translation_x = Number, translation_y = Number,
+--:   contents = DisplayListContent, has_blending = Boolean, blends_with_backdrop = Boolean, is_alpha_reduction = Optional(Boolean), translation_x = Number, translation_y = Number,
 --:   transform = Optional(Affine), movable = Optional(movable_groups.MovableTransform), opacity = Number, blend_mode = blends.BlendMode,
 --:   clip_shape = Optional(shapes.Shape), content_identity = painters.ContentIdentity,
 --: }
@@ -302,6 +303,20 @@ function DisplayList:group(list, options)
 	if list.contents.has_opaque_image then self.contents.has_opaque_image = true end
 end
 
+-- Multiplies the alpha of what the list has drawn within the rectangle so far by 1 - removed_alpha_fraction (destination-out).
+function DisplayList:reduce_alpha_in_rectangle(x, y, width, height, removed_alpha_fraction)
+	--: is(x, Number); is(y, Number); is(width, Number); is(height, Number); is(removed_alpha_fraction, Number)
+	--: returns()
+	local opacity = min(1, removed_alpha_fraction)
+	if width <= 0 or height <= 0 or opacity <= 0 then return end
+	-- A group without content that takes the place of what is behind it.
+	local clip_shape = { x = x, y = y, width = width, height = height }
+	--: is(clip_shape, shapes.Shape)
+	self.has_blending = true
+	add_operation(self, { discriminator = "group", x0 = x, y0 = y, x1 = x + width, y1 = y + height, contents = close_content(M.new()), has_blending = false, blends_with_backdrop = false, is_alpha_reduction = true, translation_x = 0, translation_y = 0, transform = nil,
+		movable = nil, opacity = opacity, blend_mode = "normal", clip_shape = clip_shape, content_identity = { discriminator = "content_identity" } })
+end
+
 -- Draws another list distorted, within a box. map_to_source: returns the point of the list that is shown at a point of the box.
 -- is_moving: the distortion changes with each frame, so it can be drawn less sharply.
 function DisplayList:distorted_group(list, box, map_to_source, is_moving)
@@ -488,10 +503,10 @@ local function is_outside_clip(source, painter)
 end
 
 -- Draws contents that are clipped, transparent or blended as a whole, within a box in device pixels.
-local function draw_composited(painter, x0, y0, x1, y1, placement, clip_shape, opacity, blend_mode, has_blending, blends_with_backdrop, nesting_depth, draw_contents)
+local function draw_composited(painter, x0, y0, x1, y1, placement, clip_shape, opacity, blend_mode, has_blending, blends_with_backdrop, content_replaces_backdrop, nesting_depth, draw_contents)
 	--: is(painter, Painter); is(x0, Number); is(y0, Number); is(x1, Number); is(y1, Number); is(placement, painters.ContentPlacement)
 	--: is(clip_shape, Optional(shapes.Shape)); is(opacity, Number); is(blend_mode, blends.BlendMode); is(has_blending, Boolean)
-	--: is(blends_with_backdrop, Boolean); is(nesting_depth, Number); is(draw_contents, Function({ Painter }, {}))
+	--: is(blends_with_backdrop, Boolean); is(content_replaces_backdrop, Boolean); is(nesting_depth, Number); is(draw_contents, Function({ Painter }, {}))
 	--: returns()
 	local clip_x0, clip_y0, clip_x1, clip_y1 = painter.x0, painter.y0, painter.x1, painter.y1
 	x0, y0, x1, y1 = max(clip_x0, x0), max(clip_y0, y0), min(clip_x1, x1), min(clip_y1, y1)
@@ -516,10 +531,10 @@ local function draw_composited(painter, x0, y0, x1, y1, placement, clip_shape, o
 	end
 	if painter.x0 >= painter.x1 or painter.y0 >= painter.y1 then
 		-- Nothing is visible.
-	elseif not source and not clip_shape and opacity >= 1 and blend_mode == "normal" and (blends_with_backdrop or not has_blending) then
+	elseif not source and not clip_shape and not content_replaces_backdrop and opacity >= 1 and blend_mode == "normal" and (blends_with_backdrop or not has_blending) then
 		draw_contents(painter)
 	elseif source or not clip_shape then
-		painter:draw_composited_group({ clip_coverage = source, opacity = opacity, blend_mode = blend_mode, is_isolated = has_blending and not blends_with_backdrop, blends_with_backdrop = has_blending and blends_with_backdrop, nesting_depth = nesting_depth }, draw_contents)
+		painter:draw_composited_group({ clip_coverage = source, opacity = opacity, blend_mode = blend_mode, is_isolated = has_blending and not blends_with_backdrop, blends_with_backdrop = has_blending and blends_with_backdrop, content_replaces_backdrop = content_replaces_backdrop, nesting_depth = nesting_depth }, draw_contents)
 	end
 	painter:clip(clip_x0, clip_y0, clip_x1, clip_y1)
 end
@@ -563,7 +578,7 @@ local function draw_group(painter, operation, placement, glyphs, nesting_depth)
 			local content_x0, content_y0, content_x1, content_y1 = calculate_placed_bounds(movable_placement, content.x0, content.y0, content.x1, content.y1)
 			local was_moving, was_resizing_or_rotating = target_painter.is_content_moving, target_painter.is_content_resizing_or_rotating
 			target_painter.is_content_moving, target_painter.is_content_resizing_or_rotating = was_moving or movable.is_moving, was_resizing_or_rotating or movable.is_resizing_or_rotating
-			draw_composited(target_painter, content_x0, content_y0, content_x1, content_y1, movable_placement, operation.clip_shape, operation.opacity, operation.blend_mode, operation.has_blending, operation.blends_with_backdrop, nesting_depth, function(layer_painter)
+			draw_composited(target_painter, content_x0, content_y0, content_x1, content_y1, movable_placement, operation.clip_shape, operation.opacity, operation.blend_mode, operation.has_blending, operation.blends_with_backdrop, operation.is_alpha_reduction == true, nesting_depth, function(layer_painter)
 				--: is(layer_painter, Painter)
 				drawing.contents(layer_painter, content, movable_placement, glyphs, nesting_depth + 1)
 			end)
@@ -576,7 +591,7 @@ local function draw_group(painter, operation, placement, glyphs, nesting_depth)
 		painter:draw_movable_group(movable, operation.content_identity, affines.multiply(content_placement.to_device, movable.affine), not movable.is_moving and movable_placement or nil, content.x0, content.y0, content.x1, content.y1, draw_contents)
 		return
 	end
-	draw_composited(painter, x0, y0, x1, y1, content_placement, operation.clip_shape, operation.opacity, operation.blend_mode, operation.has_blending, operation.blends_with_backdrop, nesting_depth, function(layer_painter)
+	draw_composited(painter, x0, y0, x1, y1, content_placement, operation.clip_shape, operation.opacity, operation.blend_mode, operation.has_blending, operation.blends_with_backdrop, operation.is_alpha_reduction == true, nesting_depth, function(layer_painter)
 		--: is(layer_painter, Painter)
 		drawing.contents(layer_painter, content, content_placement, glyphs, nesting_depth + 1)
 	end)
@@ -677,7 +692,7 @@ local function draw_transformed_operation(painter, operation, placement, glyphs,
 			local clip_shape = { x = operation.x + rect.x, y = operation.y + rect.y, width = rect.width, height = rect.height }
 			--: is(clip_shape, shapes.Shape)
 			local x0, y0, x1, y1 = calculate_placed_bounds(placement, operation.x + rect.x, operation.y + rect.y, operation.x + rect.x + rect.width, operation.y + rect.y + rect.height)
-			draw_composited(painter, x0, y0, x1, y1, placement, clip_shape, 1, "normal", false, true, nesting_depth, function(layer_painter) draw_text_lines(layer_painter, color_override.color, true) end)
+			draw_composited(painter, x0, y0, x1, y1, placement, clip_shape, 1, "normal", false, true, false, nesting_depth, function(layer_painter) draw_text_lines(layer_painter, color_override.color, true) end)
 		end
 	elseif operation.discriminator == "image" then
 		local width, height = operation.x1 - operation.x0, operation.y1 - operation.y0

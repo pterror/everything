@@ -13,20 +13,23 @@ local function choice(id, label, from, to)
 	return own
 end
 
-M.programs = { id = "programs", label = "Running programs", has_folders = false, words_in = nil,
+-- Linux says only to the owner of a process what it reads and writes (proc_pid_io(5)).
+local NO_PERMISSION_TEXT = "No permission"
+-- A full bar is the program that uses the most, but at least one processor or 1 MB/s, so that the bars are short while hardly anything is used.
+M.programs = { id = "programs", label = "Running programs", has_folders = false, can_items_have_thumbnails = true, words_in = nil,
 	parts = {
-		{ id = "processor_share", name = "processor_share", label = "CPU", wide = 5, begins_down = true },
-		{ id = "memory_bytes", name = "memory_bytes", label = "Memory", wide = 5.5, begins_down = true },
-		{ id = "read_bytes_per_second", name = "read_bytes_per_second", label = "Disk read", wide = 6, begins_down = true },
-		{ id = "written_bytes_per_second", name = "written_bytes_per_second", label = "Disk written", wide = 6.5, begins_down = true },
-		{ id = "read_bytes", name = "read_bytes", label = "Total read", wide = 6, begins_down = true },
-		{ id = "written_bytes", name = "written_bytes", label = "Total written", wide = 6.5, begins_down = true },
+		{ id = "processor_share", name = "processor_share", label = "CPU", wide = 5, begins_down = true, column_bar_scale = { min_full_bar_value = 1 } },
+		{ id = "memory_bytes", name = "memory_bytes", label = "Memory", wide = 5.5, begins_down = true, column_bar_scale = {} },
+		{ id = "read_bytes_per_second", name = "read_bytes_per_second", label = "Disk read", wide = 6, begins_down = true, column_bar_scale = { min_full_bar_value = 1e6 }, unknown_value_text = NO_PERMISSION_TEXT },
+		{ id = "written_bytes_per_second", name = "written_bytes_per_second", label = "Disk written", wide = 6.5, begins_down = true, column_bar_scale = { min_full_bar_value = 1e6 }, unknown_value_text = NO_PERMISSION_TEXT },
+		{ id = "read_bytes", name = "read_bytes", label = "Total read", wide = 6, begins_down = true, column_bar_scale = {}, unknown_value_text = NO_PERMISSION_TEXT },
+		{ id = "written_bytes", name = "written_bytes", label = "Total written", wide = 6.5, begins_down = true, column_bar_scale = {}, unknown_value_text = NO_PERMISSION_TEXT },
 		{ id = "user_name", name = "user_name", label = "User", wide = 6, begins_down = false },
 		{ id = "state", name = "state", label = "State", wide = 5, begins_down = false },
 		{ id = "process_number", name = "process_number", label = "PID", wide = 4.5, begins_down = false },
 		{ id = "started_at", name = "started_at_unix_seconds", label = "Start time", wide = 10, begins_down = true },
-		{ id = "started_count", name = "started_count", label = "Programs started", wide = 7, begins_down = true },
-		{ id = "command", name = "command", label = "Command", wide = 24, begins_down = false },
+		{ id = "started_count", name = "started_count", label = "Programs started", wide = 7, begins_down = true, unknown_value_text = "0" },
+		{ id = "command", name = "command", label = "Command", wide = 24, begins_down = false, unknown_value_text = "None" },
 	},
 	sort = { by = "processor_share", direction = "descending", names = "natural", folders = "mixed" },
 	layout = { as = "list", tiles = "processor_share memory_bytes", list = "processor_share memory_bytes read_bytes_per_second written_bytes_per_second user_name", preview = "false", preview_wide = "320" },
@@ -36,7 +39,7 @@ M.programs = { id = "programs", label = "Running programs", has_folders = false,
 	} }
 --: is(M.programs, arranging.Kind)
 
-M.services = { id = "services", label = "Services", has_folders = false, words_in = nil,
+M.services = { id = "services", label = "Services", has_folders = false, can_items_have_thumbnails = false, words_in = nil,
 	parts = {
 		{ id = "state", name = "state", label = "State", wide = 5.5, begins_down = false },
 		{ id = "starts_with_computer", name = "starts_with_computer", label = "Enabled", wide = 4.5, begins_down = true },
@@ -52,7 +55,7 @@ M.services = { id = "services", label = "Services", has_folders = false, words_i
 	} }
 --: is(M.services, arranging.Kind)
 
-M.sounds = { id = "sounds", label = "Audio apps and devices", has_folders = false, words_in = nil,
+M.sounds = { id = "sounds", label = "Audio apps and devices", has_folders = false, can_items_have_thumbnails = false, words_in = nil,
 	parts = {
 		{ id = "app", name = "app", label = "App", wide = 9, begins_down = false },
 		{ id = "direction", name = "direction", label = "Direction", wide = 5, begins_down = false },
@@ -69,7 +72,7 @@ M.sounds = { id = "sounds", label = "Audio apps and devices", has_folders = fals
 --: is(M.sounds, arranging.Kind)
 
 -- The items are files and folders, so it has a folder's size, date and type, and its filter groups for type and size.
-M.trash = { id = "trash", label = "Trash", has_folders = true, words_in = "title",
+M.trash = { id = "trash", label = "Trash", has_folders = true, can_items_have_thumbnails = true, words_in = "title",
 	parts = {
 		{ id = "origin", name = "original_path", label = "Original location", wide = 18, begins_down = false },
 		{ id = "trashed", name = "trashed_at_unix_seconds", label = "Date trashed", wide = 10, begins_down = true },
@@ -87,7 +90,7 @@ M.trash = { id = "trash", label = "Trash", has_folders = true, words_in = "title
 --: is(M.trash, arranging.Kind)
 
 -- What a saved search finds (pdog.search_rows, shown by pdog.viewers.trash): files and folders, each where it is.
-M.saved_search = { id = "saved_search", label = "Saved searches", has_folders = true, words_in = "title",
+M.saved_search = { id = "saved_search", label = "Saved searches", has_folders = true, can_items_have_thumbnails = true, words_in = "title",
 	parts = {
 		{ id = "folder", name = "folder", label = "Path", wide = 18, begins_down = false },
 		{ id = "size", name = "size_bytes", label = "Size", wide = 5.5, begins_down = true },
@@ -103,7 +106,7 @@ M.saved_search = { id = "saved_search", label = "Saved searches", has_folders = 
 --: is(M.saved_search, arranging.Kind)
 
 -- Sorted by `order` (pdog.history_rows): the newest step first, and a window's steps as Undo takes them.
-M.history = { id = "history", label = "History", has_folders = false, words_in = nil,
+M.history = { id = "history", label = "History", has_folders = false, can_items_have_thumbnails = false, words_in = nil,
 	parts = {
 		{ id = "thing", name = "thing", label = "In", wide = 12, begins_down = false },
 		{ id = "state", name = "state", label = "State", wide = 5, begins_down = false },
@@ -120,7 +123,7 @@ M.history = { id = "history", label = "History", has_folders = false, words_in =
 
 -- A choice of a text group is found by its id, which is the value itself: here a package manager's name as pdog.startup.installed_software_worker gives it, one word.
 -- The id of a group is letters only: the view reads a choice as the group's id, a space and the choice's.
-M.software = { id = "software", label = "Installed software", has_folders = false, words_in = nil,
+M.software = { id = "software", label = "Installed software", has_folders = false, can_items_have_thumbnails = false, words_in = nil,
 	parts = {
 		{ id = "version", name = "version", label = "Installed version", wide = 8, begins_down = false },
 		{ id = "source", name = "source", label = "Package manager", wide = 11.5, begins_down = false },
@@ -143,27 +146,28 @@ M.software = { id = "software", label = "Installed software", has_folders = fals
 	default_filter = { reason = "requested probably_requested unknown" } }
 --: is(M.software, arranging.Kind)
 
--- An app is chosen by its command, as extensions.vscode_relatives knows it.
-M.extensions = { id = "extensions", label = "Extensions", has_folders = false, words_in = nil,
+-- An app is chosen by its program_id (extensions.extensible).
+M.extensions = { id = "extensions", label = "Extensions", has_folders = false, can_items_have_thumbnails = false, words_in = nil,
 	parts = {
-		{ id = "app", name = "app", label = "App", wide = 10, begins_down = false },
+		{ id = "app", name = "app", label = "App", wide = 12, begins_down = false },
 		{ id = "version", name = "version", label = "Version", wide = 7, begins_down = false },
-		{ id = "note", name = "note", label = "Description", wide = 24, begins_down = false },
-		{ id = "identifier", name = "identifier", label = "ID", wide = 16, begins_down = false },
+		{ id = "available_update", name = "available_update", label = "Update", wide = 20, begins_down = false },
+		{ id = "note", name = "note", label = "Description", wide = 22, begins_down = false },
+		{ id = "identifier", name = "identifier", label = "ID", wide = 17, begins_down = false },
 		{ id = "fixed", name = "fixed", label = "Can't be changed", wide = 13, begins_down = false },
 		{ id = "folder", name = "folder", label = "Folder", wide = 20, begins_down = false },
 	},
 	sort = { by = "name", direction = "ascending", names = "natural", folders = "mixed" },
-	layout = { as = "list", tiles = "app version", list = "app version note identifier fixed", preview = "false", preview_wide = "320" },
+	layout = { as = "list", tiles = "app version", list = "app version available_update note identifier fixed", preview = "false", preview_wide = "320" },
 	groups = {
-		{ id = "app", label = "App", name = "program", discriminator = "text", choices = { choice("code", "VS Code", nil, nil), choice("codium", "VSCodium", nil, nil), choice("openvscode-server", "OpenVSCode Server", nil, nil), choice("code-server", "code-server", nil, nil) } },
+		{ id = "app", label = "App", name = "program", discriminator = "text", choices = { choice("code", "VS Code", nil, nil), choice("codium", "VSCodium", nil, nil), choice("openvscode-server", "OpenVSCode Server", nil, nil), choice("code-server", "code-server", nil, nil), choice("gnome-shell", "GNOME Shell", nil, nil) } },
 	} }
 --: is(M.extensions, arranging.Kind)
 
-M.drives = { id = "drives", label = "Drives", has_folders = false, words_in = nil,
+M.drives = { id = "drives", label = "Drives", has_folders = false, can_items_have_thumbnails = false, words_in = nil,
 	parts = {
 		{ id = "free_bytes", name = "free_bytes", label = "Free", wide = 5.5, begins_down = true },
-		{ id = "used_share", name = "used_share", label = "Used", wide = 6, begins_down = true, bar = true },
+		{ id = "used_share", name = "used_share", label = "Used", wide = 6, begins_down = true, column_bar_scale = { fixed_full_bar_value = 1 } },
 		{ id = "size_bytes", name = "size_bytes", label = "Size", wide = 5.5, begins_down = true },
 		{ id = "mounted_at", name = "mounted_at", label = "Mounted at", wide = 13, begins_down = false },
 		{ id = "kind", name = "kind", label = "Type", wide = 6, begins_down = false },

@@ -7,7 +7,6 @@
 --     things: pdog.address_resolution's. With it, a thing of this program that is pasted and is no file, such as a row of a list or a web address, comes as a link to its
 --       address (pdog.link_targets' to) under the name that it has; nil: such things are left out
 --   opening_boards.changed(tools, reader, content, edits, told) -> a function that stops it: told(the content with these edits, those that don't fit it), or told(nil, {}, why)
---   opening_boards.readers(tools) -> all that there are
 --   opening_boards.sliced(tools, work, told) -> a function that stops it: does work(pause), for at most SLICE_MS at a time, and then told()
 --     Tools: collect_for(ms): computer.platform_interface', or nil. With it, garbage is collected for COLLECT_MS after each slice. Reading or writing a board of 10 MB leaves 150 to 300 MB of it,
 --       and LuaJIT only begins to collect when the heap has doubled, and gives little of what it took back to the system
@@ -56,6 +55,7 @@ local ANSWER_MS = 1000
 --: Embedded = { image = Optional(pixel_images.PixelImage), why = String }
 --: Options = {
 --:   palette = List(color_choosers.NamedColor),
+--:   palettes_by_board_format = Map(String, List(color_choosers.NamedColor)),
 --:   random_bytes = Function({ Number }, { String }),
 --:   tools = Tools,
 --:   readers = Map(String, readers.BoardCodec),
@@ -67,12 +67,7 @@ local ANSWER_MS = 1000
 --:   things = Optional(things_at.ThingsAt),
 --: }
 --: is_data_type(Options)
-
-function M.readers(tools)
-	--: is(tools, readers.BoardReaderDependencies)
-	--: returns(Map(String, readers.BoardCodec))
-	return { excalidraw = require("boards.excalidraw").reader(tools), canvas = require("boards.canvas").reader(tools) }
-end
+--: extends(Options, board_way.BoardFormatPalettes)
 
 function M.sliced(tools, work, told)
 	--: is(tools, Tools); is(work, Function({ Function({}, {}) }, {})); is(told, Function({}, {}))
@@ -120,7 +115,7 @@ function M.new(disk_addresses, o)
 		local file, why = nil, nil --: is(file, Optional(boards.File)); is(why, Optional(String))
 		return M.sliced(o.tools, function(pause) file, why = reader.read(content, pause) end, function() told(file and file.board, why) end)
 	end
-	local opener = { palette = o.palette, new_id = function() return ids(o.random_bytes) end, change = function(around, format, edits, told)
+	local opener = { palette = o.palette, palettes_by_board_format = o.palettes_by_board_format, new_id = function() return ids(o.random_bytes) end, change = function(around, format, edits, told)
 		local reader = o.readers[format]
 		if not reader then return told(nil, {}, nil) end
 		around.read_again(function(content)
@@ -232,7 +227,9 @@ function M.new(disk_addresses, o)
 		end)
 	end, create_thumbnail = function(format, content, side, told)
 		--: is(side, Number); is(told, Function({ Optional(way.Thumbnail) }, {}))
-		read(format, content, function(board)
+		read(format, content, function(whole_board)
+			local first_page = whole_board and whole_board.board_pages and whole_board.board_pages[1]
+			local board = whole_board and boards.get_page_board(whole_board, first_page and first_page.board_page_id)
 			local box = board and painting.find_bounding_box(board)
 			if not board or not box then return told(nil) end
 			local beside = math.max(box.w, box.h, 1) * BESIDE

@@ -1,7 +1,8 @@
 -- The sources of the search window (docs/launcher.md): what a source is, how well a typed text fits a name, which sources a text is addressed to, and what was chosen before.
 --
 --   Source: id: never changes; settings and what was chosen are kept by it. label: what people call it, such as "Games"
---     scope: words that address a text to it: "game portal", or "in:game portal" anywhere in the text. Several sources can have the same word
+--     scope: words that address a text to it. "in:game", anywhere in the text, searches only the sources with that word. In "game portal" they get "portal", and the others get
+--       all of it, as the first word can also be part of a name: "task manager". Several sources can have the same word
 --     asked: "always"; "when named": only for a text that is addressed to it
 --     is_at_once: it answers within the call, from what is in memory, so it's asked at each key. Others are asked after a pause in typing
 --     open(tools) -> an Asked, or nil and why it can't be had on this computer. Called once, when it's first asked: until then a source costs nothing
@@ -10,12 +11,13 @@
 --     add(entries): any number of times, now or later. ended(why): nothing more comes; why: nil, or why it couldn't look, which the window says. again(): asks all sources once more, for an entry that changes what is searched
 --     A source decides what fits. For an empty text it gives what it wants to be shown before anything is typed, or nothing
 --   Entry: item: as in ui.palette. Its rank is set by the search window, unless it has is_first or is_offer. fit: how well the text fits, if the name alone doesn't say it:
---     4: only with what it's in, such as its folder. 5: only by something else, such as its content. nil: by its label
+--     4: only with what it's in, such as its folder. 5: only by something else, such as its content. nil: by its label or one of its alternative_palette_item_names
 --     opens: the address of what picking it opens. copies: the text that picking it copies. For a search window that is elsewhere, such as in a page, where `run` can't be called; an entry with neither isn't shown there
 --
 --   sources.of_reading(id, label, scope, load) -> a Source of what a query_answers.query_answer reads the text as. load() -> the Reading, when it's first asked. An answer comes before everything else, and picking it copies it
 --   sources.fit(name, folded) -> 1: the name is the text. 2: it has all words and begins with the first. 3: it has all words. nil: it doesn't. folded: the words, as unicode.text_operations' fold gives them
---   sources.addressed(all, text) -> the sources that this text is for, and the text without the words that say so. is_named: whether it named any
+--   sources.find_best_name_fit(names, folded) -> the best `fit` of these names
+--   sources.assign_search_texts(search_sources, typed_text) -> the sources that are asked, each with the text that it's asked for, and whether the typed text has an "in:" scope
 --   sources.rank(fit, use, place, places) -> the rank for ui.palette: the fit first, then use from 0 to 1, then the place of the source among all. Always below the next fit
 --   sources.chosen(state, changed) -> Chosen: what people chose for which text. state: plain data that is kept, sources.no_choices() at first
 --     choose(text, id). score(text, id) -> from 0 to 1: how much it was chosen for this text, and a little for any text. Recent choices outweigh old ones
@@ -48,6 +50,8 @@ function Source.open(search_source_dependencies)
 	--: is(search_source_dependencies, SearchSourceDependencies)
 	--: returns(Optional(Asked), Optional(String))
 end
+-- is_queried_source_named: the typed text has a scope word of this source, which text_for_queried_source leaves out.
+--: SearchSourceQuery = { queried_source = Source, text_for_queried_source = String, is_queried_source_named = Boolean }
 --: Use = { weight = Number, at = Number }
 --: Uses = { clock = Number, uses = Map(String, Use) }
 --: State = { typed = Map(String, Uses), order = List(String), all = Uses }
@@ -115,32 +119,44 @@ function M.fit(name, folded)
 	return texts.starts_with(own, first) and 2 or 3
 end
 
-function M.addressed(all, text)
-	--: is(all, List(Source)); is(text, String)
-	--: returns(List(Source), String, Boolean)
-	local named, rest = {}, {} --: is(named, Set(String)); is(rest, List(String))
-	local is_first = true
-	for word in text:gmatch("%S+") do
-		local folded = texts.lowercase_ascii(word)
-		local scope = folded:match("^in:(.+)$")
-		-- A scope word alone at the start counts once a space follows it, so that "game" still finds things with that name while it's typed.
-		if not scope and is_first and text:find("^%s*%S+%s") then
-			for _, source in ipairs(all) do for _, own in ipairs(source.scope) do if own == folded then scope = folded end end end
+function M.find_best_name_fit(names, folded)
+	--: is(names, List(String)); is(folded, List(String))
+	--: returns(Optional(Number))
+	local best_fit = nil --: is(best_fit, Optional(Number))
+	for _, name in ipairs(names) do
+		local fit = M.fit(name, folded)
+		if fit and (not best_fit or fit < best_fit) then best_fit = fit end
+	end
+	return best_fit
+end
+
+function M.assign_search_texts(search_sources, typed_text)
+	--: is(search_sources, List(Source)); is(typed_text, String)
+	--: returns(List(SearchSourceQuery), Boolean)
+	local queries, explicit_scopes, unscoped_words = {}, {}, {} --: is(queries, List(SearchSourceQuery)); is(explicit_scopes, Set(String)); is(unscoped_words, List(String))
+	for word in typed_text:gmatch("%S+") do
+		local explicit_scope = texts.lowercase_ascii(word):match("^in:(.+)$")
+		if explicit_scope then explicit_scopes[explicit_scope] = true else unscoped_words[#unscoped_words + 1] = word end
+	end
+	if next(explicit_scopes) then
+		local search_text = table.concat(unscoped_words, " ")
+		for _, source in ipairs(search_sources) do
+			local is_source_named = explicit_scopes[texts.lowercase_ascii(source.id)] or false
+			for _, scope_word in ipairs(source.scope) do is_source_named = is_source_named or explicit_scopes[scope_word] or false end
+			if is_source_named then queries[#queries + 1] = { queried_source = source, text_for_queried_source = search_text, is_queried_source_named = true } end
 		end
-		is_first = false
-		if scope then named[scope] = true else rest[#rest + 1] = word end
+		return queries, true
 	end
-	local out = {} --: is(out, List(Source))
-	if not next(named) then
-		for _, source in ipairs(all) do if source.activation_condition == "always" then out[#out + 1] = source end end
-		return out, text, false
+	-- Only once a space follows it, so that "game" still finds things with that name while it's typed.
+	local first_word, text_after_first_word = typed_text:match("^%s*(%S+)%s+(.*)$")
+	local folded_first_word = first_word and texts.lowercase_ascii(first_word)
+	for _, source in ipairs(search_sources) do
+		local is_source_named = false
+		for _, scope_word in ipairs(source.scope) do is_source_named = is_source_named or scope_word == folded_first_word end
+		if text_after_first_word and is_source_named then queries[#queries + 1] = { queried_source = source, text_for_queried_source = text_after_first_word, is_queried_source_named = true }
+		elseif source.activation_condition == "always" then queries[#queries + 1] = { queried_source = source, text_for_queried_source = typed_text, is_queried_source_named = false } end
 	end
-	for _, source in ipairs(all) do
-		local is_in = named[texts.lowercase_ascii(source.id)] or false
-		for _, own in ipairs(source.scope) do is_in = is_in or named[own] or false end
-		if is_in then out[#out + 1] = source end
-	end
-	return out, table.concat(rest, " "), true
+	return queries, false
 end
 
 function M.rank(fit, use, place, places)

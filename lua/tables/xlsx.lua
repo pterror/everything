@@ -8,6 +8,7 @@
 -- result any more until a program has calculated all of them again, which Excel and LibreOffice do when they open it. They believe results that are there, even where the file says that they are old. A formula that others share, or that fills several cells, can't be changed.
 -- A moment can only be written where a cell is one already or, in a new row, where the file has a look for moments.
 -- Looks are those of the cells. What is told as left out are lines around cells, fonts and their sizes, looks of whole rows and columns without a cell, and what `Shape.left_out` says of a sheet.
+local days = require("times.days")
 local archives = require("documents.archive")
 local files = require("files.file")
 local number_format = require("tables.number_format")
@@ -59,9 +60,9 @@ local function moment_of(serial, starts_1904)
 	--: is(serial, Number); is(starts_1904, Boolean)
 	--: returns(Value)
 	local seconds = math.floor(serial * DAY + 0.5)
-	local days, rest = math.floor(seconds / DAY), seconds % DAY
-	local first = starts_1904 and tables.unix_days_from_date(1904, 1, 1) or tables.unix_days_from_date(1899, 12, 30) + (days < 60 and 1 or 0)
-	local year, month, day = tables.date_of(first + days)
+	local day_number, rest = math.floor(seconds / DAY), seconds % DAY
+	local first = starts_1904 and days.day_number_from_date(1904, 1, 1) or days.day_number_from_date(1899, 12, 30) + (day_number < 60 and 1 or 0)
+	local year, month, day = days.date_from_day_number(first + day_number)
 	return { discriminator = "moment", text = ("%04d-%02d-%02dT%02d:%02d:%02d"):format(year, month, day, math.floor(rest / 3600), math.floor(rest / 60) % 60, rest % 60) }
 end
 local function serial_of(text, starts_1904)
@@ -69,10 +70,10 @@ local function serial_of(text, starts_1904)
 	--: returns(Optional(Number))
 	local year, month, day, hour, minute, second = text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)$")
 	if not year then return nil end
-	local days = tables.unix_days_from_date(tonumber(year) or 0, tonumber(month) or 0, tonumber(day) or 0) - (starts_1904 and tables.unix_days_from_date(1904, 1, 1) or tables.unix_days_from_date(1899, 12, 30))
-	if not starts_1904 and days <= 60 then days = days - 1 end
-	if days < 0 then return nil end
-	return days + ((tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0)) / DAY
+	local serial_day = days.day_number_from_date(tonumber(year) or 0, tonumber(month) or 0, tonumber(day) or 0) - (starts_1904 and days.day_number_from_date(1904, 1, 1) or days.day_number_from_date(1899, 12, 30))
+	if not starts_1904 and serial_day <= 60 then serial_day = serial_day - 1 end
+	if serial_day < 0 then return nil end
+	return serial_day + ((tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0)) / DAY
 end
 
 local function top_of(text)
@@ -443,6 +444,7 @@ end
 -- count: of the last one with something in it. before, after: what stands before the rows and behind them
 --: Mark = { piece = Number, at = Number }
 --: Held = { pieces = List(String), marks = List(Mark), last = Number, count = Number, before = String, after = String, is_whole = Boolean, trouble = Optional(results.ErrorResult), ensure = walked.Ensure }
+--: extends(Held, walked.FileReading)
 local function hold(tools, file)
 	--: is(tools, results.EventLoop); is(file, files.File)
 	--: returns(Held)
@@ -639,17 +641,7 @@ local function table_of(tools, book, sheet, held, first_rows, has_names)
 	local ways = walked.new({ event_loop = tools, columns = columns, blocks = { size = BLOCK, read = function(i, told)
 		--: is(i, Number); is(told, results.ResultCallback(Optional(List(tables.Row))))
 		return read_between(tools, book, held, (i - 1) * BLOCK + 1 + skipped, i * BLOCK + skipped, told)
-	end, count = function(told)
-		--: is(told, results.ResultCallback(Number))
-		tools.schedule(function()
-			held.ensure(function() return false end, function()
-				local trouble = held.trouble
-				if trouble then return told(trouble) end
-				told(results.success(math.max(0, held.count - skipped)))
-			end)
-		end, tools.now_ms())
-		return results.create_operation_sequence().operation
-	end, guess = function()
+	end, count = walked.create_row_count_function_of_file(tools, held, skipped), guess = function()
 		if held.is_whole then return math.max(0, held.count - skipped), true end
 		local said_so = tonumber(held.before:match('<dimension%s+ref="[^":]*:?%u*(%d+)"') or "") or 0
 		return math.max(held.count, said_so) - skipped, false

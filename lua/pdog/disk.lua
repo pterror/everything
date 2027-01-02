@@ -60,6 +60,19 @@ function M.create_disk_addresses(disk_address_json_codecs)
 		return thing.in_folder(reach, folder_address_from_path(reach, place == "" and "/" or place), name)
 	end
 
+	-- The names in what follows the opening part of an address, `/list/<name>/list/<name>`; nil if it has another form.
+	local function names_from_address_steps(steps)
+		--: is(steps, String)
+		--: returns(Optional(List(String)))
+		local names = {} --: is(names, List(String))
+		while steps ~= "" do
+			local name, more = steps:match("^/list/([^/]+)(.*)$")
+			if not name or not more then return nil end
+			names[#names + 1], steps = percent.decode(name), more
+		end
+		return names
+	end
+
 	local function path_of(at)
 		--: is(at, String)
 		--: returns(Optional(String))
@@ -67,15 +80,12 @@ function M.create_disk_addresses(disk_address_json_codecs)
 		if not opened or not rest then return nil end
 		local given = json.parse_surrogateescape(percent.decode(opened))
 		local worked, path = pcall(function() return disk_address_json_codecs.folder_to_open_json_codec.read(given).path end)
-		if not worked then path = nil end
-		if not path then return nil end
+		if not worked or not path then return nil end
 		if path == "/" then path = "" end
-		while rest ~= "" do
-			local name, more = rest:match("^/list/([^/]+)(.*)$")
-			if not name or not more then return nil end
-			path, rest = path .. "/" .. percent.decode(name), more
-		end
-		return path == "" and "/" or path
+		local names = names_from_address_steps(rest)
+		if not names then return nil end
+		local whole_path = path .. (#names > 0 and "/" .. table.concat(names, "/") or "")
+		return whole_path == "" and "/" or whole_path
 	end
 	local function archive_folder_address_from_path(reach, path, within)
 		--: is(reach, reaching.ResourceClient); is(path, String); is(within, List(String))
@@ -89,19 +99,15 @@ function M.create_disk_addresses(disk_address_json_codecs)
 		local opened, rest = at:match("^open/open_inside=([^/#]*)([^#]*)")
 		if not opened or not rest then return nil end
 		local given = json.parse_surrogateescape(percent.decode(opened))
-		local within, names = {}, {} --: is(within, List(String)); is(names, List(String))
+		local within = {} --: is(within, List(String))
 		local worked, path = pcall(function()
 			local opened_archive = disk_address_json_codecs.archive_to_open_json_codec.read(given)
 			within = opened_archive.within
 			return opened_archive.path
 		end)
-		if not worked then path = nil end
-		if not path then return nil end
-		while rest ~= "" do
-			local name, more = rest:match("^/list/([^/]+)(.*)$")
-			if not name or not more then return nil end
-			names[#names + 1], rest = percent.decode(name), more
-		end
+		if not worked or not path then return nil end
+		local names = names_from_address_steps(rest)
+		if not names then return nil end
 		return { path = path, within = within, names = names }
 	end
 
@@ -117,15 +123,10 @@ function M.create_disk_addresses(disk_address_json_codecs)
 		local opened, rest = at:match("^open/open_place=([^/#]*)([^#]*)")
 		if not opened or not rest then return nil end
 		local given = json.parse_surrogateescape(percent.decode(opened))
-		local names = {} --: is(names, List(String))
 		local worked, address = pcall(function() return disk_address_json_codecs.remote_place_to_open_json_codec.read(given).address end)
-		if not worked then address = nil end
-		if not address then return nil end
-		while rest ~= "" do
-			local name, more = rest:match("^/list/([^/]+)(.*)$")
-			if not name or not more then return nil end
-			names[#names + 1], rest = percent.decode(name), more
-		end
+		if not worked or not address then return nil end
+		local names = names_from_address_steps(rest)
+		if not names then return nil end
 		return { address = address, names = names }
 	end
 
@@ -157,6 +158,26 @@ function M.create_disk_addresses(disk_address_json_codecs)
 
 	local disk_addresses = { folder_address_from_path = folder_address_from_path, entry_address_from_path = entry_address_from_path, archive_folder_address_from_path = archive_folder_address_from_path, inside_of = inside_of, place_at = place_at, remote_location_from_address = remote_location_from_address, inside_at_of = inside_at_of, path_from_address = path_from_address } --: is(disk_addresses, DiskAddresses)
 	return disk_addresses
+end
+
+-- The inside_at_of of a web page, whose addresses start at the shared folder rather than at a path on the disk. The computer opens an archive by its
+-- path below the shared folder (pdog.startup.sharing), so a device can't name anything outside.
+-- shared_folder_address: The address under which the device has that folder.
+function M.create_shared_folder_archive_address_finder(disk_addresses, shared_folder_address)
+	--: is(disk_addresses, DiskAddresses); is(shared_folder_address, String)
+	--: returns(Function({ reaching.ResourceClient, String }, { Optional(String) }))
+	return function(reach, file_address)
+		if disk_addresses.inside_of(file_address) then return disk_addresses.inside_at_of(reach, file_address) end
+		local names_below_shared_folder, folder_address = {}, file_address --: is(names_below_shared_folder, List(String))
+		while folder_address ~= shared_folder_address do
+			local parent_address, name = thing.split_entry_address(folder_address)
+			if not parent_address or not name then return nil end
+			table.insert(names_below_shared_folder, 1, name)
+			folder_address = parent_address
+		end
+		if #names_below_shared_folder == 0 then return nil end
+		return disk_addresses.archive_folder_address_from_path(reach, "/" .. table.concat(names_below_shared_folder, "/"), {})
+	end
 end
 
 return M

@@ -69,18 +69,38 @@ return function(options)
 		return assert(loadstring(source, "=vector operation"))()
 	end
 	local vector_operation_compiler = require("vector_operations.plain_lua_vector_operation_compiler").create_plain_lua_vector_operation_compiler(
-		{ find_uint32_memory_address = binder.find_uint32_memory_address, load_plain_lua_row_function_factory = load_vector_operation_source })
+		{ find_uint32_memory_address = binder.find_uint32_memory_address, find_bytes_memory_address = binder.find_bytes_memory_address,
+			load_plain_lua_row_function_factory = load_vector_operation_source, load_plain_lua_masked_row_function_factory = load_vector_operation_source })
 	-- A process may run new machine code if LuaJIT may compile and the system lets memory become executable, which the
 	-- compiler finds out each time.
 	if jit.arch == "x64" and jit.status() then
 		vector_operation_compiler = require("vector_operations.sse2_vector_operation_compiler").create_sse2_vector_operation_compiler(
-			{ find_uint32_memory_address = binder.find_uint32_memory_address, load_sse2_row_function_factory = load_vector_operation_source,
+			{ find_uint32_memory_address = binder.find_uint32_memory_address, find_bytes_memory_address = binder.find_bytes_memory_address,
+				load_sse2_row_function_factory = load_vector_operation_source, load_sse2_masked_row_function_factory = load_vector_operation_source,
 				executable_memory = require("bind.raw_executable_memory")(ffi), machine_code_calling_convention = "system_v",
 				fallback_vector_operation_compiler = vector_operation_compiler })
 	end
-	system_options.vector_operation_compiler = vector_operation_compiler
+	system_options.pixel_row_blender = require("draw.generated_pixel_row_blender").create_generated_pixel_row_blender(vector_operation_compiler)
 	for key, value in pairs(options) do system_options[key] = value end
 	system_options.sqlite_library, system_options.tls_library = requested_libraries.sqlite, requested_libraries.tls
 	system_options.create_shared_gpu_image_pool = require("linux.shared_gpu_image_pool").create_shared_gpu_image_pool
+	system_options.create_wayland_gpu_image_buffers = require("wayland.dmabuf")
+	local x11_desktops = require("linux.x11_desktop")
+	local x11_window = require("x11.window")
+	local x11_windows = require("x11.desktop_windows")
+	local x11_screen_pictures = require("x11.screen_pictures")
+	local x11_window_constructors = { create_x11_selections = require("x11.selections").create_selections,
+		create_x11_drop_target = require("x11.drop_target").create_drop_target, create_x11_gpu_image_buffers = require("x11.dri3_image_buffers") }
+	--: is(x11_window_constructors, x11_window.X11WindowConstructors)
+	local x11_desktop_constructors = { open_window_on_x11_connection = function(connection, window_dependencies, window_options, window_role)
+		return x11_window.open_window(x11_window_constructors, connection, window_dependencies, window_options, window_role)
+	end, find_role_error_on_x11_desktop = x11_window.find_role_error, create_x11_window_service = x11_windows.create_desktop_window_service,
+		list_windows_on_x11_connection = x11_windows.list_desktop_windows,
+		capture_screens_on_x11_connection = x11_screen_pictures.capture_screens,
+		create_x11_screen_capturer = x11_screen_pictures.create_screen_capturer }
+	--: is(x11_desktop_constructors, x11_desktops.X11DesktopConstructors)
+	system_options.create_x11_desktop = function(window_dependencies, x11_server_connector)
+		return x11_desktops.create_x11_desktop(x11_desktop_constructors, window_dependencies, x11_server_connector)
+	end
 	return require("linux.system").create_computer(system_options)
 end

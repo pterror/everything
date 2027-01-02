@@ -19,7 +19,7 @@ git ls-files -z | bin/pdog start=annotated_lua.run change.lua move.lua
 
 Without `--write` this only shows what it would do. `--write` saves, unless the checker finds errors that weren't there before. All files are saved, also new, moved and removed ones, or none: the next run finishes one that was stopped while saving.
 
-- Give it all files, of every kind, as it looks for the old names in each. It can't see a file that isn't given, such as a new one that git doesn't know yet.
+- Give it all files, of every kind, as it looks for the old names in each. It can't see a file that isn't given, such as a new one that git doesn't know yet. `--write` refuses if a Lua file is missing, as that file's exceptions in `data/conventions` would be removed: to change only some files, use `--in`.
 - It fails, and the last line says "not finished", as long as there is a new error, an old name, another use or a place to look at, even if the rest was saved. That includes an old name that is meant to stay.
 - `--in <folder or file>` only changes what is there. `--no-check` leaves out the checker, for trying out a pattern, and then nothing is saved.
 - All steps are matched against the code as it is before the change. A step without `write` only finds.

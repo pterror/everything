@@ -2,6 +2,7 @@
 --
 --   reading_boards({ tools, readers, side }) -> a BoardViews. tools: of results. readers: boards.reader's, by format. side: of the device
 local board_codec = require("boards.board_codec")
+local boards = require("boards.board")
 local board_views = require("pdog.board_views")
 local carried = require("web.codec")
 local json = require("web.json")
@@ -16,7 +17,7 @@ local MOST, AGAIN_MS = 4, 1000
 
 return function(o)
 	--: is(o, Options)
-	local count, kind = 0, board_codec.Item(o.side)
+	local count, kind, board_kind = 0, board_codec.Item(o.side), board_codec.Board(o.side)
 	local own = { change = function(what, told)
 		local reader = o.readers[what.format]
 		if not reader or count >= MOST then
@@ -82,10 +83,10 @@ return function(o)
 					items[i] = json.serialize_surrogateescape(kind.write(one, ""))
 					pause()
 				end
-				local holds = {} --: is(holds, List(String))
-				for i, one in ipairs(file.board.supported_features) do holds[i] = json.serialize_surrogateescape_text(one) end
-				local background = file.board.background
-				written = '{"items":[' .. table.concat(items, ",") .. '],"supported_features":[' .. table.concat(holds, ",") .. "]" .. (background and ',"background":' .. json.serialize_surrogateescape_text(background) or "") .. "}"
+				-- The items are written above one by one, so that it can pause between them. In a string, the quotes of this key would be escaped.
+				local board_without_items = json.serialize_surrogateescape(board_kind.write(boards.replace_board_items(file.board, {}), ""))
+				local _, last_byte = board_without_items:find('"items":[', 1, true)
+				if last_byte then written = board_without_items:sub(1, last_byte) .. table.concat(items, ",") .. board_without_items:sub(last_byte + 1) end
 			end, function() if written then finish(results.success(written)) else finish(results.failed(trouble or "Can't read this board.")) end end)
 		end
 		local text = what.text

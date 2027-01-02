@@ -72,7 +72,7 @@ local function text_there(read, at, text, to_byte)
 	return count == 1 and found or nil
 end
 
-local CHANGED, GONE = "it has changed since it was loaded", "it no longer exists"
+local CHANGED, GONE = keepings.NOTE_CHANGED_SINCE_LOADED_MESSAGE, keepings.NOTE_NO_LONGER_EXISTS_MESSAGE
 -- So often something is written down again if somebody else has just written there.
 local TIMES = 4
 

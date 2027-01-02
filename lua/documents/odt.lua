@@ -5,6 +5,7 @@
 local zip_archive = require("documents.archive")
 local timestamps = require("documents.timestamps")
 local documents = require("documents.document")
+local document_parsing_session = require("documents.document_parsing_session")
 local percent_encoding = require("web.percent_encoding")
 local results = require("results")
 local source_mapped_document = require("documents.source_mapped_document")
@@ -54,10 +55,10 @@ local function parse_number_attribute(element, name)
 	return text and tonumber(text:match("^%d+$") or "") or nil
 end
 
-local function parse_root_element(text, name)
-	--: is(text, String); is(name, String)
+local function parse_root_element(text, name, pause_if_slice_is_over)
+	--: is(text, String); is(name, String); is(pause_if_slice_is_over, Optional(Function({}, {})))
 	--: returns(Optional(Element), Optional(String))
-	local document_node, error_message = source_mapped_xml.parse(text, "XML")
+	local document_node, error_message = source_mapped_xml.parse(text, "XML", pause_if_slice_is_over)
 	local root_element = document_node and find_child_element(document_node, name)
 	return root_element, error_message or not root_element and "there is no " .. name .. " in it" or nil
 end
@@ -90,10 +91,10 @@ local function parse_inline_styles(properties, fixed_width_font_names)
 	return inline_styles
 end
 
-local function parse_document(odt_parts)
-	--: is(odt_parts, OdtParts)
+local function parse_document(odt_parts, pause_if_slice_is_over)
+	--: is(odt_parts, OdtParts); is(pause_if_slice_is_over, Function({}, {}))
 	--: returns(Optional(ParsedDocument), Optional(String))
-	local content_xml, parsed_document, content_element, error_message = odt_parts.content_xml, source_mapped_document.create_parsed_document(), parse_root_element(odt_parts.content_xml, "document-content")
+	local content_xml, parsed_document, content_element, error_message = odt_parts.content_xml, source_mapped_document.create_parsed_document(), parse_root_element(odt_parts.content_xml, "document-content", pause_if_slice_is_over)
 	if not content_element then return nil, error_message end
 	local style_by_key, list_levels_by_style, fixed_width_font_names = {}, {}, {} --: is(style_by_key, Map(String, Style)); is(list_levels_by_style, Map(String, Map(Number, ListLevel))); is(fixed_width_font_names, Set(String))
 	local change_by_id = {} --: is(change_by_id, Map(String, TrackedChange))
@@ -126,7 +127,7 @@ local function parse_document(odt_parts)
 			end
 		end
 	end
-	local styles_element = odt_parts.styles_xml and parse_root_element(odt_parts.styles_xml, "document-styles")
+	local styles_element = odt_parts.styles_xml and parse_root_element(odt_parts.styles_xml, "document-styles", pause_if_slice_is_over)
 	if styles_element then add_styles(styles_element) end
 	add_styles(content_element)
 
@@ -138,7 +139,7 @@ local function parse_document(odt_parts)
 		while style and depth < MAX_STYLE_DEPTH and visit(style) do style, depth = style.parent_style_key and style_by_key[style.parent_style_key] or nil, depth + 1 end
 	end
 
-	local metadata_element = odt_parts.metadata_xml and parse_root_element(odt_parts.metadata_xml, "document-meta")
+	local metadata_element = odt_parts.metadata_xml and parse_root_element(odt_parts.metadata_xml, "document-meta", pause_if_slice_is_over)
 	local last_author, first_author = nil, nil --: is(last_author, Optional(String)); is(first_author, Optional(String))
 	for _, metadata_item in ipairs(metadata_element and list_child_elements(find_child_element(metadata_element, "meta") or metadata_element, nil) or {}) do
 		local item_text = source_mapped_xml.get_text_content(odt_parts.metadata_xml or "", metadata_item, false):match("^%s*(.-)%s*$") or ""
@@ -158,6 +159,7 @@ local function parse_document(odt_parts)
 		--: returns(String)
 		local paragraph_texts = {} --: is(paragraph_texts, List(String))
 		for _, child_element in ipairs(list_child_elements(element, nil)) do
+			pause_if_slice_is_over()
 			if child_element.name == "p" or child_element.name == "h" then paragraph_texts[#paragraph_texts + 1] = source_mapped_xml.get_text_content(content_xml, child_element, false) elseif child_element.name == "list" or child_element.name == "list-item" then paragraph_texts[#paragraph_texts + 1] = get_paragraphs_text(child_element) end
 		end
 		return table.concat(paragraph_texts, "\n")
@@ -204,7 +206,7 @@ local function parse_document(odt_parts)
 			local start_byte = text_builder.get_byte_length()
 			local object_folder = object_element and (find_attribute(object_element, "href") or ""):gsub("^%./", "") or ""
 			local formula_xml = object_element and (odt_parts.object_xml_by_folder[object_folder] or find_child_element(object_element, "math") and content_xml) or nil
-			local math_element = formula_xml and (formula_xml == content_xml and object_element and find_child_element(object_element, "math") or parse_root_element(formula_xml, "math")) or nil
+			local math_element = formula_xml and (formula_xml == content_xml and object_element and find_child_element(object_element, "math") or parse_root_element(formula_xml, "math", pause_if_slice_is_over)) or nil
 			set_active_styles(active_styles)
 			if math_element and formula_xml then
 				local semantics = find_child_element(math_element, "semantics")
@@ -421,6 +423,7 @@ local function parse_document(odt_parts)
 			block_list[#block_list + 1] = list_block
 		end
 		for _, child_element in ipairs(list_child_elements(element, nil)) do
+			pause_if_slice_is_over()
 			if child_element.name == "p" or child_element.name == "h" then
 				local paragraph_kind, following_blocks = classify_paragraph(find_attribute(child_element, "style-name")), {} --: is(following_blocks, List(Block))
 				local heading_level = child_element.name == "h" and (parse_number_attribute(child_element, "outline-level") or 1) or paragraph_kind.is_title and 1 or paragraph_kind.heading_level
@@ -498,13 +501,13 @@ local function create_link_resolver(position_by_id)
 end
 
 -- The documents can't be changed.
-function M.create_reader(dependencies)
-	--: is(dependencies, zip_format.ZipFormatDependencies)
+function M.create_reader(dependencies, run_in_slices)
+	--: is(dependencies, zip_format.ZipFormatDependencies); is(run_in_slices, results.RunInSlices)
 	--: returns(documents.DocumentReader)
 	return { supported_formats = { M.FORMAT }, read_document = function(serialized_document, callback)
 		--: is(serialized_document, documents.SerializedDocument)
 		--: is(callback, results.ResultCallback(results.WithDataLosses(documents.Document)))
-		local operation_sequence, data_losses = results.create_operation_sequence(), {} --: is(data_losses, List(results.DataLoss))
+		local operation_sequence = results.create_operation_sequence()
 		operation_sequence.set_current_operation(zip_archive.open_zip_content(dependencies, serialized_document.content, function(opening_result)
 			if opening_result.discriminator ~= "done" then return callback(opening_result) end
 			local archive, text_by_path = opening_result.value, {} --: is(text_by_path, Map(String, String))
@@ -515,17 +518,17 @@ function M.create_reader(dependencies)
 					local folder = path:match("^(.+)/content%.xml$")
 					if folder then object_xml_by_folder[folder] = text end
 				end
-				local is_successful, outcome = pcall(function()
-					local parsed_document, error_message = parse_document({ content_xml = text_by_path["content.xml"] or "", styles_xml = text_by_path["styles.xml"], metadata_xml = text_by_path["meta.xml"], object_xml_by_folder = object_xml_by_folder })
-					return { parsed_document = parsed_document, error_message = error_message }
-				end)
-				if not is_successful then return callback(results.failed("it isn't a readable OpenDocument text: " .. outcome)) end
-				local parsed_document = outcome.parsed_document
-				if not parsed_document then return callback(results.failed("it isn't a readable OpenDocument text: " .. (outcome.error_message or ""))) end
-				local document = { format = M.FORMAT, content = serialized_document.content, title = parsed_document.title, author_names = parsed_document.author_names, blocks = parsed_document.blocks, create_changed_document = nil, suggest_changes = nil, read_embedded_image = function(image_mark, read_callback)
-					return archive.read(percent_encoding.decode(image_mark.destination), read_callback)
-				end, find_source_range = nil, link_targets = source_mapped_document.find_link_targets(parsed_document, create_link_resolver(parsed_document.id_positions[1] or {})) } --: is(document, documents.Document)
-				callback(results.success_with_data_losses(document, data_losses))
+				operation_sequence.set_current_operation(document_parsing_session.read_document_in_slices(run_in_slices, serialized_document.content, false, function(session, content)
+					local parsed_document, error_message = parse_document({ content_xml = text_by_path["content.xml"] or "", styles_xml = text_by_path["styles.xml"], metadata_xml = text_by_path["meta.xml"], object_xml_by_folder = object_xml_by_folder }, session.pause_if_slice_is_over)
+					if not parsed_document then return nil, error_message or "" end
+					local document = { format = M.FORMAT, content = content, title = parsed_document.title, author_names = parsed_document.author_names, blocks = parsed_document.blocks, create_changed_document = nil, suggest_changes = nil, read_embedded_image = function(image_mark, read_callback)
+						return archive.read(percent_encoding.decode(image_mark.destination), read_callback)
+					end, find_source_range = nil, link_targets = source_mapped_document.find_link_targets(parsed_document, create_link_resolver(parsed_document.id_positions[1] or {})) } --: is(document, documents.Document)
+					return document, nil
+				end, function(result)
+					if result.discriminator == "failed" then return callback(results.failed("it isn't a readable OpenDocument text: " .. result.error_message)) end
+					callback(result)
+				end))
 			end
 			local wanted_paths = { "META-INF/manifest.xml", "content.xml", "styles.xml", "meta.xml" } --: is(wanted_paths, List(String))
 			local function read_next(path_index)

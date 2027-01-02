@@ -33,7 +33,7 @@ local FONT_PIXELS, LINE, WIDE = 20, 1.25, 0.55
 local SHAPES = { rectangle = "rectangle", ellipse = "ellipse", diamond = "diamond", stickynote = "rectangle" } --: is(SHAPES, Map(String, boards.ShapeKind))
 local DASHES = { dashed = "dashed", dotted = "dotted" } --: is(DASHES, Map(String, boards.Dash))
 local ALIGNS = { left = "left", center = "center", right = "right" } --: is(ALIGNS, Map(String, boards.Align))
-local HOLDS = { "text", "shape", "address", "group", "picture", "stroke", "line", "turned", "free ends", "shape text", "frames", "groups", "links", "locked", "order", "color", "fill", "line_width", "opacity", "text_size", "dash", "align", "is_rounded" } --: is(HOLDS, List(String))
+local HOLDS = { "text", "shape", "address", "group", "picture", "stroke", "line", "turned", "free ends", "shape text", "line corners", "frames", "groups", "links", "locked", "order", "color", "fill", "line_width", "opacity", "text_size", "dash", "align", "is_rounded" } --: is(HOLDS, List(String))
 
 local function text_in(fields, name)
 	--: is(fields, Fields); is(name, String)

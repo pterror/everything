@@ -157,7 +157,8 @@ local function is_text_right_to_left(text)
 	return nil
 end
 
--- Returns the direction for dir="auto", by the first character with a strong direction, or nil if there is none.
+-- Returns the direction for dir="auto", by the first character with a strong direction, or nil if there is none. Elements with their own
+-- `dir` don't count.
 local function is_content_right_to_left(element)
 	--: is(element, Element)
 	--: returns(Optional(Boolean))
@@ -305,5 +306,7 @@ function M.get_presentational_hints(element)
 	end
 	return table.concat(declarations, ";")
 end
+
+M.is_content_right_to_left = is_content_right_to_left
 
 return M

@@ -12,10 +12,14 @@ local M = {}
 M.INTERFACE = "zwlr_layer_shell_v1"
 
 -- layer_shell_id, layer_shell_version: The bound global.
+--: LayerShellBinding = { layer_shell_id = Number, layer_shell_version = Number }
+--: is_data_type(LayerShellBinding)
+
 -- namespace: Users can refer to it in rules of their compositor.
 -- output_id: nil: The compositor chooses.
 -- on_configured: Receives the size in logical pixels. Nothing can be shown before the first call.
 -- on_closed: Called when the compositor closes the surface.
+--: extends(LayerSurfaceOptions, LayerShellBinding)
 --: LayerSurfaceOptions = {
 --:   connection = connections.Connection, layer_shell_id = Number, layer_shell_version = Number, surface_id = Number, namespace = String,
 --:   output_id = Optional(Number), on_configured = Function({ Number, Number }, {}), on_closed = Function({}, {}),

@@ -9,6 +9,21 @@ local M = {}
 -- application_id: Wayland's app_id, or the class of an X11 window.
 --: WindowIdentity = { title = String, process_id = Optional(Number), application_id = Optional(String) }
 
+-- How often whoever shows titles asks for them again (ms): nothing tells when they change.
+M.WINDOW_TITLE_POLLING_INTERVAL_MS = 2000
+
+function M.have_same_window_identities(window_identities, other_window_identities)
+	--: is(window_identities, List(WindowIdentity)); is(other_window_identities, List(WindowIdentity))
+	--: returns(Boolean)
+	if #window_identities ~= #other_window_identities then return false end
+	for i, window_identity in ipairs(window_identities) do
+		local other_window_identity = other_window_identities[i]
+		if not other_window_identity or window_identity.title ~= other_window_identity.title or window_identity.process_id ~= other_window_identity.process_id
+			or window_identity.application_id ~= other_window_identity.application_id then return false end
+	end
+	return true
+end
+
 -- tree_json: The answer to GET_TREE, as in sway-ipc(7).
 function M.parse_sway_tree(tree_json)
 	--: is(tree_json, String)

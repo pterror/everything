@@ -56,7 +56,10 @@ function get_character_codes(encoding_id) {
 		return codes;
 	}
 	if (encoding_id === "shift_jis") for (let byte = 0xa1; byte <= 0xdf; byte++) add_byte(byte);
-	const two_byte_codes = [], bytes = [];
+	/** @type {number[]} */
+	const two_byte_codes = [];
+	/** @type {number[]} */
+	const bytes = [];
 	for (let lead = 0x81; lead <= 0xfe; lead++) for (let trail = 0x40; trail <= 0xfe; trail++) {
 		two_byte_codes.push(lead * 256 + trail);
 		// A line feed is never the second byte of a code, so each result is on its own line.

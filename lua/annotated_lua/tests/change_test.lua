@@ -12,6 +12,7 @@ require("annotated_lua.workers")
 require("annotated_lua.in_order")
 require("annotated_lua.errors")
 require("annotated_lua.typed")
+require("annotated_lua.listed")
 require("annotated_lua.declared")
 require("annotated_lua.signatures_below")
 require("annotated_lua.names")
@@ -31,16 +32,20 @@ require("annotated_lua.file_moves")
 require("annotated_lua.source_file")
 require("annotated_lua.syntax")
 require("pdog.conventions")
+require("annotated_lua.vocabulary_check")
+require("pdog.vocabulary")
+local add_changed_file_differences = require("annotated_lua.tests.changed_file_differences")
 local cache = outside.cache()
 
-local LISTS = { ["data/conventions/repeated_types.txt"] = "", ["data/conventions/repeated_members.txt"] = "", ["data/conventions/undeclared_functions.txt"] = "", ["data/conventions/undeclared_interfaces.txt"] = "", ["data/conventions/loaded_implementations.txt"] = "" }
+local LISTS = { ["data/conventions/repeated_types.txt"] = "", ["data/conventions/repeated_members.txt"] = "", ["data/conventions/undeclared_functions.txt"] = "", ["data/conventions/undeclared_interfaces.txt"] = "", ["data/conventions/loaded_implementations.txt"] = "", ["data/conventions/paths_following_vocabulary.txt"] = "" }
 
--- Runs change.lua on these sources. how: { arguments, fails_at?, stops_at? }: the file that can't be written, or at which the program is stopped. Gives the sources afterwards, what was printed and whether it succeeded.
+-- Runs change.lua on these sources. how: { arguments, fails_at?, stops_at?, path_left_out_of_input? }: the file that can't be written, at which the program is stopped, or that
+-- is on the disk but not on the standard input. Gives the sources afterwards, what was printed and whether it succeeded.
 local function run(sources, change, how)
 	local paths, printed, disk_files = {}, {}, {}
 	for path, source in pairs(sources) do
 		disk_files[path] = source
-		if path ~= ".change-unfinished" then paths[#paths + 1] = path end
+		if path ~= ".change-unfinished" and path ~= (how and how.path_left_out_of_input) then paths[#paths + 1] = path end
 	end
 	for path, text in pairs(LISTS) do disk_files[path] = disk_files[path] or text end
 	table.sort(paths)
@@ -60,6 +65,19 @@ local function run(sources, change, how)
 		remove_file_or_link = function(path) disk_files[path] = nil end,
 		-- Folders are only there as far as files are in them.
 		create_directory = function() return true end, remove_empty_directory = function() return false end,
+		list_directory = function(folder_path)
+			local folder_prefix, entries, is_added = (folder_path .. "/"):gsub("^%./", ""), {}, {}
+			for path in pairs(disk_files) do
+				if path:sub(1, #folder_prefix) == folder_prefix then
+					local name, separator = path:sub(#folder_prefix + 1):match("^([^/]+)(/?)")
+					if name and not is_added[name] then
+						is_added[name] = true
+						entries[#entries + 1] = { name = name, file_type = separator == "/" and "dir" or "file" }
+					end
+				end
+			end
+			return entries
+		end,
 	}
 	-- A made-up disk that isn't like the real one would hide that nothing can be saved.
 	local real = outside.programs().files
@@ -101,9 +119,7 @@ local function expect(name, sources, change, expected, says, how)
 	end
 	for path in pairs(after) do all[path] = true end
 	for path in pairs(expected) do all[path] = true end
-	for path in pairs(all) do
-		if after[path] ~= expected[path] then problems[#problems + 1] = path .. ":\n" .. (after[path] or "(unchanged)") .. "\n  expected:\n" .. (expected[path] or "(unchanged)") end
-	end
+	add_changed_file_differences(problems, all, after, expected)
 	for _, one in ipairs(says or {}) do
 		if not printed:find(one, 1, true) then problems[#problems + 1] = "not printed: " .. one end
 	end
@@ -141,6 +157,8 @@ one("a global is that and no local of its name", "local function run(tostring, a
 one("nothing is found without a condition", body("\treturn a"), 'find = "$x", write = "b"', nil, { "'where' has to say which" })
 one("a name that no fact has", body("\treturn a"), 'find = "f($x)", where = "knd($x) == Call", write = "$x"', nil, { "is called 'knd'" })
 one("an open question that decides nothing", body("\treturn a"), 'find = "$x", where = [[text($x) == "a" and (wants($x, Number) or not wants($x, Number)) and kind($x) == String]], write = "b"', nil, { "0 places in 0 files, 0 left to look at" })
+expect("nothing is written if a Lua file isn't on the standard input", { ["lua/a.lua"] = "local M = {}\nreturn M\n", ["lua/b.lua"] = "local M = {}\nreturn M\n" },
+	'return { steps = { { find = "local M = {}", write = "local Module = {}" } } }', {}, { "Missing: 1, such as lua/b.lua" }, { arguments = { "--write" }, path_left_out_of_input = "lua/b.lua" })
 -- What still has an old name. left: the texts of the places that are to be listed, each once
 local function leaves(name, sources, change, listed, left, how_many, more_arguments)
 	local printed = select(2, run(sources, change, { arguments = { "--list", listed, unpack(more_arguments or {}) } }))
@@ -721,6 +739,22 @@ do
 	behaves("an implementation is passed on as its interface", with_clock("local clocks = require(\"clocks\")\nlocal M = {} --: is(M, clocks.Clock)\nfunction M.now()\n\t--: returns(Number)\n\treturn 1\nend\nreturn M\n"), '"now"', 'now = "read_time"', {
 		["lua/app.lua"] = { "create_counter(clock, count)" }, ["lua/counting.lua"] = { "--: is(clock, clocks.Clock)" },
 	})
+end
+do
+	-- The change rewrites the paths in a list of exceptions, and then asks the checker about the result, as one entry is no longer needed.
+	local clock_module_source = "local clocks = require(\"clocks\")\nlocal function now()\n\t--: returns(Number)\n\treturn 1\nend\nlocal clock = { now = now } --: is(clock, clocks.Clock)\nreturn clock\n"
+	local function clock_reader_source(clock_module_name)
+		return "local clock = require(\"" .. clock_module_name .. "\")\nlocal M = {}\nfunction M.read()\n\t--: returns(Number)\n\treturn clock.now()\nend\nreturn M\n"
+	end
+	expect("a rewritten exception stays when another one goes", {
+		["lua/clocks.lua"] = "local M = {}\nlocal Clock = {} --: is_interface(Clock)\nfunction Clock.now()\n\t--: returns(Number)\nend\nM.Clock = Clock\nreturn M\n",
+		["lua/system_clock.lua"] = clock_module_source, ["lua/app.lua"] = clock_reader_source("system_clock"), ["lua/other.lua"] = clock_reader_source("system_clock"), ["lua/staying.lua"] = clock_reader_source("system_clock"),
+		["data/conventions/loaded_implementations.txt"] = "lua/app.lua: lua/system_clock.lua\nlua/other.lua: lua/system_clock.lua\nlua/staying.lua: lua/system_clock.lua\n",
+	}, [[return { moved_files_and_folders = { ["lua/system_clock.lua"] = "lua/wall_clock.lua", ["lua/app.lua"] = "lua/application.lua",
+		["lua/other.lua"] = "lua/pdog/startup/other.lua" } }]], {
+		["lua/wall_clock.lua"] = clock_module_source, ["lua/application.lua"] = clock_reader_source("wall_clock"), ["lua/pdog/startup/other.lua"] = clock_reader_source("wall_clock"), ["lua/staying.lua"] = clock_reader_source("wall_clock"),
+		["data/conventions/loaded_implementations.txt"] = "lua/application.lua: lua/wall_clock.lua\nlua/staying.lua: lua/wall_clock.lua\n",
+	}, { "0 new errors, saved" }, { removed = { "lua/system_clock.lua", "lua/app.lua", "lua/other.lua" } })
 end
 outside.print(("change: %d tests, %d failures"):format(tests, failures))
 return failures == 0

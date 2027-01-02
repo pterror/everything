@@ -7,6 +7,7 @@ local downloads = require("downloads.download")
 local hash = require("web.hash")
 local json = require("web.json")
 local json_rpc = require("net.json_rpc_http_client")
+local json_responses = require("downloads.json_responses")
 local results = require("results")
 local schema = require("net.json_schema")
 
@@ -20,23 +21,6 @@ local FIELDS = { discriminator = "list", items = { "name", "status", "error", "e
 -- "status" there: 0 stopped, 1 and 2 checking, 3 and 5 waiting for their turn, 4 loading, 6 giving. "error" 3: of this machine; 1 and 2 are a tracker's, which others make up for.
 local WAITING = { [1] = true, [2] = true, [3] = true }
 --: is(WAITING, Set(Number))
-
-local function field(value, name)
-	--: is(value, Optional(Json))
-	--: is(name, String)
-	--: returns(Optional(Json))
-	local own = value ~= nil and schema.fields_from_json(value) or nil
-	return own and own[name]
-end
--- For what has an answer in which nothing is of interest.
-local function done(told)
-	--: is(told, results.ResultCallback(Nothing))
-	--: returns(results.ResultCallback(Json))
-	return function(result)
-		--: is(result, results.Result(Json))
-		if result.discriminator == "done" then told(results.success_without_value) else told(result) end
-	end
-end
 
 return function(options)
 	--: is(options, Options)
@@ -60,7 +44,7 @@ return function(options)
 			--: returns(Running)
 			return ask("torrent_get", object({ ids = ids, fields = FIELDS }), "read_only", function(result)
 				if result.discriminator ~= "done" then return told(result) end
-				local own = schema.fields_from_json((schema.items_from_json(field(result.value, "torrents")) or {})[1])
+				local own = schema.fields_from_json((schema.items_from_json(schema.get_field_from_json_object(result.value, "torrents")) or {})[1])
 				if not own then return told(results.failed("it was removed")) end
 				local status, total, left, files = count(own.status), count(own.size_when_done), count(own.left_until_done), {}
 				--: is(files, List(downloads.LoadedFile))
@@ -82,7 +66,7 @@ return function(options)
 			--: is(told, results.ResultCallback(Nothing))
 			--: returns(Running)
 			more.ids = ids
-			return ask(method, object(more), "change", done(told))
+			return ask(method, object(more), "change", json_responses.create_result_callback_that_ignores_response_value(told))
 		end
 		return { read_state = read_state, follow = function(follower) return downloads.following(tools, read_state, options.poll_ms, follower) end, pause = function(told) return simple("torrent_stop", {}, told) end,
 			go_on = function(told) return simple("torrent_start", {}, told) end, remove = function(told)
@@ -102,7 +86,7 @@ return function(options)
 		fields.download_dir = options.directory
 		return ask("torrent_add", object(fields), "change", function(result)
 			if result.discriminator ~= "done" then return told(result) end
-			local id = schema.text_from_json(field(field(result.value, "torrent_added") or field(result.value, "torrent_duplicate"), "hash_string"))
+			local id = schema.text_from_json(schema.get_field_from_json_object(schema.get_field_from_json_object(result.value, "torrent_added") or schema.get_field_from_json_object(result.value, "torrent_duplicate"), "hash_string"))
 			if id then told(results.success(download_of(id))) else told(results.failed("it didn't say which one it is")) end
 		end)
 	end
@@ -111,11 +95,11 @@ return function(options)
 			if result.discriminator ~= "done" then return told(result) end
 			local all = {}
 			--: is(all, List(downloads.Download))
-			for _, one in ipairs(schema.items_from_json(field(result.value, "torrents")) or {}) do all[#all + 1] = download_of(schema.text_from_json(field(one, "hash_string")) or "") end
+			for _, one in ipairs(schema.items_from_json(schema.get_field_from_json_object(result.value, "torrents")) or {}) do all[#all + 1] = download_of(schema.text_from_json(schema.get_field_from_json_object(one, "hash_string")) or "") end
 			told(results.success(all))
 		end)
 	end, limit_speed = function(bytes_per_second, told)
 		-- It counts in thousands of bytes.
-		return ask("session_set", object({ speed_limit_down_enabled = bytes_per_second ~= nil, speed_limit_down = math.max(1, math.floor((bytes_per_second or 100000) / 1000)) }), "change", done(told))
+		return ask("session_set", object({ speed_limit_down_enabled = bytes_per_second ~= nil, speed_limit_down = math.max(1, math.floor((bytes_per_second or 100000) / 1000)) }), "change", json_responses.create_result_callback_that_ignores_response_value(told))
 	end }
 end

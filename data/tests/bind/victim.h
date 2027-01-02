@@ -240,3 +240,18 @@ int v_append_to_report_output(const unsigned char *written_bytes, unsigned long 
 /* Calls `before_writing` first. Returns 0 if nothing could be written. */
 int v_report_write(const v_report_t *report, int (*before_writing)(void));
 int v_report_get_number(const v_report_t *report);
+
+/* What these return or write to `bytes` and `message` is new, and the caller releases it with v_text_free. NULL or -1 if `count` is 0, or
+   `text` is empty. */
+char *v_new_copy_of_text(const char *text);
+unsigned char *v_new_bytes_with_length_output(unsigned count, unsigned long *length);
+int v_write_new_bytes(unsigned count, unsigned char **bytes);
+void v_write_new_bytes_and_length(unsigned count, unsigned char **bytes, unsigned long *length);
+/* Returns 1 and writes a message if `fails` isn't 0. */
+int v_fail_with_new_message(int fails, char **message);
+/* Each reads at `*position` and moves it forward, at most to the end. The word is new, or NULL if there is none. */
+char *v_take_next_word(const char **position);
+int v_take_next_byte(const unsigned char **position, unsigned long *remaining);
+int v_take_two_bytes(const unsigned char **position, int length);
+/* Breaks that promise. */
+void v_move_past_end(const char **position);

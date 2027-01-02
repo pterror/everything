@@ -11,7 +11,9 @@
 --   Playing:
 --     control(key), progress(key): what the row of this item has, as pdog.list_view's Feed takes them; nil: nothing
 --     toolbars(), actions(), label(id): as way.View has them, for as long as something plays, is paused, or has ended without anything following it: the bar then
---       has the file at its start until another one plays or the bar is closed
+--       has the file at its start until another one plays or the bar is closed.
+--       It has the same when the desktop's controls stopped it (pdog.exclusive_playback's Remote.stop())
+--     on_list_order_changed(): what is shown, or its order, may be different
 --     close(): the view is gone
 --   Voice: about(): what the file says of itself, as video.video_reader's; nil: nothing is known. look(): the sound that is heard now (Look), or nil while there is none. peaks(): the waveform of the whole file as far as it's known, for the timeline; hear() when there is more. times in seconds. go(at, is_dragged): as video.video_player's. length(): 0 until it's known. problem(): why it can't go on, as a reason for people; nil: it can
 --
@@ -116,14 +118,15 @@ end
 --:   is_inline_media_playing = Function({}, { Boolean }),
 --:   control = Function({ String }, { Optional(list_view.RowControl) }),
 --:   progress = Function({ String }, { Optional(list_view.RowProgress) }),
+--:   on_list_order_changed = Function({}, {}),
 --:   toolbars = Function({}, { List(toolbars.Toolbar) }),
 --:   actions = Function({}, { List(invoking.Action) }),
 --:   label = Function({ String }, { Optional(String) }),
 --:   close = Function({}, {}),
 --: }
 -- The one that plays or is paused. at: the file's address when it began. fields: what was kept of it before, with what a window of it has more.
--- voice: nil until the file is open. is_wanted: it plays once it is. dragged: where the person holds it while dragging; the voice goes there when they let go, as sound has
--- nothing to show on the way. is_ended: it came to its end and nothing followed: the bar still has it, at its start, and its row is a plain one.
+-- voice: nil until the file is open. is_wanted: it plays once it is. is_ended: it's stopped: it came to its end and nothing followed, or was stopped from outside. dragged: where the person holds it while dragging; the voice goes there when they let go, as sound has
+-- nothing to show on the way. A stopped one is still in the bar, at its start, and its row is a plain one.
 --: Current = {
 --:   key = String,
 --:   at = String,
@@ -212,7 +215,7 @@ function M.new(around, voices, host, stage)
 		noted:record_change("now")
 		host.redraw(now.key)
 	end
-	local step = nil --: is(step, Optional(Function({ Number }, { Boolean })))
+	local step = nil --: is(step, Optional(Function({ Number, String }, { Boolean })))
 	local function hear()
 		local now = current
 		local voice = now and now.voice
@@ -234,7 +237,7 @@ function M.new(around, voices, host, stage)
 		if is_over and not was_over then
 			local after = voices.get_end_action()
 			if after == "repeat" then return voice.play() end
-			if after == "next" and step and step(1) then return end
+			if after == "next" and step and step(1, "playing") then return end
 			now.is_ended = true
 			return keep(now)
 		end
@@ -244,8 +247,9 @@ function M.new(around, voices, host, stage)
 			keep(now)
 		end
 	end
-	local function start(key)
-		--: is(key, String)
+	-- state: "playing", "paused" or "stopped".
+	local function start(key, state)
+		--: is(key, String); is(state, String)
 		--: returns()
 		local one = host.thing(key)
 		if not one or is_closed then return end
@@ -260,12 +264,13 @@ function M.new(around, voices, host, stage)
 			return type(n) == "number" and n >= least and n <= most and n or usual
 		end
 		local now = { key = key, at = one.address, name = one.name, fields = fields, position = number("at", 0, math.huge, 0), volume = number("volume", 0, 1, voices.first_volume()), is_muted = fields.is_muted == true,
-			speed = number("speed", 0.25, 4, 1), voice = nil, dragged = nil, is_wanted = true, is_ended = false, said = "", kept_ms = around.now_ms(), holder = nil, told = nil } --: is(now, Current)
+			speed = number("speed", 0.25, 4, 1), voice = nil, dragged = nil, is_wanted = state == "playing", is_ended = state == "stopped", said = "", kept_ms = around.now_ms(), holder = nil, told = nil } --: is(now, Current)
+		if now.is_ended then now.position = 0 end
 		local holder = { at = one.address, state = function()
 			local voice = now.voice
 			local position, is_playing = now.position, now.is_wanted
 			if voice then position, is_playing = voice.has_playback_ended() and 0 or voice.get_position_seconds(), voice.is_playing() end
-			return { position = position, volume = now.volume, is_muted = now.is_muted, speed = now.speed, is_playing = is_playing }
+			return { position = position, volume = now.volume, is_muted = now.is_muted, speed = now.speed, is_playing = is_playing, is_playback_stopped = now.is_ended and not is_playing }
 		end, stop = stop, look = function()
 			local voice = now.voice
 			return voice and voice.read_audio_analysis() or nil
@@ -291,7 +296,11 @@ function M.new(around, voices, host, stage)
 				return around.show_message("Can't play “" .. now.name .. "”: " .. why .. ".")
 			end
 			now.voice = voice
-			if now.is_wanted then voice.play() end
+			if now.is_wanted then
+				voice.play()
+			elseif now.is_ended then
+				voice.seek(0, false)
+			end
 			hear()
 		end)
 	end
@@ -299,10 +308,11 @@ function M.new(around, voices, host, stage)
 		--: is(key, String)
 		--: returns()
 		local now = current
-		if not now or now.key ~= key then return start(key) end
+		if not now or now.key ~= key then return start(key, "playing") end
 		local voice = now.voice
 		if not voice then
 			now.is_wanted = not now.is_wanted
+			if now.is_wanted then now.is_ended = false end
 		elseif voice.is_playing() then
 			voice.pause()
 			keep(now)
@@ -314,21 +324,19 @@ function M.new(around, voices, host, stage)
 		host.redraw(key)
 		tell(now, false)
 	end
-	-- The next audio file in the shown order, or the one before: by rows, so as far as other files are between them.
-	step = function(by)
-		local now, order = current, host.order()
-		local from = now and order.index_of(now.key)
-		if not from then return false end
-		local i, count = from + by, order.count()
-		while i >= 1 and i <= count do
-			local key = order.key_at(i)
-			if key and M.is_sound(key) then
-				start(key)
-				return true
-			end
-			i = i + by
-		end
-		return false
+	-- The next audio file in the shown order, or the one before: by rows, so as far as other files are between them. The list keeps track of which are audio files
+	-- (list_view's is_next_or_previous_target), as this is asked for with every change that the desktop is told of.
+	local function find_audio_file_key(by)
+		--: is(by, Number)
+		--: returns(Optional(String))
+		local now = current
+		return now and host.order().find_next_or_previous_target_key(now.key, by) or nil
+	end
+	step = function(by, state)
+		local key = find_audio_file_key(by)
+		if not key then return false end
+		start(key, state)
+		return true
 	end
 	-- What Space is about: the audio file that is chosen, or else the one that plays.
 	local function target()
@@ -428,6 +436,20 @@ function M.new(around, voices, host, stage)
 			tell(now, true)
 		end
 	end
+	local function stop_playback_at_start(now)
+		--: is(now, Current)
+		--: returns()
+		now.is_wanted, now.is_ended, now.position, now.dragged = false, true, 0, nil
+		local voice = now.voice
+		if voice then
+			voice.pause()
+			voice.seek(0, false)
+		end
+		keep(now)
+		noted:record_change("now")
+		host.redraw(now.key)
+		tell(now, true)
+	end
 	remote_of = function(now, holder)
 		local function set_playing(is_on)
 			--: is(is_on, Boolean)
@@ -441,11 +463,11 @@ function M.new(around, voices, host, stage)
 		end, play = function() set_playing(true) end, pause = function() set_playing(false) end, go = function(at)
 			local whole = length(now)
 			if current == now and whole > 0 then seek(now, at / whole, false) end
-		end, set_volume = function(volume) if current == now then set_volume(now, volume, true) end end, stop = function() if current == now then stop() end end,
+		end, set_volume = function(volume) if current == now then set_volume(now, volume, true) end end, stop = function() if current == now then stop_playback_at_start(now) end end,
 			step = function(by)
 				local go = step
-				return current == now and go ~= nil and go(by)
-			end } --: is(new, one_playing.Remote)
+				return current == now and go ~= nil and go(by, is_playing(now) and "playing" or now.is_ended and "stopped" or "paused")
+			end, has_file_to_step_to = function(by) return current == now and find_audio_file_key(by) ~= nil end } --: is(new, one_playing.Remote)
 		return new
 	end
 	-- Where the file is, for what draws it for each frame (ui.toolbar's `live`): while it plays, "position" is written for the screen's next frame, or as much later
@@ -530,8 +552,8 @@ function M.new(around, voices, host, stage)
 		add("mute", mute)
 		add("close_player", stop)
 		add("next_visualization", show_next)
-		add("previous_audio", function() if step and not step(-1) then around.show_message("No previous audio file") end end)
-		add("next_audio", function() if step and not step(1) then around.show_message("No next audio file") end end)
+		add("previous_audio", function() if step and not step(-1, "playing") then around.show_message("No previous audio file") end end)
+		add("next_audio", function() if step and not step(1, "playing") then around.show_message("No next audio file") end end)
 		return out
 	end
 
@@ -554,7 +576,10 @@ function M.new(around, voices, host, stage)
 	end, toolbars = function()
 		noted:record_read("now")
 		return current and { bar } or {}
-	end, actions = actions, label = label, close = function()
+	end, actions = actions, label = label, on_list_order_changed = function()
+		local now = current
+		if now then tell(now, false) end
+	end, close = function()
 		stop()
 		is_closed = true
 	end } --: is(own, Playing)

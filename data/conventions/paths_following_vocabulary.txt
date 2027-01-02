@@ -1,0 +1,5 @@
+# The Lua files and folders that follow the vocabulary of lua/pdog/vocabulary.lua: one path a line, a folder ending in "/".
+# Add one when it's rebuilt. See docs/vocabulary.md, "The name check".
+lua/annotated_lua/tests/vocabulary_check_test.lua
+lua/annotated_lua/vocabulary_check.lua
+lua/pdog/vocabulary.lua

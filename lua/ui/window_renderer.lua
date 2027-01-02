@@ -773,17 +773,32 @@ function M.new(options)
 		return create_box(element_style, active_conditions, deferred_conditions, text_style, { key = page_element.key, control = control, child_style_names = NO_STYLE_NAMES, is_vertically_centered = true, intrinsic_widths = { size * MIN_FIELD_WIDTH_EM, size * FIELD_WIDTH_EM }, children = { { discriminator = "group", layout_manager = get_slider_layout(size), children = { drawing } } } })
 	end
 
-	-- args: the value, its color, the color of the rest, that of the outline or 0, and the thickness of the bar.
+	-- args: the value, its color, the color of the rest or 0, that of the outline or 0, and the thickness of the bar.
 	local function draw_meter(display_list, width, height, args)
 		local value, color, line, outline, thick = args[1] or 0, args[2] or 0, args[3] or 0, args[4] or 0, args[5] or 0
 		local y, filled = height / 2 - thick / 2, width * max(0, min(1, value))
 		if outline ~= 0 then display_list:round_rect(-1.5, y - 1.5, width + 3, thick + 3, thick / 2 + 1.5, outline) end
-		display_list:round_rect(0, y, width, thick, thick / 2, line)
-		-- A value that is too small for round ends must still be visible.
-		if filled > 0 then display_list:round_rect(is_right_to_left and width - max(thick, filled) or 0, y, max(thick, filled), thick, thick / 2, color) end
+		if line ~= 0 then display_list:round_rect(0, y, width, thick, thick / 2, line) end
+		-- On a track, a value that is too small for round ends must still be visible. Without one it would be a dot that doesn't look like a bar.
+		if filled > 0 and (line ~= 0 or filled >= thick) then display_list:round_rect(is_right_to_left and width - max(thick, filled) or 0, y, max(thick, filled), thick, thick / 2, color) end
 	end
 	--: is(draw_meter, elements.DrawFunction)
-	-- Has the same height as a slider, so that lines with one or the other have the same height. It can't be pressed or focused.
+	-- It can't be pressed or focused, so it's only as high as its bar, as in ui.style_sheet_css.
+	local meter_layouts = {} --: is(meter_layouts, Map(Number, elements.LayoutManager))
+	local function get_meter_layout(font_size_px)
+		--: is(font_size_px, Number)
+		--: returns(elements.LayoutManager)
+		local cached_layout = meter_layouts[font_size_px]
+		if cached_layout then return cached_layout end
+		local height_px = METER_THICKNESS_EM * font_size_px
+		local layout_manager = { measure_intrinsic_widths = function() return MIN_FIELD_WIDTH_EM * font_size_px, FIELD_WIDTH_EM * font_size_px end, place_children = function(children, available_space)
+			children.get_child(1):measure(available_space.width, height_px)
+			children.get_child(1):set_position(0, 0)
+			return available_space.width, height_px
+		end } --: is(layout_manager, elements.LayoutManager)
+		meter_layouts[font_size_px] = layout_manager
+		return layout_manager
+	end
 	local function create_meter_element(prepared_style_sheet, surroundings, page_element)
 		--: is(prepared_style_sheet, PreparedStyleSheet); is(surroundings, ElementSurroundings); is(page_element, page_descriptions.MeterElement)
 		--: returns(elements.Element)
@@ -793,8 +808,8 @@ function M.new(options)
 		local text_style = derive_text_style(surroundings.inherited_text_style, get_resolved_rule(element_style, active_conditions))
 		local size, color = text_style.font_size_rem * em_px, text_style.text_color.value
 		local control = { role = "meter", name = page_element.accessible_name, value_text = tostring(max(0, min(1, page_element.value))) } --: is(control, controls.ControlProperties)
-		local drawing = { discriminator = "drawing", width = 0, height = 0, draw = draw_meter, draw_arguments = { page_element.value, color, window_styles.apply_opacity(color, 0.3), text_style.text_halo and text_style.text_halo.color or 0, METER_THICKNESS_EM * size } } --: is(drawing, elements.Element)
-		return create_box(element_style, active_conditions, deferred_conditions, text_style, { key = page_element.key, control = control, child_style_names = NO_STYLE_NAMES, is_vertically_centered = true, intrinsic_widths = { size * MIN_FIELD_WIDTH_EM, size * FIELD_WIDTH_EM }, children = { { discriminator = "group", layout_manager = get_slider_layout(size), children = { drawing } } } })
+		local drawing = { discriminator = "drawing", width = 0, height = 0, draw = draw_meter, draw_arguments = { page_element.value, color, page_element.is_track_hidden and 0 or window_styles.apply_opacity(color, 0.3), text_style.text_halo and not page_element.is_track_hidden and text_style.text_halo.color or 0, METER_THICKNESS_EM * size } } --: is(drawing, elements.Element)
+		return create_box(element_style, active_conditions, deferred_conditions, text_style, { key = page_element.key, control = control, child_style_names = NO_STYLE_NAMES, is_vertically_centered = true, intrinsic_widths = { size * MIN_FIELD_WIDTH_EM, size * FIELD_WIDTH_EM }, children = { { discriminator = "group", layout_manager = get_meter_layout(size), children = { drawing } } } })
 	end
 
 	-- Layouts for a text and a symbol. The text gets the space that the symbol doesn't need, and is cut off if it doesn't fit.

@@ -9,17 +9,7 @@ local joined, lines_of, text_in, list_in = shared.joined, shared.lines_of, share
 
 local T = {}
 
--- As math.random(most), always the same numbers for the same seed.
-local function random_from(seed)
-	--: is(seed, Number)
-	--: returns(Function({ Number }, { Number }))
-	local state = seed % 2147483646 + 1
-	return function(most)
-		--: is(most, Number)
-		state = state * 48271 % 2147483647
-		return state % most + 1
-	end
-end
+local random_from = require("pdog_tests.seeded_random_integers")
 
 local function words_of(text)
 	--: is(text, String)

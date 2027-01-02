@@ -97,7 +97,7 @@ M.TEXT_SIZE_PER_LINE_WIDTH = 6
 local LINE_WIDTHS = { 1, 2, 4, 8, 16, 32, 64 } --: is(LINE_WIDTHS, List(Number))
 M.LINE_WIDTHS = LINE_WIDTHS
 
-local SUPPORTED_FEATURES = { "text", "shape", "stroke", "line", "turned", "free ends", "shape text", "groups", "order", "color", "fill", "line_width", "opacity", "text_size", "dash", "align", "is_rounded" } --: is(SUPPORTED_FEATURES, List(String))
+local SUPPORTED_FEATURES = { "text", "shape", "stroke", "line", "turned", "free ends", "shape text", "line corners", "circular arcs", "all shape kinds", "label_text_color", "vertical_text_align", "groups", "order", "color", "fill", "line_width", "opacity", "text_size", "dash", "align", "is_rounded" } --: is(SUPPORTED_FEATURES, List(String))
 
 function M.create_board(items)
 	--: is(items, List(Item))

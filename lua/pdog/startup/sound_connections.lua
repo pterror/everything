@@ -5,15 +5,13 @@
 --     saving: files.save_queue's, and state: the folder of the app's state, where the remembered connections are kept (KEPT)
 --     listed: nil without a sound server. Else listing(): the same things as a list (pdog.sound_stream_list), which pdog.startup.lists gives an address
 --   sound_connections.AT: the address of the view
---   sound_connections.create_viewer_options(file_system, get_environment_variable, read_image, list_desktop_windows) -> the options of the Way: the icons of programs, what their desktop entries call them, and the windows of all programs
+--   sound_connections.create_viewer_options(desktop_icon_files, read_image, list_desktop_windows) -> the options of the Way: the icons of programs, what their desktop entries call them, and the windows of all programs
 --
 -- The graph is linux.system's sound_graph: the user's PipeWire server, with what its session manager lets this user connect. A system without one has the view too, which
 -- then says that it can't show anything.
 -- The connections that a person made in the view are remembered from the start on, with or without a window (audio_io.reconnecting_connection_store): its keeper follows the graph
 -- only while something is remembered, so the server isn't looked for before that.
--- Icons are read from the desktop entries and icon folders of $XDG_DATA_HOME and $XDG_DATA_DIRS (XDG Base Directory Specification 0.8), which are files that any program
--- of the user can read. Windows are what sway or Hyprland tell every program of the session: titles, process numbers and application ids.
-local file_systems = require("files.file_system")
+-- Windows are what sway or Hyprland tell every program of the session: titles, process numbers and application ids.
 local image_readers = require("image.image_reader")
 local media_sources = require("video.media_source")
 local other_windows = require("wayland.other_windows")
@@ -125,28 +123,11 @@ local function create_sound_connection_roots(o, event_loop, sound_graph, sound_c
 		tools = { tool } }
 end
 
--- Made once for the view and the list, so that the desktop entries are read once.
-function M.create_viewer_options(file_system, get_environment_variable, read_image, list_desktop_windows)
-	--: is(file_system, file_systems.FileSystem); is(get_environment_variable, Function({ String }, { Optional(String) }))
+function M.create_viewer_options(desktop_icon_files, read_image, list_desktop_windows)
+	--: is(desktop_icon_files, icon_files.Icons)
 	--: is(read_image, Function({ media_sources.MediaSource, image_readers.ImageReadOptions, image_readers.ImageReadCallback }, { image_readers.Request }))
 	--: is(list_desktop_windows, Optional(Function({ Function({ Optional(List(other_windows.WindowIdentity)) }, {}) }, {})))
 	--: returns(view.Options)
-	local icons = nil --: is(icons, Optional(icon_files.Icons))
-	local function icons_now()
-		if icons then return icons end
-		local home, own, others = get_environment_variable("HOME"), get_environment_variable("XDG_DATA_HOME"), get_environment_variable("XDG_DATA_DIRS")
-		if not own or own == "" then own = home and home .. "/.local/share" end
-		if not others or others == "" then others = "/usr/local/share:/usr/share" end
-		local folders = { own }
-		for one in others:gmatch("[^:]+") do if one:sub(1, 1) == "/" then folders[#folders + 1] = (one:gsub("(.)/+$", "%1")) end end
-		local found = icon_files.new({ data_folders = folders, list = function(path)
-			local names = {}
-			for i, one in ipairs(file_system.list_directory(path) or {}) do names[i] = one.name end
-			return names
-		end, read_file = function(path) return (file_system.read_file(path)) end, find_file_type = function(path) return file_system.find_file_type(path) end })
-		icons = found
-		return found
-	end
 	local codec = require("web.codec")
 	local sound_graph_codec, connection_store_codec = require("audio_io.sound_graph_codec"), require("audio_io.connection_store_codec")
 	local endpoint = codec.DATA_ONLY_ENDPOINT
@@ -155,10 +136,10 @@ function M.create_viewer_options(file_system, get_environment_variable, read_ima
 		sound_endpoint_json_codec = sound_graph_codec.SoundEndpoint(endpoint), sound_connection_json_codec = sound_graph_codec.Connection(endpoint), peak_level_json_codec = sound_graph_codec.PeakLevel(endpoint), matched_connection_json_codec = connection_store_codec.MatchedConnection(endpoint) }
 	--: is(sound_connection_json_codecs, view.SoundConnectionJsonCodecs)
 	local options = { sound_connection_json_codecs = sound_connection_json_codecs, icon = function(names, told)
-		local path = icons_now().find_icon_path(names)
+		local path = desktop_icon_files.find_icon_path(names)
 		if not path then return told(nil) end
 		read_image({ path = path }, { max_output_size = { width = ICON, height = ICON } }, function(image) told(image) end)
-	end, windows = list_desktop_windows or function(told) told(nil) end, called = function(names) return icons_now().entry_name(names.ids) end } --: is(options, view.Options)
+	end, windows = list_desktop_windows or function(told) told(nil) end, called = function(names) return desktop_icon_files.entry_name(names.ids) end } --: is(options, view.Options)
 	return options
 end
 

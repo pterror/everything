@@ -1,11 +1,11 @@
--- Shows a board: a drawing of Excalidraw or a JSON Canvas (docs/boards.md), and lets people change it (drawings.drawing_tools). Its text can be shown and edited instead.
+-- Shows a board: a drawing of Excalidraw or tldraw, or a JSON Canvas (docs/boards.md), and lets people change it (drawings.drawing_tools). Its text can be shown and edited instead.
 --
 --   ways.new({ text, opener, view_of, above }) -> a Way. above: as pdog.board_files has it. text: that of pdog.viewers.text. view_of("board"): "board" or "text", as set by the user; nil: as a board
 --   Opener: pdog.opening_boards in windows, browser_client.opening_boards in pages
 --     read(around, format, text, told) -> a function that stops it. told(board), or told(nil, why). text: what to read, or nil for the file. It never takes the window's turn for long
 --     pictures(told) -> { picture, close }: the pictures that are in a board, as boards.item_renderer's Sources have them. told(): there's a new one
 --     change(around, format, edits, told): told(the content of the file with these edits, those that don't fit), or told(nil, {}, why). It isn't written yet
---     new_id: boards.random_ids. palette: the colors that the tools offer
+--     new_id: boards.random_ids. palette: the colors that the tools offer. palettes_by_board_format: others for boards of these formats
 --     small: as Way's, with the format; nil: there are no previews
 --     take: as drawings.clipboard has it
 --
@@ -23,6 +23,7 @@ local display = require("draw.display_list")
 local drawings = require("drawings.drawing")
 local drawing_tools = require("drawings.drawing_tools")
 local color_choosers = require("ui.color_chooser")
+--: local choosers = require("ui.chooser")
 local drawn = require("boards.window_renderer")
 local invoking = require("actions.action")
 local json = require("web.json")
@@ -33,6 +34,7 @@ local results = require("results")
 local saved_board = require("boards.saved_board")
 local declared_settings = require("pdog.settings_schema")
 local seens = require("pdog.theme")
+local storage_limits = require("boards.storage_limits")
 local texts = require("unicode.text_operations")
 local values = require("web.json_validation")
 local way = require("pdog.viewer")
@@ -52,7 +54,10 @@ function Pictures.close()
 	--: returns()
 end
 
-local Opener = {} --: is_interface(Opener)
+-- The colors that tools offer for the formats that can only store certain ones.
+local BoardFormatPalettes = {} --: is_interface(BoardFormatPalettes)
+BoardFormatPalettes.palettes_by_board_format = {} --: is_interface_field(BoardFormatPalettes.palettes_by_board_format, Map(String, List(color_choosers.NamedColor)))
+local Opener = {} --: is_interface(Opener); extends(Opener, BoardFormatPalettes)
 function Opener.read(viewer_context, board_format, board_text, on_board_read)
 	--: is(viewer_context, way.ViewerContext); is(board_format, String); is(board_text, Optional(String)); is(on_board_read, Function({ Optional(boards.Board), Optional(String) }, {}))
 	--: returns(Function({}, {}))
@@ -69,6 +74,7 @@ function Opener.new_id()
 	--: returns(String)
 end
 Opener.palette = {} --: is_interface_field(Opener.palette, List(color_choosers.NamedColor))
+Opener.palettes_by_board_format = BoardFormatPalettes.palettes_by_board_format
 Opener.create_thumbnail = {} --: is_interface_field(Opener.create_thumbnail, Optional(Function({ String, String, Number, Function({ Optional(way.Thumbnail) }, {}) }, {})))
 Opener.read_pasted_items = {} --: is_interface_field(Opener.read_pasted_items, Optional(clipboards.ReadPastedItems))
 
@@ -86,7 +92,7 @@ local WRITTEN_AT_ONCE, SLICE_MS = 500, 4
 local TOOLS = { canvas = { "draw_select", "draw_arrow", "draw_text", "draw_erase" } } --: is(TOOLS, Map(String, List(String)))
 -- Of Excalidraw: its black, its usual width of a line, and letters of 20 for that.
 local INK, LINE, LETTERS = 0xff1e1e1e, 2, 10
-local FORMATS = { excalidraw = "excalidraw", canvas = "canvas" } --: is(FORMATS, Map(String, String))
+local FORMATS = { excalidraw = "excalidraw", canvas = "canvas", tldr = "tldraw" } --: is(FORMATS, Map(String, String))
 -- In units of the board: around everything, and beyond that.
 local EDGE, SPACE = 40, 4000
 -- While a large board is drawn for the first time.
@@ -164,13 +170,15 @@ function M.new(o)
 
 		-- text: the view of its text, once somebody wanted it. gone: why what is shown isn't what is in the file.
 		local is_text, text, gone, is_closed, stop = false, nil, nil, false, way.do_nothing --: is(is_text, Boolean); is(text, Optional(way.View)); is(gone, Optional(String)); is(stop, Function({}, {}))
-		local board, frame = nil, nil --: is(board, Optional(boards.Board)); is(frame, Optional(Frame))
+		-- file_board: all pages. board: only the page that is shown.
+		local file_board, board, frame = nil, nil, nil --: is(file_board, Optional(boards.Board)); is(board, Optional(boards.Board)); is(frame, Optional(Frame))
+		local shown_page_id = type(before.page) == "string" and before.page or nil
 		-- pending: what isn't in the file yet, one list for each step. base: what is in the file. kept: them as JSON, nil if they have changed since.
 		local pending, base, is_saving, kept = {}, nil, false, nil --: is(pending, List(List(Edit))); is(base, Optional(boards.Board)); is(is_saving, Boolean); is(kept, Optional(json.Json))
 		-- late: the edits that are being written down in slices, from late_at on; nil: none. kept_before: what out() gives meanwhile. is_closing: nothing may be late any more.
 		local late, late_at, kept_before, is_closing = nil, 1, nil, false --: is(late, Optional(List(Edit))); is(kept_before, Optional(json.Json)); is(is_closing, Boolean)
-		local worked, from_before = pcall(function() return edits_of(before.edits) end)
-		if not worked then from_before = nil end
+		local worked, edits_before = pcall(function() return edits_of(before.edits) end)
+		local from_before = worked and edits_before or nil
 		if before.edits and from_before then pending[#pending + 1] = from_before end
 		local function unsaved()
 			--: returns(List(Edit))
@@ -207,11 +215,20 @@ function M.new(o)
 			look, worn, on, version = new, document, background, version + 1
 			return new
 		end
+		local function find_shown_page(whole_board)
+			--: is(whole_board, boards.Board)
+			--: returns(Optional(boards.BoardPage))
+			local pages = whole_board.board_pages or {}
+			for _, page in ipairs(pages) do if page.board_page_id == shown_page_id then return page end end
+			return pages[1]
+		end
 		local function put(new)
 			--: is(new, boards.Board)
 			--: returns()
-			local last, wanted = frame, frame_of(new)
-			board = new
+			local page = find_shown_page(new)
+			local page_board = boards.get_page_board(new, page and page.board_page_id)
+			local last, wanted = frame, frame_of(page_board)
+			file_board, board = new, page_board
 			if last then
 				-- What is seen stays where it is.
 				local scale = plane:get_scale()
@@ -219,6 +236,18 @@ function M.new(o)
 			end
 			frame = wanted
 			changed()
+		end
+		local function show_page(page_id)
+			--: is(page_id, String)
+			--: returns()
+			local now = file_board
+			local page = now and find_shown_page(now)
+			if not now or not page or page.board_page_id == page_id then return end
+			shown_page_id, frame = page_id, nil
+			plane:set_fit_mode("whole")
+			put(now)
+			noted:record_change("page")
+			around.on_state_changed()
 		end
 		-- What is in the file, with what isn't saved yet.
 		local function put_base(new)
@@ -256,7 +285,7 @@ function M.new(o)
 		local function apply(edits)
 			--: is(edits, List(Edit))
 			--: returns(Optional(List(Edit)))
-			local now = board
+			local now = file_board
 			if not now then return nil end
 			local out, last = boards.change(now, edits), pending[#pending]
 			if #out.unfit == #edits then return nil end
@@ -277,14 +306,49 @@ function M.new(o)
 			noted:record_change("as")
 			return out.inverse_edits
 		end
+		-- Returns the page with an item that one of these edits is about, or nil if there are no pages or none of the items is on the board.
+		local function find_page_of_edits(whole_board, edits)
+			--: is(whole_board, boards.Board); is(edits, List(Edit))
+			--: returns(Optional(String))
+			local numbers = boards.numbers(whole_board)
+			for _, one in ipairs(edits) do
+				local item_id = ""
+				if one.discriminator == "add" then item_id = one.item.id else item_id = one.id or "" end
+				local item = whole_board.items[numbers[item_id] or 0]
+				if item then return item.metadata.containing_board_page_id end
+			end
+			return nil
+		end
+		-- New items, which the tools create without a page, go to the one that is shown.
+		local function put_new_items_on_shown_page(whole_board, edits)
+			--: is(whole_board, boards.Board); is(edits, List(Edit))
+			--: returns(List(Edit))
+			local page, out = find_shown_page(whole_board), {} --: is(out, List(Edit))
+			if not page then return edits end
+			for _, one in ipairs(edits) do
+				if one.discriminator ~= "add" then
+					out[#out + 1] = one
+					continue
+				end
+				local item, metadata = one.item, boards.copy_item_metadata(one.item.metadata)
+				metadata.containing_board_page_id = page.board_page_id
+				out[#out + 1] = { discriminator = "add", above_item_id = one.above_item_id, item = { id = item.id, rectangle = item.rectangle, style = item.style, content = item.content, metadata = metadata } }
+			end
+			return out
+		end
 		local function change_of(text_of, forth, back)
 			--: is(text_of, String); is(forth, List(Edit)); is(back, List(Edit))
 			--: returns(way.Change)
 			local function run(edits, done)
 				--: is(edits, List(Edit)); is(done, Function({ Optional(String) }, {}))
 				--: returns(Optional(List(Edit)))
-				local other = apply(edits)
+				local other, whole_board = apply(edits), file_board
 				if not other then done("The items are no longer on the board.") end
+				-- What is undone or redone has to be seen.
+				if other and whole_board then
+					local page_id = find_page_of_edits(whole_board, edits) or find_page_of_edits(whole_board, other)
+					if page_id then show_page(page_id) end
+				end
 				return other
 			end
 			return { text = text_of, kept = #forth <= MOST_KEPT and function() return { discriminator = "object", fields = { text = text_of, forth = json_of(forth), back = json_of(back) } } end or nil, back = function(done)
@@ -305,10 +369,15 @@ function M.new(o)
 			local own = text
 			local is_unsaved = own and own.unsaved
 			if is_unsaved and is_unsaved() then return around.show_message("Save or discard the changes in the text first.") end
+			local whole_board = file_board
+			if not whole_board then return end
+			local read_only_reason = whole_board.read_only_reason
+			if read_only_reason then return around.show_message(read_only_reason) end
 			-- It isn't fitted into the window again while somebody works on it.
 			if plane.fit_mode then plane:zoom_by(1) end
-			local back = apply(edits)
-			if back then around.did(change_of(says, edits, back)) end
+			local storable_edits = storage_limits.fit_edits_to_storage_limits(whole_board, put_new_items_on_shown_page(whole_board, edits))
+			local back = apply(storable_edits)
+			if back then around.did(change_of(says, storable_edits, back)) end
 			around.on_state_changed()
 		end
 
@@ -348,7 +417,7 @@ function M.new(o)
 			return now.x, now.y
 		end, apply_edits = edit, on_displayed_board_changed = changed, -- Shift+drag pans other things but selects on a board, so "pan view" doesn't count for it here.
 			find_drag_binding_id = function(input) return around.drag_of(input, input == "content:shift+drag" and { "select area" } or DRAGS) end, open_item = open_address, enabled_tool_ids = TOOLS[format], is_selection_tool_default = true,
-			measure_text = function(words, size) return painter.measure(words, size) end, initial_color = INK, initial_line_width = LINE, text_size_per_line_width = LETTERS, has_freehand_strokes = true, palette = o.opener.palette, show_message = around.show_message, color_dialog = around.color_dialog, pick_color = around.pick_color, saved_state = before.drawing, ask_for_text = function(label, words, area, got)
+			measure_text = function(words, size) return painter.measure(words, size) end, initial_color = INK, initial_line_width = LINE, text_size_per_line_width = LETTERS, has_freehand_strokes = true, palette = o.opener.palettes_by_board_format[format] or o.opener.palette, show_message = around.show_message, color_dialog = around.color_dialog, pick_color = around.pick_color, saved_state = before.drawing, ask_for_text = function(label, words, area, got)
 				local ask, scale = around.ask_text, plane:get_scale()
 				if ask then ask(label, words, area and { x = plane.left + area.x * scale, y = plane.top + area.y * scale, width = max(120, area.width * scale), height = max(24, area.height * scale) } or nil, got) end
 			end })
@@ -461,6 +530,23 @@ function M.new(o)
 			end)
 		end
 
+		local page_chooser = { id = "board_page", label = around.label("board_page") or "Page", get_value_text = function()
+			noted:record_read("page")
+			local page = file_board and find_shown_page(file_board)
+			return page and page.board_page_name or nil
+		-- Nothing else says that there is more than what is seen.
+		end, is_always_visible = function() return true end, clear_value = nil, text_field = nil, list_groups = function()
+			noted:record_read("page")
+			local choices, page = {}, file_board and find_shown_page(file_board) --: is(choices, List(choosers.ChooserChoice))
+			for i, one in ipairs(file_board and file_board.board_pages or {}) do choices[i] = { id = one.board_page_id, label = one.board_page_name, is_checked = one == page } end
+			return { { label = "", discriminator = "one", choices = choices } }
+		end, select_choice = show_page } --: is(page_chooser, choosers.Chooser)
+		local function has_several_pages()
+			--: returns(Boolean)
+			local pages = file_board and file_board.board_pages
+			return pages ~= nil and pages[2] ~= nil
+		end
+
 		local show
 		local shown_view = nil --: is(shown_view, Optional(way.View))
 		local function tools_now()
@@ -522,6 +608,25 @@ function M.new(o)
 				local says = own and own.get_status_message
 				if own then return says and says() or nil end
 				return gone and "Can't show this file as a board: " .. gone or nil
+			end, notes = function()
+				noted:record_read("")
+				local own = other()
+				local own_notes = own and own.notes
+				if own then
+					if own_notes then return own_notes() end
+					return nil, false
+				end
+				local function list_descriptions(losses)
+					--: is(losses, List(results.DataLoss))
+					--: returns(Optional(String))
+					local descriptions = {} --: is(descriptions, List(String))
+					for i, loss in ipairs(losses) do descriptions[i] = loss.lost_item_description end
+					return descriptions[1] and table.concat(descriptions, ", ") or nil
+				end
+				local missing, different = list_descriptions(board and board.display_losses or {}), list_descriptions(board and board.display_differences or {})
+				-- What is missing stays in sight. That something looks different is only said where the name is shown.
+				if missing then return "Not shown: " .. missing, true end
+				return different and "Shown differently: " .. different or nil, false
 			end, unsaved = function()
 				noted:record_read("as")
 				local own = text
@@ -563,14 +668,18 @@ function M.new(o)
 				local is_late = late ~= nil and not is_closing and #pending > 0
 				if #pending == 0 then kept = nil elseif not is_late then kept = kept or json_of(unsaved()) end
 				fields.edits = is_late and kept_before or kept
-				fields.drawing = all.serialize_state()
+				fields.drawing, fields.page = all.serialize_state(), shown_page_id
 				return { discriminator = "object", fields = fields }
 			end, tools = tools_now(), begins_editing = around.is_draft, choosers = function()
 				noted:record_read("as")
 				local own = other()
 				local of = own and own.choosers
 				if own then return of and of() or {} end
-				return all.list_choosers()
+				noted:record_read("")
+				local shown_choosers = {} --: is(shown_choosers, List(choosers.Chooser))
+				if has_several_pages() then shown_choosers[1] = page_chooser end
+				for _, one in ipairs(all.list_choosers()) do shown_choosers[#shown_choosers + 1] = one end
+				return shown_choosers
 			end, history = { can = function(is_back)
 				local own = text
 				local history = own and own.history
@@ -645,6 +754,10 @@ function M.new(o)
 			end, places = function()
 				local out, now, shown_at = {}, board, frame --: is(out, List(way.Place))
 				if is_text or not now or not shown_at then return out end
+				local page = find_shown_page(now)
+				for _, one in ipairs(has_several_pages() and now.board_pages or {}) do
+					if one ~= page then out[#out + 1] = { key = "page " .. one.board_page_id, label = one.board_page_name, note = "Page", go = function() show_page(one.board_page_id) end } end
+				end
 				for _, one in ipairs(now.items) do
 					local name = one.content.discriminator == "group" and one.content.text or ""
 					if name ~= "" then

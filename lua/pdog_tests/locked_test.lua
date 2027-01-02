@@ -118,10 +118,15 @@ T.nothing_of_ours_is_open_in_it = function()
 	process:close()
 end
 
-T.it_reads_what_it_was_given_and_we_read_what_it_writes = function()
+-- A file "film" with this content in a new directory -> the directory, and the file opened for reading.
+local function create_and_open_film_file(content)
 	local directory = support.directory()
-	directory.write("film", ("0123456789"):rep(1000))
-	local film = assert(support.files.open_file_for_reading(directory.path .. "/film"))
+	directory.write("film", content)
+	return directory, assert(support.files.open_file_for_reading(directory.path .. "/film"))
+end
+
+T.it_reads_what_it_was_given_and_we_read_what_it_writes = function()
+	local directory, film = create_and_open_film_file(("0123456789"):rep(1000))
 	local process = assert(start(work({ input_file = film })))
 	eq(film:read(3), "012")
 	local answer = assert(ask(process, { 20, 5, 4000 }, "copy"))
@@ -210,9 +215,7 @@ end
 
 T.how_it_ends_by_itself = function()
 	-- More than a file may have: SIGXFSZ.
-	local directory = support.directory()
-	directory.write("film", ("x"):rep(100))
-	local film = assert(support.files.open_file_for_reading(directory.path .. "/film"))
+	local directory, film = create_and_open_film_file(("x"):rep(100))
 	local process = assert(start(work({ input_file = film })))
 	local answer, why = ask(process, { 100, 0, 2 ^ 20 }, "copy")
 	eq(answer, nil)

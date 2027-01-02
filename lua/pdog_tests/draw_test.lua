@@ -11,7 +11,7 @@ local eq = support.eq
 local BLACK, WHITE = 0xff000000, 0xffffffff
 
 local function surface(w, h)
-	local s = raster.create_surface(support.memory, w, h, support.blend_premultiplied_pixels_source_over)
+	local s = raster.create_surface(support.memory, w, h, support.pixel_row_blender)
 	raster.fill_rectangle(s, 0, 0, w, h, BLACK)
 	return s
 end
@@ -29,6 +29,27 @@ end
 
 local T = {}
 
+-- Within the clip, at any position, with the rounding that lua/pdog_tests/vector_operations_test.lua checks.
+function T.a_mask_is_drawn_where_it_and_the_clip_overlap()
+	local mask_width, mask_height = 7, 5
+	local mask = support.memory.Bytes(mask_width * mask_height)
+	for i = 0, mask_width * mask_height - 1 do mask:set(i, i * 7) end
+	for _, position in ipairs({ { 2, 3 }, { -3, -2 }, { 16, 9 }, { 0, 0 }, { 30, 0 }, { 0, -9 } }) do
+		local s = surface(20, 12)
+		raster.set_clip(s, 1, 1, 19, 11)
+		-- 0xFFFFFFFF as a signed number, as bit operations return it.
+		raster.draw_mask(s, mask, mask_width, mask_height, position[1], position[2], -1)
+		for y = 0, 11 do
+			for x = 0, 19 do
+				local mask_x, mask_y = x - position[1], y - position[2]
+				local is_covered = x >= 1 and x < 19 and y >= 1 and y < 11 and mask_x >= 0 and mask_x < mask_width and mask_y >= 0 and mask_y < mask_height
+				local level = is_covered and mask:get(mask_y * mask_width + mask_x) or 0
+				eq(s.pixels:get(y * s.stride + x), 0xff000000 + level * 0x010101, ("pixel %d,%d with the mask at %d,%d"):format(x, y, position[1], position[2]))
+			end
+		end
+	end
+end
+
 function T.a_break_alone_on_a_line_is_as_high_as_an_empty_one()
 	local fonts = support.fonts()
 	local other = assert(fonts.load_face(support.BUNDLED))
@@ -43,7 +64,7 @@ function T.a_break_alone_on_a_line_is_as_high_as_an_empty_one()
 	for i = 2, 3 do eq(text.lines[i].ascent, empty.ascent) eq(text.lines[i].height, empty.height) end
 end
 
--- Drawing the content again for each of them would double the work each time.
+-- Drawing the content again for each of the parts that they cut each other into would take quadratically longer.
 function T.forty_windows_over_one_take_away_from_it_together()
 	local w, h, holes = 60, 50, {}
 	for i = 1, 40 do holes[i] = { x = i, y = i, width = 10, height = 5, fade_amount = 0.5 } end

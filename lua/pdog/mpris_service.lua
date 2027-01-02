@@ -2,11 +2,12 @@
 -- none of its windows has the keyboard. It serves the interfaces org.mpris.MediaPlayer2 and org.mpris.MediaPlayer2.Player for the one thing that
 -- pdog.exclusive_playback's remote() gives. data/dbus/org.mpris.MediaPlayer2*.xml have the specification's interfaces.
 --
---   mpris_service.announce({ stage, bus, url_of, instance, soon })
+--   mpris_service.announce({ stage, bus, url_of, provide_cover_art, instance, soon })
 --     bus(): a connection to the session bus of its own (dbus.service's Bus), asked for when something first plays, and again with a later file if it was lost.
 --       Until then, and without a bus, nothing is done
 --     soon(f): runs f() once what happens now is over: a file that follows another is gone and there again in between, which nobody has to hear of
---     url_of(at): the file's URL, or nil. instance(): what makes the name different from another running app's, if the name is taken ("Bus Name Policy")
+--     url_of(at): the file's URL, or nil. provide_cover_art(at, announce_cover_art_url): calls announce_cover_art_url(url, remove_cover_art_file), then or later, if there is a picture for the file;
+--       remove_cover_art_file() is called once the URL isn't announced any more. instance(): what makes the name different from another running app's, if the name is taken ("Bus Name Policy")
 --
 -- The name is held only while something can be controlled, so a desktop shows no empty player.
 local one_playing = require("pdog.exclusive_playback")
@@ -22,6 +23,7 @@ local floor, max = math.floor, math.max
 --:   stage = one_playing.Stage,
 --:   bus = Function({}, { services.Bus }),
 --:   url_of = Function({ String }, { Optional(String) }),
+--:   provide_cover_art = Function({ String, Function({ String, Function({}, {}) }, {}) }, {}),
 --:   instance = Function({}, { String }),
 --:   soon = Function({ Function({}, {}) }, {}),
 --: }
@@ -137,6 +139,8 @@ function M.announce(o)
 	local bus, release, is_lost, track, track_of = nil, nil, false, 0, nil
 	--: is(bus, Optional(services.Bus)); is(release, Optional(Function({}, {}))); is(is_lost, Boolean); is(track_of, Optional(one_playing.Remote))
 	local sent = {} --: is(sent, Map(String, String))
+	-- The picture of what track_of plays, and what removes its file.
+	local cover_art_url, remove_cover_art = nil, nil --: is(cover_art_url, Optional(String)); is(remove_cover_art, Optional(Function({}, {})))
 
 	local function track_id()
 		--: returns(String)
@@ -164,18 +168,20 @@ function M.announce(o)
 		if artist and artist ~= "" then all[#all + 1] = { name = "xesam:artist", value = texts({ artist }) } end
 		if album and album ~= "" then all[#all + 1] = { name = "xesam:album", value = text(album) } end
 		if url then all[#all + 1] = { name = "xesam:url", value = text(url) } end
+		local announced_cover_art_url = remote == track_of and cover_art_url
+		if announced_cover_art_url then all[#all + 1] = { name = "mpris:artUrl", value = text(announced_cover_art_url) } end
 		return dictionary(all)
 	end
 	local function player()
 		--: returns(List(Named))
 		local remote = stage.remote()
 		local state = remote and remote.state()
-		local speed, has = state and state.speed or 1, remote ~= nil
+		local speed, has, has_file_to_step_to = state and state.speed or 1, remote ~= nil, remote and remote.has_file_to_step_to
 		-- Minimum and maximum are the rate itself: a rate can't be set from here, and Rate has to be within them.
-		local all = { { name = "PlaybackStatus", value = text(state and (state.is_playing and "Playing" or "Paused") or "Stopped") }, { name = "Rate", value = real(speed) },
+		local all = { { name = "PlaybackStatus", value = text(state and (state.is_playing and "Playing" or not state.is_playback_stopped and "Paused") or "Stopped") }, { name = "Rate", value = real(speed) },
 			{ name = "Metadata", value = metadata(remote) }, { name = "Volume", value = real(state and not state.is_muted and state.volume or 0) },
 			{ name = "Position", value = whole(state and floor(max(0, state.position) * US) or 0) }, { name = "MinimumRate", value = real(speed) }, { name = "MaximumRate", value = real(speed) },
-			{ name = "CanGoNext", value = flag(remote ~= nil and remote.step ~= nil) }, { name = "CanGoPrevious", value = flag(remote ~= nil and remote.step ~= nil) },
+			{ name = "CanGoNext", value = flag(has_file_to_step_to ~= nil and has_file_to_step_to(1)) }, { name = "CanGoPrevious", value = flag(has_file_to_step_to ~= nil and has_file_to_step_to(-1)) },
 			{ name = "CanPlay", value = flag(has) }, { name = "CanPause", value = flag(has) }, { name = "CanSeek", value = flag(remote ~= nil and remote.length() > 0) },
 			{ name = "CanControl", value = flag(true) } } --: is(all, List(Named))
 		return all
@@ -293,12 +299,32 @@ function M.announce(o)
 		changes()
 	end
 	local is_waiting, was_sought = false, false
+	local schedule_settle_after_cover_art = nil --: is(schedule_settle_after_cover_art, Optional(Function({}, {})))
+	local function drop_cover_art()
+		--: returns()
+		local remove_cover_art_file = remove_cover_art
+		cover_art_url, remove_cover_art = nil, nil
+		if remove_cover_art_file then remove_cover_art_file() end
+	end
+	local function request_cover_art(remote)
+		--: is(remote, one_playing.Remote)
+		--: returns()
+		o.provide_cover_art(remote.at, function(url, remove_cover_art_file)
+			if track_of ~= remote then return remove_cover_art_file() end
+			cover_art_url, remove_cover_art = url, remove_cover_art_file
+			local settle_after_cover_art = schedule_settle_after_cover_art
+			if settle_after_cover_art then settle_after_cover_art() end
+		end)
+	end
 	local function settle()
 		local is_seek = was_sought
 		is_waiting, was_sought = false, false
 		local remote = stage.remote()
 		local is_new = remote ~= track_of
-		if is_new then track, track_of = track + (remote and 1 or 0), remote end
+		if is_new then
+			track, track_of = track + (remote and 1 or 0), remote
+			drop_cover_art()
+		end
 		local on = bus
 		if remote and is_new and (not on or is_lost) then
 			local new = o.bus()
@@ -314,6 +340,7 @@ function M.announce(o)
 			release = nil
 			return
 		end
+		if is_new then request_cover_art(remote) end
 		if not give_up then return take_name(on) end
 		local changed = changes()
 		if #changed > 0 then
@@ -328,11 +355,16 @@ function M.announce(o)
 			on.signal(PATH, PLAYER, "Seeked", "x", function(to) to:x(at) end)
 		end
 	end
-	stage.watch(function(is_seek)
-		was_sought = was_sought or is_seek
+	local function schedule_settle()
+		--: returns()
 		if is_waiting or not bus and not stage.remote() then return end
 		is_waiting = true
 		o.soon(settle)
+	end
+	schedule_settle_after_cover_art = schedule_settle
+	stage.watch(function(is_seek)
+		was_sought = was_sought or is_seek
+		schedule_settle()
 	end)
 end
 

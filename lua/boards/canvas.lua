@@ -24,7 +24,7 @@ M.FORMAT = "canvas"
 local COLORS = { "red", "orange", "yellow", "green", "cyan", "purple" } --: is(COLORS, List(String))
 -- What a node or an edge without an id is called here, and in the file once something in that changes, since it's told by its number until then.
 local NAMELESS = "?"
-local HOLDS = { "text", "file", "address", "group", "line", "color", "order" } --: is(HOLDS, List(String))
+local HOLDS = { "text", "file", "address", "group", "line", "line corners", "color", "order" } --: is(HOLDS, List(String))
 
 local function text_in(fields, name)
 	--: is(fields, schema.Fields); is(name, String)

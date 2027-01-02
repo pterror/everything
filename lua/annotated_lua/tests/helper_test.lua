@@ -17,22 +17,13 @@ outside.library("writing.language_assistant")
 
 local seed, count = tonumber(outside.arguments[1]) or 1, tonumber(outside.arguments[2]) or 40
 local random = outside.random(seed)
+local create_memory_result_store_factory = require("annotated_lua.tests.memory_result_store_factory")
 local basis = outside.cache()
 
 -- What is asked at the same time takes turns, as the event loop of a program does it.
 local waiting = {}
 local tools = { now_ms = function() return 0 end, schedule = function(f) waiting[#waiting + 1] = f end }
-local function new_store()
-	local entries, store = {}, {}
-	for name, field in pairs(basis or {}) do
-		store[name] = field
-	end
-	store.get = function(key) return entries[key] end
-	store.has = function(key) return entries[key] ~= nil end
-	store.put = function(key, value) entries[key] = value end
-	store.finish = function() end
-	return store
-end
+local new_store = create_memory_result_store_factory(basis)
 local function start(files)
 	local own = {}
 	for name, field in pairs(outside) do

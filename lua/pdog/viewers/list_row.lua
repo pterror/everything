@@ -6,12 +6,15 @@
 --     error ("no longer running"). data: pdog.viewers.data's Way
 --     leaves_out: properties that aren't shown, such as the one that is the window's name. parent: nil, or the property that holds the key of another row of the list:
 --       it's shown under `label` as that row's name, and the action "open_parent" opens that row, called `opens`
+--     list_row_icon_source: the picture of a row in its list: icon_property_name: the property that says which icon it has. read_row_icon(property value, max_size_px, told): told(the
+--       picture), or told(nil). nil: such rows have no icons
 --
 -- The row's address is the list's with its key (pdog.viewers.list), without a hash, so it is the row as it is now. The window follows the list for as long as it's open:
 -- a listing may measure only while it's followed, and the changes carry the whole row, so nothing is asked again. A row that is gone shows nothing and says so.
 local arranging = require("pdog.list_sorting")
 local json = require("web.json")
 local percent = require("web.percent_encoding")
+local pixel_images = require("draw.pixel_image")
 local results = require("results")
 local thing = require("pdog.resource")
 local values = require("web.json_validation")
@@ -27,12 +30,19 @@ local words = require("pdog.display_text")
 --:   data = way.Viewer,
 --:   leaves_out = List(String),
 --:   parent = Optional(Parent),
+--:   list_row_icon_source = Optional(ListRowIconSource),
 --: }
 --: Parent = {
 --:   property = String,
 --:   label = String,
 --:   opens = String,
 --: }
+local ListRowIconSource = {} --: is_interface(ListRowIconSource)
+ListRowIconSource.icon_property_name = {} --: is_interface_field(ListRowIconSource.icon_property_name, String)
+function ListRowIconSource.read_row_icon(icon_property, max_icon_size_px, on_row_icon_read)
+	--: is(icon_property, String); is(max_icon_size_px, Number); is(on_row_icon_read, Function({ Optional(pixel_images.PixelImage) }, {}))
+	--: returns()
+end
 
 local EMPTY = "{}\n"
 local TIME = "_unix_seconds"
@@ -241,6 +251,24 @@ return function(of)
 			end)
 		end)
 	end
-	local own = { id = of.id, supported_type_name = of.shows, open = open } --: is(own, way.Viewer)
+	local list_row_icon_source = of.list_row_icon_source
+	local function find_icon_property(row)
+		--: is(row, thing.Resource)
+		--: returns(String)
+		local properties = row.value.properties
+		for _, one in ipairs(properties ~= nil and values.is_list(properties) and values.expect_items(properties) or {}) do
+			local own = type(one) == "table" and one.discriminator == "object" and one.fields or nil
+			local text = own and list_row_icon_source and own.name == list_row_icon_source.icon_property_name and own.text
+			if type(text) == "string" then return text end
+		end
+		return ""
+	end
+	local own = { id = of.id, supported_type_name = of.shows, open = open, create_thumbnail = list_row_icon_source and function(_, _, max_size_px, told, request)
+		local icon_property = find_icon_property(request.viewed_part)
+		if icon_property == "" then return told(nil) end
+		list_row_icon_source.read_row_icon(icon_property, max_size_px, function(image)
+			told(image and { count = nil, table = nil, create_renderer = nil, picture = image, text = nil, is_shaped = true, way = nil } or nil)
+		end)
+	end or nil, get_thumbnail_source_key = list_row_icon_source and find_icon_property or nil } --: is(own, way.Viewer)
 	return own
 end

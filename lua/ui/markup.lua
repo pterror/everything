@@ -505,7 +505,7 @@ local function create_nodes_from_page_element(writer, page_element)
 		-- The CSS fills it up to --at.
 		local fraction = math.max(0, math.min(1, page_element.value))
 		attributes:add("role", "meter"):add("aria-label", page_element.accessible_name):add("aria-valuemin", "0"):add("aria-valuemax", "100"):add("aria-valuenow", ("%d"):format(math.floor(fraction * 100 + 0.5))):add("aria-valuetext", page_element.value_text)
-		return { create_element("span", attributes:add("style", "--at: " .. math.floor(fraction * 1000 + 0.5) / 10 .. "%").list, {}, origin) }
+		return { create_element("span", attributes:add("style", "--at: " .. math.floor(fraction * 1000 + 0.5) / 10 .. "%" .. (page_element.is_track_hidden and "; --track: transparent" or "")).list, {}, origin) }
 	elseif page_element.discriminator == "field" then return { create_field_element(writer, page_element, id) }
 	elseif page_element.discriminator == "check" then
 		local states = {}

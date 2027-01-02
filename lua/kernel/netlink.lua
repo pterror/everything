@@ -19,6 +19,7 @@
 local bit = require("bit")
 local values = require("library_process.protocol")
 local yaml = require("kernel.yaml")
+local hash = require("web.hash")
 
 --: local Value = values.Value
 --: local Fields = values.Fields
@@ -135,7 +136,7 @@ local function hidden(text, hint)
 	--: is(text, String); is(hint, String)
 	--: returns(String)
 	if hint == "mac" and text:find("^%x%x:") or hint == "hex" and text:find("^%x+$") and #text % 2 == 0 then
-		return (text:gsub(":", ""):gsub("%x%x", function(two) return string.char(tonumber(two, 16) or 0) end))
+		return (hash.bytes_from_hex((text:gsub(":", ""))))
 	elseif hint:find("^ipv4") and text:find("^%d+%.%d+%.%d+%.%d+$") then
 		return (text:gsub("(%d+)%.?", function(one) return string.char((tonumber(one) or 0) % 256) end))
 	elseif (hint == "ipv6" or hint == "ipv4-or-v6") and text:find(":", 1, true) then

@@ -34,6 +34,7 @@ local hash = require("web.hash")
 local json = require("web.json")
 local percent = require("web.percent_encoding")
 local scenes = require("model_3d.scene")
+local vrm_avatar_behavior = require("model_3d.vrm_avatar_behavior")
 
 local M = {}
 
@@ -985,9 +986,10 @@ local function build(root, source, bin, most_made)
 	local IDENTITY_POSE = { translation = { 0, 0, 0 }, rotation = { 0, 0, 0, 1 }, scale = { 1, 1, 1 } }
 	--: is(IDENTITY_POSE, scenes.Pose)
 	local file_mesh_count, file_camera_count, file_skin_count = #(items_of(root.meshes) or NONE), #(items_of(root.cameras) or NONE), #(items_of(root.skins) or NONE)
-	local nodes, parents = {}, {}
+	local nodes, parents, node_extensions = {}, {}, {}
 	--: is(nodes, List(scenes.Node))
 	--: is(parents, Map(Number, Number))
+	--: is(node_extensions, Map(Number, Json))
 	local function lack_node(position, what)
 		--: is(position, Number)
 		--: is(what, String)
@@ -1032,6 +1034,7 @@ local function build(root, source, bin, most_made)
 			pose = IDENTITY_POSE
 			matrix = scenes.compose(pose.translation, pose.rotation, pose.scale)
 		end
+		node_extensions[position] = fields.extensions
 		local weights = nil --: is(weights, Optional(List(Number)))
 		local raw_weights = items_of(fields.weights)
 		if raw_weights then
@@ -1190,8 +1193,15 @@ local function build(root, source, bin, most_made)
 		end
 	end
 
+	local material_names = {} --: is(material_names, Map(Number, String))
+	for position, raw in ipairs(file_materials) do
+		local fields = fields_of(raw)
+		material_names[position] = fields and name_of(fields) or ""
+	end
+	local avatar = vrm_avatar_behavior.read(root, { scene_nodes = nodes, node_extensions_by_position = node_extensions, mesh_index_by_file_position = mesh_at, material_index_by_file_position = material_at, material_name_by_file_position = material_names })
+
 	return { nodes = nodes, roots = first and first.roots or {}, places = places, meshes = meshes, materials = materials, images = images,
-		cameras = cameras, skins = skins, animations = animations, buffers = buffers, lacks = lacks, front = vrm_0 and math.pi or 0 }
+		cameras = cameras, skins = skins, animations = animations, buffers = buffers, lacks = lacks, front = vrm_0 and math.pi or 0, avatar = avatar }
 end
 
 -- Why a file that requires this extension can't be shown, or nil if it can.

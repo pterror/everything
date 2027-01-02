@@ -6,8 +6,7 @@ local support = ...
 
 local eq, hb, memory = support.eq, support.hb, support.memory
 
-local function u16(v) return string.char(math.floor(v / 256) % 256, v % 256) end
-local function u32(v) return u16(math.floor(v / 65536)) .. u16(v % 65536) end
+local u16, u32 = support.encode_uint16_big_endian, support.encode_uint32_big_endian
 
 -- A file of these bytes.
 local function file_of(bytes)

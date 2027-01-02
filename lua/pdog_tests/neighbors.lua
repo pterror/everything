@@ -6,6 +6,7 @@
 --     commands: linux.commands', whose programs get no more of the environment than HOME, a directory of the world, and what is said there
 --     shut_in_commands(): the same, but its programs are shut in by bubblewrap (BWRAP): they get no network, and of the files only what they are given and where programs are. Its places are its own
 --     directory(): a new one: support.directory's
+--     create_disk_folders_without_watching() -> folders.disk_folder's, closed by whoever asked
 --     finally(f): what close() calls, too, the last one first
 --     folder(path) -> a folder.Folder
 --     format(name) -> such as "ZIP"
@@ -19,6 +20,7 @@
 --     also_close(close): called by close, the last first
 --     close()
 --   neighbors.each(support, impls, checks) -> the tests: each check with each impl
+--   neighbors.create_test_in_new_neighbors_world(support, test) -> the test that runs test(world, support.eq) with a world of its own, and closes it also if that fails
 local M = {}
 
 function M.new(support)
@@ -82,6 +84,9 @@ function M.new(support)
 	local watching = require("linux.watcher").create_watcher({ c = c, memory = memory, socket_event_loop = sockets })
 	local disk = require("folders.disk_folder")({ start_worker_process = support.companions(sockets), schedule = sockets.schedule, now_ms = processes.now_ms, watch_folder = watching.watch_file })
 	world.folder = disk.get_folder
+	function world.create_disk_folders_without_watching()
+		return require("folders.disk_folder")({ start_worker_process = support.companions(sockets), schedule = sockets.schedule, now_ms = world.tools.now_ms, watch_folder = nil })
+	end
 	closing[#closing + 1] = function()
 		disk.close()
 		watching.close()
@@ -201,18 +206,23 @@ function M.new(support)
 	return world
 end
 
+function M.create_test_in_new_neighbors_world(support, test)
+	return function()
+		local world = M.new(support)
+		local function with_traceback(error_value) return type(error_value) == "table" and error_value or support.traceback(error_value) end
+		local test_succeeded, test_error = xpcall(function() test(world, support.eq) end, with_traceback)
+		-- Closing can fail because the test did, and the test's own error says more.
+		local close_succeeded, close_error = xpcall(world.close, with_traceback)
+		if not test_succeeded then error(test_error, 0) end
+		if not close_succeeded then error(close_error, 0) end
+	end
+end
+
 function M.each(support, impls, checks)
 	local tests = {}
 	for of, make in pairs(impls) do
 		for name, check in pairs(checks) do
-			tests[name .. "_" .. of] = function()
-				local world = M.new(support)
-				local function where(e) return type(e) == "table" and e or support.traceback(e) end
-				local ok, trouble = xpcall(function() check(world, make(world), support.eq) end, where)
-				local closed, why = xpcall(world.close, where)
-				if not ok then error(trouble, 0) end
-				if not closed then error(why, 0) end
-			end
+			tests[name .. "_" .. of] = M.create_test_in_new_neighbors_world(support, function(world, eq) check(world, make(world), eq) end)
 		end
 	end
 	return tests

@@ -11,7 +11,7 @@ return function(root)
 		libc = { name = "libc", version = "musl 1.2.6",
 			headers = { "dirent.h", "errno.h", "fcntl.h", "limits.h", "netinet/in.h", "netinet/tcp.h", "poll.h", "signal.h", "spawn.h", "stdio.h", "stdlib.h", "string.h", "sys/epoll.h", "sys/inotify.h", "sys/mman.h", "sys/prctl.h", "sys/resource.h",
 				"sys/file.h", "sys/ioctl.h", "sys/socket.h", "sys/stat.h", "sys/statvfs.h", "sys/syscall.h", "sys/wait.h", "sys/xattr.h", "termios.h", "time.h", "unistd.h",
-				"linux/filter.h", "linux/landlock.h", "linux/netlink.h", "linux/seccomp.h" },
+				"linux/filter.h", "linux/input.h", "linux/landlock.h", "linux/netlink.h", "linux/seccomp.h" },
 			directories = { c .. "LIBC/", c .. "linux/ARCH/", c .. "linux/" }, defines = { _GNU_SOURCE = "1" },
 			claims = { c .. "claims/libc/man-pages.claims", c .. "claims/libc/syzkaller.claims", c .. "claims/libc/llvm.claims",
 				c .. "claims/libc/vala.claims", c .. "claims/libc/looked-up.claims" },

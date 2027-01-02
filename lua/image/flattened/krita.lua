@@ -115,6 +115,15 @@ local function collect_texts(element)
 	return texts
 end
 
+-- Takes width and height over into the facts if both are whole numbers of pixels that an image can have.
+function M.set_image_dimensions_if_valid(facts, width, height)
+	--: is(facts, LayeredImageFacts); is(width, Optional(Number)); is(height, Optional(Number))
+	--: returns()
+	if width and height and width >= 1 and height >= 1 and width % 1 == 0 and height % 1 == 0 and width < 2 ^ 31 and height < 2 ^ 31 then
+		facts.width, facts.height = width, height
+	end
+end
+
 -- read_facts(texts_by_path): Returns the facts. texts_by_path: The contents of the entries that exist.
 function M.read_facts(texts_by_path)
 	--: is(texts_by_path, Map(String, String))
@@ -134,9 +143,7 @@ function M.read_facts(texts_by_path)
 	if main_document and image then
 		local attributes = image.attributes
 		local width, height = tonumber(attributes.width or ""), tonumber(attributes.height or "")
-		if width and height and width >= 1 and height >= 1 and width % 1 == 0 and height % 1 == 0 and width < 2 ^ 31 and height < 2 ^ 31 then
-			facts.width, facts.height = width, height
-		end
+		M.set_image_dimensions_if_valid(facts, width, height)
 		-- In pixels per inch (kis_kra_saver.cpp writes the resolution in points times 72).
 		local horizontal_ppi, vertical_ppi = tonumber(attributes["x-res"] or ""), tonumber(attributes["y-res"] or "")
 		if horizontal_ppi and vertical_ppi and horizontal_ppi > 0 and vertical_ppi > 0 then

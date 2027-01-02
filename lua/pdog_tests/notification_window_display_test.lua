@@ -26,10 +26,7 @@ local function respond(urgency, display_duration, create_steps)
 	local function press(x, y)
 		comp:event(comp:id("wl_pointer"), 2, u32(0) .. u32(x * 256) .. u32(y * 256))
 		comp:event(comp:id("wl_pointer"), 5, "")
-		for down = 1, 0, -1 do
-			comp:event(comp:id("wl_pointer"), 3, u32(42) .. u32(0) .. u32(0x110) .. u32(down))
-			comp:event(comp:id("wl_pointer"), 5, "")
-		end
+		comp:click_left_pointer_button()
 	end
 	local steps = create_steps(press, function() if continue_timer then continue_timer(true) end end, function() coroutine_tasks.start_task(function() display.remove_displayed_notification(displayed) end) end)
 	local at, still_shown = 0, {}

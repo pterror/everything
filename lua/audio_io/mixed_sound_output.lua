@@ -21,7 +21,8 @@ local floor, min, max = math.floor, math.min, math.max
 -- channels: 1 or 2.
 -- max_delay_ms: how much to buffer. A larger buffer bridges longer delays of this program: 100 has no gaps with delays of 36 ms (docs/media.md, "Sound output"). But a sound that starts while others play is heard that much later, and more than 50
 -- is too late for feedback to a key.
---: Options = { playback_device = pcm_stream.PlaybackDevice, event_loop = results.EventLoop, memory = memories.Memory, log = Function({ String }, {}), channels = Number, max_delay_ms = Number }
+-- keeps_idle_stream: don't close the stream after IDLE_MS. Nothing is written to it while nothing plays, and it is only opened by a sound, unlike with set_kept_ready().
+--: Options = { playback_device = pcm_stream.PlaybackDevice, event_loop = results.EventLoop, memory = memories.Memory, log = Function({ String }, {}), channels = Number, max_delay_ms = Number, keeps_idle_stream = Optional(Boolean) }
 --: is_data_type(Options)
 
 -- FAST_UPDATE_INTERVAL_MS: while the samples of a sound aren't ready.
@@ -368,6 +369,7 @@ local function update(output)
 			return open_stream(output)
 		end
 		if not stream then return end
+		if output.options.keeps_idle_stream then return end
 		if now_ms - output.idle_since_ms < IDLE_MS then return schedule_update(output, output.idle_since_ms + IDLE_MS) end
 		output.stream, output.pending_samples, output.writable_samples = nil, nil, 0
 		local stream_subscription = output.stream_subscription

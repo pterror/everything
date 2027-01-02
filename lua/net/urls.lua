@@ -118,4 +118,23 @@ function M.create_relative_url(base_url, target_url)
 	return relative_path .. (query and "?" .. query or "") .. (fragment and "#" .. fragment or "")
 end
 
+-- Returns what the destination of a link has to be after files got other URLs, such as by being moved or converted, so that it leads to the same file
+-- as before. Returns nil if it's an invalid URL or find_url_after_move returns nil.
+-- link_destination: As in the document, such as "../a.md#b" or a whole URL. Returned unchanged if it still leads to the right place.
+-- document_url_before_move, document_url_after_move: Of the document that contains the link.
+-- find_url_after_move: Returns the new URL of the file at a URL, or the same URL if the file stays there, or nil if there is no such file. The query and
+--   fragment of the link are kept, so those of the returned URL don't matter.
+function M.find_link_destination_after_move(link_destination, document_url_before_move, document_url_after_move, find_url_after_move)
+	--: is(link_destination, String); is(document_url_before_move, Url); is(document_url_after_move, Url); is(find_url_after_move, Function({ Url }, { Optional(Url) }))
+	--: returns(Optional(String))
+	local target_url = M.resolve_reference(document_url_before_move, link_destination)
+	if not target_url then return nil end
+	local file_url = find_url_after_move(target_url)
+	if not file_url then return nil end
+	local moved_target_url = { scheme = file_url.scheme, userinfo = file_url.userinfo, host = file_url.host, port = file_url.port, path = file_url.path, query = target_url.query, fragment = target_url.fragment } --: is(moved_target_url, Url)
+	local unchanged_target_url = M.resolve_reference(document_url_after_move, link_destination)
+	if unchanged_target_url and M.serialize_url(unchanged_target_url) == M.serialize_url(moved_target_url) then return link_destination end
+	return M.create_relative_url(document_url_after_move, moved_target_url)
+end
+
 return M

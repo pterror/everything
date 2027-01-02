@@ -2,7 +2,9 @@
 local addresses = require("net.urls")
 local structured_data = require("pages.structured_data")
 local html = require("pages.html")
+local json = require("web.json")
 local made_up_site = require("pdog_tests.made_up_site")
+local webdriver_page_loader = require("pages.webdriver_page_loader")
 local neighbors = require("pdog_tests.neighbors")
 local support = ...
 local eq = support.eq
@@ -186,6 +188,75 @@ function tests.relative_urls_between_addresses()
 		eq(relative_url, case[3], case[1] .. " to " .. case[2])
 		eq(addresses.serialize_url(addresses.resolve_reference(base, relative_url)), case[2], "it leads back to " .. case[2])
 	end
+end
+
+function tests.links_lead_to_the_same_files_after_a_move()
+	local new_path_by_path = { ["/docs/a.md"] = "/a.html", ["/docs/sub/b%20c.md"] = "/sub/b%20c.html", ["/docs/stays.png"] = "/docs/stays.png" }
+	local function find_url_after_move(url)
+		if url.host ~= "h" then return url end
+		local new_path = new_path_by_path[url.path]
+		return new_path and addresses.parse_url("http://h" .. new_path .. "?ignored#ignored")
+	end
+	for _, case in ipairs({
+		{ "sub/b c.md", "sub/b%20c.html" }, { "sub/b%20c.md?q#f", "sub/b%20c.html?q#f" }, { "#f", "#f" }, { "a.md", "a.html" }, { "stays.png", "docs/stays.png" }, { "/docs/stays.png", "/docs/stays.png" },
+		{ "http://h/docs/a.md#f", "#f" }, { "https://Other.example/x y", "https://Other.example/x y" }, { "mailto:x@y", "mailto:x@y" }, { "gone.md", nil }, { "http://", nil },
+	}) do
+		eq(addresses.find_link_destination_after_move(case[1], addresses.parse_url("http://h/docs/a.md"), addresses.parse_url("http://h/a.html"), find_url_after_move), case[2], case[1])
+	end
+	local relative_destination = addresses.find_link_destination_after_move("../stays.png", addresses.parse_url("http://h/docs/sub/b%20c.md"), addresses.parse_url("http://h/docs/other/b.html"), find_url_after_move)
+	eq(relative_destination, "../stays.png", "a link that is still right stays as it is written")
+end
+
+-- Submits a form in a made-up browser that stops answering after submitted_page_call_limit calls about the page after it. Returns how the submission ends.
+local function submit_form_in_failing_browser(submitted_page_call_limit, is_canceled_after_submission)
+	local now_ms, scheduled, is_submitted, submitted_page_calls, running_submission = 0, {}, false, 0, nil
+	local function schedule(handler, time_ms) scheduled[#scheduled + 1] = { handler = handler, time_ms = time_ms or now_ms } end
+	local function answer_call(operation_name, call_arguments)
+		if operation_name == "newSession" then return [[{"value":{"sessionId":"made-up","capabilities":{}}}]] end
+		if operation_name == "navigateTo" then return [[{"value":null}]] end
+		if operation_name == "getPageSource" then return [[{"value":"<title>Form</title><form><input name=q><button>Send</button></form>"}]] end
+		local script = call_arguments.body.fields.script
+		if script:find("form_number", 1, true) then
+			is_submitted = true
+			if is_canceled_after_submission then schedule(function() running_submission.cancel() end) end
+			return [[{"value":""}]]
+		end
+		if script:find("responseStatus", 1, true) then return [[{"value":"200"}]] end
+		return [[{"value":"complete 1 http://made-up.invalid/form"}]]
+	end
+	local connection = { service_description = { name = "made up", description = "", operations = {}, named_types = {}, gaps = {} }, call = function(operation_name, call_arguments, handlers)
+		local is_stopped = false
+		if is_submitted then submitted_page_calls = submitted_page_calls + 1 end
+		local is_gone = submitted_page_calls > submitted_page_call_limit
+		schedule(function()
+			if is_stopped then return handlers.on_ended({ discriminator = "stopped", was_sent = true }) end
+			if is_gone then return handlers.on_ended({ discriminator = "not now", error_message = "the browser is gone" }) end
+			handlers.on_ended({ discriminator = "answer", value = json.parse(answer_call(operation_name, call_arguments)), deviations = {} })
+		end)
+		return { cancel = function() is_stopped = true end }
+	end }
+	local loader = webdriver_page_loader.create_page_loader({ event_loop = { now_ms = function() return now_ms end, schedule = schedule }, connection = connection, parse_html = reader(), capabilities = json.parse("{}"), stable_ms = 10 })
+	local function wait_for_result(start)
+		local result
+		running_submission = start(function(ended) result = ended end)
+		while not result do
+			local next_index = 1
+			for i, one in ipairs(scheduled) do if one.time_ms < scheduled[next_index].time_ms then next_index = i end end
+			local next_call = assert(table.remove(scheduled, next_index), "the operation has no result")
+			now_ms = math.max(now_ms, next_call.time_ms)
+			next_call.handler()
+		end
+		return result
+	end
+	local loaded = wait_for_result(function(told) return loader.load_page("http://made-up.invalid/form", told) end)
+	assert(loaded.discriminator == "done", "the page with the form can't be loaded")
+	return wait_for_result(function(told) return loaded.value.forms[1].submit({}, told) end).discriminator
+end
+
+function tests.a_form_that_may_have_been_submitted_is_not_reported_as_safe_to_submit_again()
+	eq(submit_form_in_failing_browser(math.huge, false), "done")
+	for call_limit = 0, 3 do eq(submit_form_in_failing_browser(call_limit, false), "unclear", "gone after " .. call_limit .. " calls") end
+	eq(submit_form_in_failing_browser(math.huge, true), "unclear", "canceled")
 end
 
 return tests

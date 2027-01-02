@@ -1,5 +1,6 @@
 -- Computes the style of each element of a page: the cascade (CSS Cascade 5) over the user agent's and the page's style sheets. Declarations
 -- that we don't support take part in the cascade, so that pages.unsupported_features can name those that would have won.
+local binary_search = require("binary_search")
 local css = require("pages.css")
 local user_agent_styles = require("pages.user_agent_styles")
 local media = require("pages.media")
@@ -41,8 +42,8 @@ local M = {}
 --: Styling = { get_computed_style = Function({ Element }, { ComputedStyle }), get_pseudo_element_style = Function({ Element, OneOf("before", "after") }, { Optional(ComputedStyle) }), find_author_declaration = Function({ Element }, { Optional(String) }), environment = media.MediaEnvironment }
 -- Gets a URL and the name of the importing sheet, or "" if the document links to it. Returns the text, or nil if it isn't available (yet).
 --: FindStyleSheet = Function({ String, String }, { Optional(String) })
--- additional_sheets: CSS that comes before the page's own style sheets.
---: Options = { additional_sheets = Optional(List(String)), find_style_sheet = Optional(FindStyleSheet) }
+-- additional_sheets: CSS that comes before the page's own style sheets. pause_style_loading: called regularly.
+--: Options = { pause_style_loading = Optional(Function({}, {})), additional_sheets = Optional(List(String)), find_style_sheet = Optional(FindStyleSheet) }
 --: is_data_type(Options)
 -- order: among declarations with the same priority, the one with the highest order wins.
 --: MatchedDeclaration = { priority = Number, order = Number, declaration = ParsedDeclaration, match_result = selectors.MatchResult, unknown_condition = String }
@@ -130,12 +131,8 @@ function M.load(page, options)
 		local function get_location(byte)
 			--: is(byte, Number)
 			--: returns(SourceLocation)
-			local low_line, high_line = 1, #line_starts
-			while low_line < high_line do
-				local middle_line = math.ceil((low_line + high_line) / 2)
-				if (line_starts[middle_line] or 0) <= byte then low_line = middle_line else high_line = middle_line - 1 end
-			end
-			return { sheet_name = sheet_name, line = low_line, start_byte = byte }
+			-- The first line begins at byte 0, so there is always such a line.
+			return { sheet_name = sheet_name, line = binary_search.find_index_of_last_number_not_greater_than(line_starts, byte), start_byte = byte }
 		end
 		local function create_unsupported_feature(description, condition, start_byte)
 			--: is(description, String); is(condition, String); is(start_byte, Number)
@@ -263,8 +260,9 @@ function M.load(page, options)
 	add_style_sheet(user_agent_styles.STYLE_SHEET, "HTML", 0, {})
 	if sheets.is_quirks_mode then add_style_sheet(user_agent_styles.QUIRKS_STYLE_SHEET, "HTML", 0, {}) end
 	for i, text in ipairs(options.additional_sheets or {}) do add_style_sheet(text, "sheet " .. i, 2, {}) end
-	local style_element_count = 0
-	for _, element in ipairs(tree.list_descendant_elements(page.root)) do
+	local style_element_count, pause = 0, options.pause_style_loading
+	for _, element in ipairs(tree.list_descendant_elements(page.root, pause)) do
+		if pause then pause() end
 		local attributes = element.attributes
 		local media_tokens = attributes.media and css.trim_whitespace(css.tokenize(attributes.media)) or {}
 		local conditions = {}

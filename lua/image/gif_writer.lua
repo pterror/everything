@@ -5,6 +5,7 @@
 -- A pixel in here is its 4 bytes read as one little-endian number: alpha * 2^24 + blue * 2^16 + green * 2^8 + red. It's transparent below
 -- half alpha.
 local memories = require("bind.memory")
+local number_pair_sort = require("data.number_pair_sort")
 --: local image_encoder = require("image.image_encoder")
 local bit = require("bit")
 
@@ -65,10 +66,13 @@ end
 local function split_color_box(color_box)
 	--: is(color_box, ColorBox)
 	--: returns(ColorBox, ColorBox)
-	local boxed_points, channel = color_box.boxed_points, color_box.widest_channel
-	if channel == "red" then table.sort(boxed_points, function(one, other) return one.mean_red < other.mean_red end)
-	elseif channel == "green" then table.sort(boxed_points, function(one, other) return one.mean_green < other.mean_green end)
-	else table.sort(boxed_points, function(one, other) return one.mean_blue < other.mean_blue end) end
+	local unsorted_points, channel = color_box.boxed_points, color_box.widest_channel
+	local channel_values, point_indices, boxed_points = {}, {}, {} --: is(channel_values, List(Number)); is(point_indices, List(Number)); is(boxed_points, List(ColorPoint))
+	for index, point in ipairs(unsorted_points) do
+		channel_values[index], point_indices[index] = channel == "red" and point.mean_red or channel == "green" and point.mean_green or point.mean_blue, index
+	end
+	local _, sorted_point_indices = number_pair_sort.sort_number_pairs_by_key(channel_values, point_indices)
+	for position, point_index in ipairs(sorted_point_indices) do boxed_points[position] = unsorted_points[point_index] end
 	local half_pixel_count = 0
 	for _, point in ipairs(boxed_points) do half_pixel_count = half_pixel_count + point.point_pixel_count / 2 end
 	local lower_points, upper_points, lower_pixel_count = {}, {}, 0 --: is(lower_points, List(ColorPoint)); is(upper_points, List(ColorPoint))

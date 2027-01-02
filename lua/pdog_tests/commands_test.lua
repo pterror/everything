@@ -6,7 +6,7 @@ local sources = require("commands.description_reader")
 local words = require("commands.argument_list")
 local support = ...
 local eq = support.eq
-local programs, open, each = require("pdog_tests.running_programs")(support)
+local programs, open, each, check_program_pipes_at_file_descriptors_3_and_4 = require("pdog_tests.running_programs")(support)
 
 local T = {}
 
@@ -217,12 +217,7 @@ end
 -- What runs programs, and a directory for them, which `apart` takes away again.
 local directories = {}
 
-function T.pipes_at_3_and_4()
-	local commands, place, done = programs(false)
-	local got, _, ending = done(open(commands, "sh", "SH"), words.create_call("sh", {}, { words.create_raw_argument("-c"), words.create_raw_argument("read -r x <&3; echo \"got $x\" >&4; echo lost; exit 7") }), { process_working_directory = place, uses_separate_pipes = true }, "a line\n")
-	eq(got, "got a line\n")
-	eq(ending.process_exit_code, 7)
-end
+function T.pipes_at_3_and_4() check_program_pipes_at_file_descriptors_3_and_4(false) end
 
 function T.a_program_that_is_missing_or_not_given()
 	local commands, place, done, _, directory = programs()

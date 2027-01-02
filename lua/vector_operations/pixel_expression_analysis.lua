@@ -7,10 +7,14 @@ local pixel_expressions = require("vector_operations.pixel_expressions")
 
 -- The operands are positions in the list, 0 where there is none. possible_bit_mask: the bits that can be set in the value, from 0
 -- to 2^32 - 1. value_slot: where a compiler keeps the value, from 1 to MOST_VALUES_KEPT_AT_ONCE. Values that are needed at the
--- same time have different slots. A constant keeps its slot for the whole operation, as a compiler sets it once. The result of
+-- same time have different slots. A constant and the call's parameter keep their slots for the whole operation, as a compiler sets them once. The result of
 -- an instruction can have the slot of its first operand, but not that of another second operand.
 --: PixelInstruction = { value_slot = Number, instruction_pixel_operation = pixel_expressions.PixelOperation, instruction_constant_word = Number, instruction_shift_bit_count = Number, first_operand_position = Number, second_operand_position = Number, possible_bit_mask = Number }
 --: AnalyzedPixelExpression = { pixel_instructions = List(PixelInstruction), result_instruction_position = Number }
+
+-- What an operation computes the new pixels from, besides the destination's.
+--: PixelRowSourceKind = OneOf("source_pixels", "mask_bytes")
+local SOURCE_KIND_BY_OPERATION = { source_pixel = "source_pixels", mask_byte = "mask_bytes", call_parameter_word = "mask_bytes" } --: is(SOURCE_KIND_BY_OPERATION, Map(String, PixelRowSourceKind))
 
 local MOST_PIXEL_INSTRUCTIONS = 64
 -- SSE2 has 16 registers, and one is needed for the compiler's own use. The plain Lua version refuses the same expressions.
@@ -19,7 +23,7 @@ local ALL_BITS = 0xFFFFFFFF
 local LOW_BYTE_OF_EACH_HALF = 0x00FF00FF
 local LOW_BYTE = 0xFF
 
-local OPERAND_COUNTS = { destination_pixel = 0, source_pixel = 0, constant = 0, bitwise_and = 2, bitwise_or = 2,
+local OPERAND_COUNTS = { destination_pixel = 0, source_pixel = 0, mask_byte = 0, call_parameter_word = 0, constant = 0, bitwise_and = 2, bitwise_or = 2,
 	bitwise_exclusive_or = 2, shift_bits_right = 1, add_32_bit_words = 2, multiply_16_bit_halves_by_byte = 2 }
 
 local pixel_expression_analysis = {}
@@ -38,6 +42,12 @@ local function whole_number_between(value, least, greatest, name)
 		error(name .. " has to be a whole number from " .. ("%d"):format(least) .. " to " .. ("%d"):format(greatest), 0)
 	end
 	return value
+end
+
+function pixel_expression_analysis.is_same_for_all_pixels(pixel_operation)
+	--: is(pixel_operation, pixel_expressions.PixelOperation)
+	--: returns(Boolean)
+	return pixel_operation == "constant" or pixel_operation == "call_parameter_word"
 end
 
 local function assign_value_slots(instructions, result_position)
@@ -66,15 +76,15 @@ local function assign_value_slots(instructions, result_position)
 		--: is(operand_position, Number); is(position, Number); is(result_slot, Number)
 		--: returns()
 		local operand = instructions[operand_position]
-		if operand and operand.value_slot ~= result_slot and operand.instruction_pixel_operation ~= "constant" and last_use_positions[operand_position] == position then
+		if operand and operand.value_slot ~= result_slot and not pixel_expression_analysis.is_same_for_all_pixels(operand.instruction_pixel_operation) and last_use_positions[operand_position] == position then
 			is_slot_taken[operand.value_slot] = false
 		end
 	end
 	for _, instruction in ipairs(instructions) do
-		if instruction.instruction_pixel_operation == "constant" then instruction.value_slot = take_slot() end
+		if pixel_expression_analysis.is_same_for_all_pixels(instruction.instruction_pixel_operation) then instruction.value_slot = take_slot() end
 	end
 	for position, instruction in ipairs(instructions) do
-		if instruction.instruction_pixel_operation ~= "constant" then
+		if not pixel_expression_analysis.is_same_for_all_pixels(instruction.instruction_pixel_operation) then
 			free_slot_after_last_use(instruction.first_operand_position, position, 0)
 			instruction.value_slot = take_slot()
 			free_slot_after_last_use(instruction.second_operand_position, position, instruction.value_slot)
@@ -82,8 +92,8 @@ local function assign_value_slots(instructions, result_position)
 	end
 end
 
-function pixel_expression_analysis.analyze_pixel_expression(result_pixel_expression)
-	--: is(result_pixel_expression, pixel_expressions.PixelExpression)
+function pixel_expression_analysis.analyze_pixel_expression(result_pixel_expression, source_kind)
+	--: is(result_pixel_expression, pixel_expressions.PixelExpression); is(source_kind, PixelRowSourceKind)
 	--: returns(AnalyzedPixelExpression)
 	local instructions = {} --: is(instructions, List(PixelInstruction))
 	local positions_by_expression = {} --: is(positions_by_expression, Map(pixel_expressions.PixelExpression, Number))
@@ -100,6 +110,7 @@ function pixel_expression_analysis.analyze_pixel_expression(result_pixel_express
 		local operation = expression.pixel_operation
 		local operand_count = OPERAND_COUNTS[operation]
 		if not operand_count then error("an unknown operation", 0) end
+		if (SOURCE_KIND_BY_OPERATION[operation] or source_kind) ~= source_kind then error("an operation with " .. source_kind .. " has no " .. operation, 0) end
 		local first_position, second_position = 0, 0
 		local first_bits, second_bits = 0, 0
 		if operand_count >= 1 then
@@ -125,6 +136,8 @@ function pixel_expression_analysis.analyze_pixel_expression(result_pixel_express
 				positions_by_expression[expression] = same_constant_position
 				return same_constant_position
 			end
+		elseif operation == "mask_byte" then
+			possible_bits = LOW_BYTE
 		elseif operation == "bitwise_and" then
 			possible_bits = unsigned_word(bit.band(first_bits, second_bits))
 		elseif operation == "bitwise_or" or operation == "bitwise_exclusive_or" then

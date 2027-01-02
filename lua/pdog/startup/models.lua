@@ -9,6 +9,8 @@ local image_readers = require("image.image_reader")
 local card_drawer = require("model_3d.card_drawer")
 local model_reader = require("model_3d.model_reader")
 local abilities = require("computer.platform_interface")
+local avatar_motion = require("model_3d.avatar_motion")
+local sliced_computations = require("pdog.startup.sliced_computations")
 local declared_settings = require("pdog.settings_schema")
 local model_files_of = require("pdog.model_files")
 local openings = require("model_3d.open_model")
@@ -34,15 +36,16 @@ return function(o, file_system, memory_allocator, event_loop, read_image, model_
 	limit_models()
 	look.follow(limit_models)
 	local model_files = model_card and read_model and model_files_of({ files = file_system, read_model = read_model, wake = event_loop.schedule })
+	local run_in_slices = sliced_computations.create_run_in_slices(event_loop)
 	local model_opening = model_card and model_files and openings({ memory = memory_allocator, schedule = event_loop.schedule,
 		picture = function(from, done)
 			local side = limits().max_texture_size_pixels.value
 			read_image({ path = from.path, bytes = from.bytes, vector_image_scale = nil }, { max_output_size = { width = side, height = side } }, function(image) done(image, image and image.full_width, image and image.full_height) end)
 		end,
-		drawer = require("model_3d.card_drawer")({ memory = memory_allocator, card = model_card, schedule = event_loop.schedule, now_ms = event_loop.now_ms,
+		drawer = require("model_3d.card_drawer")({ memory = memory_allocator, card = model_card, schedule = event_loop.schedule, now_ms = event_loop.now_ms, run_computation_in_slices = run_in_slices,
 			most_bytes = function() return limits().max_geometry_mebibytes.value * 2 ^ 20 end, longest_ms = function() return limits().max_draw_seconds_per_frame.value * 1000 end,
 			most_textures = function() return limits().max_texture_memory_mebibytes.value * 2 ^ 20 end }) })
-	local model_way = model_opening and model_files and require("pdog.viewers.model").new({ now_ms = event_loop.now_ms, opener = require("pdog.opening_models")(codec.data_loss, file_codec.Range(codec.DATA_ONLY_ENDPOINT), { path_of = on_disk.path_of, opening = model_opening, files = model_files, set_of = function(path) return look.get_theme("model", path).model end }) })
+	local model_way = model_opening and model_files and require("pdog.viewers.model").new({ now_ms = event_loop.now_ms, avatar_animation_dependencies = { create_avatar_motion = avatar_motion, run_computation_in_slices = run_in_slices }, opener = require("pdog.opening_models")(codec.data_loss, file_codec.Range(codec.DATA_ONLY_ENDPOINT), { path_of = on_disk.path_of, opening = model_opening, files = model_files, set_of = function(path) return look.get_theme("model", path).model end }) })
 	local out = { opening = model_opening, files = model_files, way = model_way, limits = limits } --: is(out, Models)
 	return out
 end

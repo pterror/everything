@@ -348,6 +348,7 @@ local M = {}
 local browsers = require("web.browser")
 function M.f(controller)
 	--: is(controller, browsers.AbortController)
+	if not controller.abort then return nil end
 	return function() controller.abort() end
 end
 return M

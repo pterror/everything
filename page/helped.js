@@ -6,7 +6,7 @@ import { lay_over, places_in, put_behind } from "./colored.js";
 import { foreign_elements } from "./browser_client/dom_update.js";
 /** @import { Choice, Part, Problem, TextHelping } from "./pdog/text_helping.js" */
 /** @import { ControlColors } from "./ui/marking_menu.js" */
-/** @import { Operation, Result } from "./results.js" */
+/** @import { Operation } from "./results.js" */
 
 /**
  * name: The name of the file. ask: Calls a function of the computer's TextHelping. wants: Returns which kinds of help are enabled now.
@@ -105,8 +105,6 @@ class HelpedField {
 	#text = "";
 	/** @type {Found[]} */
 	#found = [];
-	/** The text that #found was made for, or undefined if the text has changed since. @type {string | undefined} */
-	#found_in;
 	/** Whether the computer can check files of this type. Until this is known, the only request is one with an empty text. */
 	#is_known = false;
 	/** @type {Popup | undefined} */
@@ -212,7 +210,6 @@ class HelpedField {
 			return one.from <= from && one.to >= to && one.to + by > one.from ? [{ ...one, to: one.to + by }] : [];
 		});
 		this.#text = value;
-		this.#found_in = undefined;
 		this.#draw();
 		this.#check_soon(RESTS_MS);
 	}
@@ -235,7 +232,6 @@ class HelpedField {
 			if (result.discriminator === "not now") return this.#check_soon(result.retry_after_ms ?? 1000);
 			if (result.discriminator !== "done") return;
 			this.#found = this.#found_of(text, result.value.problems);
-			this.#found_in = text;
 			this.#draw();
 		}));
 	}
@@ -611,7 +607,7 @@ export class HelpedTexts {
 			if (!(e.target instanceof HTMLTextAreaElement) || !this.#all.get(e.target)?.key(e)) return;
 			e.preventDefault();
 			e.stopImmediatePropagation();
-		}, { capture: true, signal });
+		}, signal ? { capture: true, signal } : { capture: true });
 		signal?.addEventListener("abort", () => this.update([]));
 	}
 

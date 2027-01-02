@@ -12,9 +12,7 @@ local support = ...
 local memory, eq = support.memory, support.eq
 
 local RATE, PICTURES = 16000, 20
-local function painter(world) return require("media.lua_renderer")(world.tools, memory, nil) end
-local function mixer(world) return require("media.lua_mixer")(world.tools, memory) end
-local function near(got, wanted, most, what) assert(got and math.abs(got - wanted) <= most, ("%s: %s and not %s"):format(what or "it is", tostring(got), wanted)) end
+local painter, mixer, near = require("pdog_tests.media_test_helpers")(support)
 -- Red says which picture of ten it is; a tone of 500 Hz and half of 1.
 local function live(world, seconds)
 	local parts = {}

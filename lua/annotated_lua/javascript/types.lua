@@ -125,7 +125,7 @@ return function(path, module_name, own)
 		return #parts == 1 and parts[1] or "[" .. table.concat(parts, ", ") .. "]"
 	end
 
-	function writer.call(func, skip_self, seen)
+	function writer.call(func, skip_self, seen, result_separator)
 		local texts, params, used = {}, {}, {}
 		for index = skip_self and 2 or 1, #func.params do
 			texts[#texts + 1] = text_of(func.params[index], seen)
@@ -137,7 +137,7 @@ return function(path, module_name, own)
 		for index, text in ipairs(texts) do
 			params[index] = parameter_name(text, used) .. (index > last and "?" or "") .. ": " .. text
 		end
-		return "(" .. table.concat(params, ", ") .. ") => " .. writer.results(func, seen)
+		return "(" .. table.concat(params, ", ") .. ")" .. (result_separator or " => ") .. writer.results(func, seen)
 	end
 
 	local function in_union(text)
@@ -290,7 +290,9 @@ return function(path, module_name, own)
 
 	-- What a declared type stands for, without its own name.
 	function writer.definition(type)
-		if type.kind == "union" and type.name and not type.base and not type.args then
+		-- Also one that stands for another generic one, such as A(D) = B(D, A(D)): TypeScript rejects `type A<D> = B<D, A<D>>` as circular, but accepts
+		-- the cases of B written out.
+		if type.kind == "union" and type.name and not type.base then
 			local parts = {}
 			for index, one in ipairs(type.members) do
 				parts[index] = in_union(text_of(one))
@@ -302,19 +304,22 @@ return function(path, module_name, own)
 		return text_of(type)
 	end
 
-	function writer.fields(type)
+	-- has_constructors: the type is of a browser object, whose `new` the compiler writes as the operator. The text of such a field is then the
+	-- signature after "new ", and is_constructor is true.
+	function writer.fields(type, has_constructors)
 		local list = {}
 		local function add(key, entry, is_method)
 			local got = entry.get or entry.value or entry.definition and entry.definition.scheme
 			local text
+			local is_constructor = has_constructors and key == "new"
 			if entry.tag then
 				text = quoted(entry.tag)
-			elseif is_method or entry.is_method then
+			elseif is_method or entry.is_method or is_constructor then
 				for _, one in ipairs(shapes.members(got)) do
-					text = one.kind == "function" and writer.call(one, true) or text
+					if one.kind == "function" then text = writer.call(one, not is_constructor, nil, is_constructor and ": " or nil) end
 				end
 			end
-			list[#list + 1] = { name = type.order and key or names.field(tostring(key)), text = text or text_of(got), is_method = is_method }
+			list[#list + 1] = { name = type.order and key or names.field(tostring(key)), text = text or text_of(got), is_method = is_method, is_constructor = is_constructor }
 		end
 		if type.order and not type.class then
 			for _, key in ipairs(type.order) do

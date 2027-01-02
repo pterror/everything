@@ -15,6 +15,7 @@ local socket_event_loops = require("linux.socket_event_loop")
 local streams = require("net.streams")
 local sway = require("wayland.sway")
 local window_positions = require("wayland.window_positions")
+--: local window_hiding_by_minimizing = require("wayland.window_hiding_by_minimizing")
 local wire_format = require("wayland.wire_format")
 
 -- connect_to_session_bus: Returns a new connection each time. desktop_scripts_path: data, with the scripts that run in desktops.
@@ -29,6 +30,7 @@ local wire_format = require("wayland.wire_format")
 --:   connect_to_session_bus = Function({}, { services.Bus }),
 --:   desktop_scripts_path = String,
 --:   log = Function({ String }, {}),
+--:   window_hiding_by_minimizing = window_hiding_by_minimizing.WindowHidingByMinimizing,
 --: }
 --: is_data_type(DesktopDependencies)
 -- get_hyprland(has_restarted): Returns nil if another desktop is running. has_restarted: Whether the compositor has restarted, so the
@@ -189,7 +191,8 @@ function M.connect_to_desktops(dependencies)
 		return sway_window_service
 	end, set_windows_hidden = function(is_hidden, callback)
 		local set_hidden = hyprland_signature and hyprland and hyprland.desktop_window_service.set_windows_hidden or other_desktop and other_desktop.set_windows_hidden
-		if not set_hidden then return callback(false, "not supported on this desktop") end
+		-- Compositors without a way of their own, such as labwc and COSMIC.
+		if not set_hidden then return dependencies.window_hiding_by_minimizing.set_windows_hidden_by_minimizing(is_hidden, callback) end
 		-- Without the extension, GNOME can't show a hidden window again.
 		local unsupported_reason = other_desktop and other_desktop.name == "GNOME" and "needs the app's GNOME Shell extension" or nil
 		set_hidden(is_hidden, function(has_succeeded) callback(has_succeeded, not has_succeeded and unsupported_reason or nil) end)

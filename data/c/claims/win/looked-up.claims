@@ -1543,6 +1543,18 @@
 --      ERROR_INVALID_NAME. What fails gives -(the code of GetLastError), or NULL, and then GetLastError has it. Nothing here waits, except where it says so.
 --: end
 
+--: function c.win_window_set_hidden_by_program(window, is_hidden)
+--:   keeps_nothing(window)
+--:     documented("win 1", "data/c/win/win.h:362")
+--      int win_window_set_hidden_by_program(win_window *window, int is_hidden);
+--:   takes_any(is_hidden)
+--:     documented("win 1", "data/c/win/win.h:362")
+--      int win_window_set_hidden_by_program(win_window *window, int is_hidden);
+--:   is_failure_below(0)
+--:     documented("win 1", "data/c/win/win.h:5")
+--      ERROR_INVALID_NAME. What fails gives -(the code of GetLastError), or NULL, and then GetLastError has it. Nothing here waits, except where it says so.
+--: end
+
 --: function c.win_window_grab(window, edge)
 --:   keeps_nothing(window)
 --:     documented("win 1", "data/c/win/win.h:247")

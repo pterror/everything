@@ -116,6 +116,16 @@ local function float_from_bits(bits, exponent_bits, fraction_bits)
 	return sign * (1 + fraction / 2 ^ fraction_bits) * 2 ^ (exponent - bias)
 end
 
+-- Returns the Orientation in the TIFF bytes of an Exif block, or 1 if there is none. Can be outside of 1 to 8. Raises an error if the bytes
+-- can't be read.
+function M.read_orientation_from_tiff_bytes(tiff_bytes)
+	--: is(tiff_bytes, String)
+	--: returns(Number)
+	local tiff = M.parse_tiff(tiff_bytes, false)
+	local tag = M.find_tag(tiff, "Image", M.ORIENTATION_TAG)
+	return tag and M.read_numbers(tiff, tag)[1] or 1
+end
+
 -- read_numbers(tiff, tag): Returns the values as numbers. A fraction with the denominator 0 becomes 0.
 function M.read_numbers(tiff, tag)
 	--: is(tiff, Tiff); is(tag, TiffTag)

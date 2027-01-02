@@ -1,7 +1,7 @@
 -- The lists that aren't folders (docs/lists.md): this and pdog.startup.viewers are the places that know which there are. Each has an address, a line in `begins` that hands out
 -- its listing (search.item_list), and an action that opens it. Its Way is in pdog.startup.viewers, what it shows in pdog.list_types, and its types are among those of pdog.startup.main.
 --
---   lists({ sounds, software, folder, interval_ms, open, reach, written, say, notify, notifies_drives, list_service_sources }, event_loop, get_current_unix_seconds, create_process_listing, open_disks) -> { begins, tools, sources, history, named, mount_image, watch_drives }. history: the record of the windows' steps (pdog.history).
+--   lists({ sounds, software, folder, interval_ms, open, reach, written, say, notify, notifies_drives, list_service_sources }, event_loop, get_current_unix_seconds, create_process_listing, find_process_application, open_disks) -> { begins, tools, sources, history, named, mount_image, watch_drives }. history: the record of the windows' steps (pdog.history).
 --     named(places) -> places, with what the window of each list is called, and what it shows when it's empty (shipped.list_empty), added by its address (pdog.program's `places`) folder(path): a folder of the disk. interval_ms(): between two times of looking, for those that measure.
 --     say(text): tells the person something. notify(text, clicked): the same in a notice of its own, which does clicked() when it's pressed. notifies_drives(): whether the settings want a notice for a connected drive
 --     mount_image(path, told): shows a disk image file as a drive and mounts it: told(the path of its folder), or told(nil, why). nil: not on this computer
@@ -33,6 +33,7 @@ local list_kinds = require("pdog.list_types")
 local drive_list = require("disks.drive_list")
 local listed_services = require("schedules.listed_services")
 local listing_source = require("pdog.listing_source")
+local process_applications = require("processes.process_application")
 local program_rows = require("processes.program_rows")
 local programs = require("pdog.program")
 local reaching = require("pdog.resource_client")
@@ -73,9 +74,9 @@ local DRIVES = "drives"
 local DRIVES_AGAIN_MS = 10000
 local HISTORY = histories.AT
 local SOFTWARE = "software"
-return function(o, event_loop, get_current_unix_seconds, create_process_listing, open_disks)
+return function(o, event_loop, get_current_unix_seconds, create_process_listing, find_process_application, open_disks)
 	--: is(o, Options)
-	--: is(event_loop, results.EventLoop); is(get_current_unix_seconds, Function({}, { Number })); is(create_process_listing, Optional(Function({ Function({}, { Number }) }, { program_rows.Listing }))); is(open_disks, Optional(Function({ Function({ String }, { folders.Folder }) }, { disk.Disks })))
+	--: is(event_loop, results.EventLoop); is(get_current_unix_seconds, Function({}, { Number })); is(create_process_listing, Optional(Function({ Function({}, { Number }), process_applications.FindProcessApplication }, { program_rows.Listing }))); is(find_process_application, process_applications.FindProcessApplication); is(open_disks, Optional(Function({ Function({ String }, { folders.Folder }) }, { disk.Disks })))
 	local begins, tools, sources = {}, {}, {} --: is(begins, Map(String, Function({ carried.Endpoint }, { json.Json }))); is(tools, List(programs.General)); is(sources, List(sources_of.Source))
 	-- What the window of each list is called, by its address: a window that a new start restores has nothing else to be called by.
 	local titles = {} --: is(titles, Map(String, String))
@@ -102,7 +103,7 @@ return function(o, event_loop, get_current_unix_seconds, create_process_listing,
 		-- Made when it's first asked for, as it opens files of its own.
 		local listing = nil --: is(listing, Optional(program_rows.Listing))
 		local function programs()
-			local made = listing or rows(o.interval_ms)
+			local made = listing or rows(o.interval_ms, find_process_application)
 			listing = made
 			return made
 		end

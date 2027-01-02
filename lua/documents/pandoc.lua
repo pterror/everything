@@ -7,6 +7,7 @@ local commands = require("commands.process_runner")
 local document_diff = require("documents.document_diff")
 local document_converter = require("documents.document_converter")
 local documents = require("documents.document")
+local nested_markup = require("documents.nested_markup")
 local folders = require("folders.folder")
 local formats = require("documents.formats")
 local hash = require("web.hash")
@@ -160,7 +161,7 @@ function M.create_writer(serialize_pandoc_document, options)
 			--: is(operation_sequence, results.OperationSequence); is(on_finished, results.ResultCallback(results.WithDataLosses(String)))
 			local data_losses = {}
 			--: is(data_losses, List(results.DataLoss))
-			local text = serialize_pandoc_document(new_document.blocks, new_document.title, function(lost_item, reason, content) data_losses[#data_losses + 1] = { lost_item_description = lost_item, identifying_content = content, reason = reason } end)
+			local text = serialize_pandoc_document(new_document.blocks, new_document.title, nested_markup.create_data_loss_collecting_callback(data_losses))
 			command_queue.ask(queue, operation_sequence, pandoc.call({ pandoc.sandbox(nil), pandoc.from("json"), pandoc.to(writer_name), pandoc.standalone(), pandoc.wrap("none"), pandoc.raw("--output=-") }), { has_side_effects = false, input = text }, hide_document_text(on_finished), function(output, error_output)
 				add_warnings(error_output, data_losses)
 				local reader_name = pandoc_format and pandoc_format.reader_name
@@ -334,30 +335,16 @@ function M.create_converter(options)
 						--: is(converted_document, document_converter.ConvertedDocument)
 						--: returns()
 						local comparison_reader, target_reader_name = options.comparison_reader, target_format and target_format.reader_name
-						local function add_differences(original_blocks, converted_blocks)
-							--: is(original_blocks, List(documents.DocumentBlock)); is(converted_blocks, List(documents.DocumentBlock))
-							--: returns()
-							for _, data_loss in ipairs(document_diff.find_data_losses(original_blocks, converted_blocks)) do data_losses[#data_losses + 1] = data_loss end
-							converted_document.is_compared = true
-							finish(results.success_with_data_losses(converted_document, data_losses))
-						end
 						local function finish_without_comparison(error_result)
 							--: is(error_result, results.ErrorResult)
 							--: returns()
-							if error_result.discriminator == "stopped" then return finish(error_result) end
-							finish(results.success_with_data_losses(converted_document, data_losses))
+							document_converter.finish_conversion_without_comparison(error_result, converted_document, data_losses, finish)
 						end
 						if comparison_reader and not citation_options and documents.find_format_by_name(comparison_reader.supported_formats, request.original.format.name) and documents.find_format_by_name(comparison_reader.supported_formats, converted_document.format.name) then
-							return operation_sequence.set_current_operation(comparison_reader.read_document(request.original, function(original_result)
-								if original_result.discriminator ~= "done" then return finish_without_comparison(original_result) end
-								operation_sequence.set_current_operation(comparison_reader.read_document({ content = converted_document.content, format = converted_document.format }, function(converted_result)
-									if converted_result.discriminator ~= "done" then return finish_without_comparison(converted_result) end
-									add_differences(original_result.value.value.blocks, converted_result.value.value.blocks)
-								end))
-							end))
+							return document_converter.finish_conversion_by_reading_both_documents(comparison_reader, request.original, converted_document, data_losses, operation_sequence, finish)
 						end
 						if not target_reader_name then return finish(results.success_with_data_losses(converted_document, data_losses)) end
-						parse_with_pandoc(queue, operation_sequence, target_reader_name, converted_document.content, {}, finish_without_comparison, function(converted_tree_document) add_differences(original_document.blocks, converted_tree_document.blocks) end)
+						parse_with_pandoc(queue, operation_sequence, target_reader_name, converted_document.content, {}, finish_without_comparison, function(converted_tree_document) document_converter.finish_conversion_with_document_differences(original_document.blocks, converted_tree_document.blocks, converted_document, data_losses, finish) end)
 					end
 					local function run_conversion(input)
 						--: is(input, String)

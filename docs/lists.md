@@ -16,6 +16,15 @@ LLM's, unless quoted. Open questions are in [questions.md](questions.md).
 - **Each kind declares its own `Row`, `Changes` and `Listing`,** with the row's functions on the row. The checker doesn't accept them as `search.item_list.Listing`,
   because another kind's row could be put into such a list, so the view reads them as carried values.
 - **Actions go by key,** never by position, and apply to the row as it is now.
+- **A number can have a bar** (`column_bar_scale` in `pdog/list_types.lua`, `pdog/full_bar_value_tracker.lua`). The user asked for "bars and/or lightness/colors denoting
+  fill level". A share of a whole, such as a drive's used space, has a track behind its bar. Other numbers are compared with the highest one in the list and have no track,
+  which would look like a capacity. Comparing with the highest is our choice: measured against all of the memory or all processors, even a demanding program would have a
+  bar of a few percent, and the highest possible disk rate isn't known. In "Running programs" a full bar is at least one processor or 1 MB/s, so that an idle computer
+  doesn't look busy. Tiles have no bars.
+- **Only lists of files and "Running programs" have a place for thumbnails** (`can_items_have_thumbnails`). An item without one leaves it empty; an empty box there drew
+  "what's the blank square on the leftmost column". A folder has a folder symbol.
+- **A value that can't be known is said in words** (`unknown_value_text`), such as "No permission" for the disk use of other users' programs. Only the columns of "Running
+  programs" have such a text so far.
 
 ## Cost
 
@@ -35,10 +44,20 @@ Linux reports process starts and exits only to processes with `CAP_NET_ADMIN`, s
   making `stat`), in parts under 1 ms each; 4 or 5 rows told. With `linux.files.read_file` (five calls and a 64 KB buffer each) it was 90 to 130 ms, so `/proc` is read
   with one buffer in three calls.
 - That is 1.5% of a core at 3,000 processes every 2 s, and 0.5% at 1,000, so the sampler stays in the app's process.
-- The first two passes, when every row is new or gets its first rates, take 0.3 s per 1,000 processes in all to carry.
+- The first two passes, when every row is new or gets other rates, take 0.3 s per 1,000 processes in all to carry. The second is 0.5 s after the first: until then, shares and
+  rates are averages since each program started.
 - With 1,017 processes, the first typed search text read 4,040 files, the next 3,100, and three more within the interval 1,380 together.
 - I/O is from `/proc/PID/io` (needs `CONFIG_TASK_IO_ACCOUNTING`). It includes a process's ended threads but not its children. `rchar` and `wchar` aren't shown, as they
   count every read and write, pipes too. Rejected: taskstats over netlink (needs `CAP_NET_ADMIN`), and `smaps_rollup` for exact memory (milliseconds per large process).
+
+The icon is that of the application that a process belongs to (`applications/process_application_finder.lua`): by its systemd unit, by the name of its program, which a
+desktop entry has or starts, or by its parent if that runs the same program. So what is started in a terminal doesn't have the terminal's icon.
+
+- It isn't found for a program that has another name than in its desktop entry and wasn't started in a unit of its own, such as a Java program started in a terminal. The windows that
+  sway and Hyprland list would say it, as they do for "Sound connections"; other desktops don't list them.
+- Reading 300 desktop entries with 60 translated lines each takes 20 ms, once, when the list is first used. A process then takes about 3 µs, and `/proc/PID/cgroup` is read once for each.
+- Desktop entries are read once, so an application that is installed while the app runs has no icon until the app is restarted.
+- Tried in the app with made-up desktop entries only. The names of systemd units are only covered by tests.
 
 ## Services
 

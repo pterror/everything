@@ -2,13 +2,14 @@
 -- blocks.
 local markdown = require("documents.markdown")
 local markup_parsers_and_serializers = require("pdog.startup.markup_parsers_and_serializers")
+local sliced_computations = require("pdog.startup.sliced_computations")
 local neighbors = require("pdog_tests.neighbors")
 local chosen_html_serializer = require("pdog.startup.html_serializer")
 local support = ...
 local eq = support.eq
 
 local function open(world, content)
-	local reader = markdown.create_reader(markup_parsers_and_serializers.create_markdown_parser(chosen_html_serializer.create_html_serializer(), world.tools, markdown.default_syntax), world.tools)
+	local reader = markdown.create_reader(markup_parsers_and_serializers.create_markdown_parser(chosen_html_serializer.create_html_serializer(), world.tools, markdown.default_syntax), sliced_computations.create_run_in_slices(world.tools))
 	return world.value(function(told) return reader.read_document({ content = content, format = reader.supported_formats[1] }, told) end).value
 end
 
@@ -26,14 +27,7 @@ local function describe(blocks)
 end
 
 local tests = {}
-local function test(name, run)
-	tests[name] = function()
-		local world = neighbors.new(support)
-		local ok, why = xpcall(function() run(world) end, function(e) return type(e) == "table" and e or support.traceback(e) end)
-		world.close()
-		if not ok then error(why, 0) end
-	end
-end
+local function test(name, run) tests[name] = neighbors.create_test_in_new_neighbors_world(support, run) end
 
 local DETAILS_START = "<details><summary>S</summary>\n\n"
 

@@ -22,11 +22,13 @@ return function(get_environment_variable, read_file, is_process_running)
 	if configured_address then return configured_address end
 	local address_file_path = get_nonempty_environment_variable("IBUS_ADDRESS_FILE")
 	if not address_file_path then
-		local wayland_display = get_nonempty_environment_variable("WAYLAND_DISPLAY")
-		if not wayland_display then return nil end
+		-- Of an X11 display ":0.0", the file's name only has the number.
+		local display_name = get_nonempty_environment_variable("WAYLAND_DISPLAY")
+			or (get_nonempty_environment_variable("DISPLAY") or ""):match("^[^:]*:(%d+)")
+		if not display_name then return nil end
 		local machine_id = trim(read_file("/var/lib/dbus/machine-id") or read_file("/etc/machine-id") or "machine-id")
 		local configuration_folder = get_nonempty_environment_variable("XDG_CONFIG_HOME") or path.join(get_nonempty_environment_variable("HOME") or "/", ".config")
-		address_file_path = path.join(configuration_folder, "ibus", "bus", machine_id .. "-unix-" .. wayland_display)
+		address_file_path = path.join(configuration_folder, "ibus", "bus", machine_id .. "-unix-" .. display_name)
 	end
 	local address_file_text = read_file(address_file_path)
 	if not address_file_text then return nil end

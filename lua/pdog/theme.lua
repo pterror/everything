@@ -43,7 +43,7 @@ local floor, max, min = math.floor, math.max, math.min
 --: Document = { sheet = looks.StyleSheet, ink = Number, pale = Number, line = Number, accent = Number, raised = Number, letters = Number, own_paper = Number, halo = Optional({ color = Number, wide = Number }) }
 -- opaque: the colors of a control that lies over other text.
 -- edit_on_open: whether editing is on as soon as it's opened.
---: Theme = { readable = Boolean, fade_below = Number, edit_on_open = Boolean, picture_background = Optional(Number), opaque = markings.ControlColors, background = Optional(Background), picture_mode = String, insets = Optional(List(Number)), document = Document, search = Function({ Number }, { looks.StyleSheet }), folder = Function({ Number, Optional(List(Number)), Optional(Boolean) }, { looks.StyleSheet }), data = Function({ Number }, { looks.StyleSheet }), text = Function({ Number }, { looks.StyleSheet }), table = Function({ Number }, { looks.StyleSheet }), cells = grid_shown.Colors, unknown = looks.StyleSheet, font_file = looks.StyleSheet, palette = looks.StyleSheet, sharing = looks.StyleSheet, picture = Function({ String, Optional(Number) }, { looks.StyleSheet }), behind = String, through = Boolean, lists = Map(String, ListLook), help = TextAssistanceSettings, editor = declared_settings.TextEditor, hides = Function({ String }, { Boolean }), button_content = Optional(String), model = declared_settings.Model, font = Optional(choices.FontChoice), code_font = Optional(choices.FontChoice), colors = markings.ControlColors, marking = markings.ControlColors, panel = markings.ControlColors, backdrop = Backdrop, marking_opacity = Number, panel_opacity = Number, line = Number, corner_radii_px = { window = Number, control = Number }, window = Number, seen_in = Function({ Number }, { looks.StyleRule }), checkers = { one = Number, other = Number } }
+--: Theme = { readable = Boolean, fade_below = Number, edit_on_open = Boolean, picture_background = Optional(Number), opaque = markings.ControlColors, background = Optional(Background), picture_mode = String, insets = Optional(List(Number)), document = Document, search = Function({ Number }, { looks.StyleSheet }), folder = Function({ Number, Optional(List(Number)), Boolean, Boolean, Number }, { looks.StyleSheet }), data = Function({ Number }, { looks.StyleSheet }), text = Function({ Number }, { looks.StyleSheet }), table = Function({ Number }, { looks.StyleSheet }), cells = grid_shown.Colors, unknown = looks.StyleSheet, font_file = looks.StyleSheet, palette = looks.StyleSheet, sharing = looks.StyleSheet, picture = Function({ String, Optional(Number) }, { looks.StyleSheet }), behind = String, through = Boolean, lists = Map(String, ListLook), help = TextAssistanceSettings, editor = declared_settings.TextEditor, hides = Function({ String }, { Boolean }), button_content = Optional(String), model = declared_settings.Model, font = Optional(choices.FontChoice), code_font = Optional(choices.FontChoice), colors = markings.ControlColors, marking = markings.ControlColors, panel = markings.ControlColors, backdrop = Backdrop, marking_opacity = Number, panel_opacity = Number, line = Number, corner_radii_px = { window = Number, control = Number }, window = Number, seen_in = Function({ Number }, { looks.StyleRule }), checkers = { one = Number, other = Number } }
 --: extends(Theme, markings.ButtonAppearance)
 
 -- How large a thing in a folder is, in heights of the text.
@@ -55,8 +55,6 @@ local SQUARE = 0.5
 local WINDOW, CONTROL, ITEM, INNER = 9, 6, 0.5, 0.25
 -- The small picture before a name in a list, in heights of the text.
 local ICON = 1.5
--- What the rows of a window leave free for the scroll bar, in heights of the usual text.
-local BAR = 0.875
 -- How wide the names of a list are at least, before its columns go below them.
 local NAME = 11
 
@@ -342,10 +340,12 @@ function M.new(look, is_blurred, least, font, code_font, is_opacity_set, is_read
 	local cells = { selection_highlight = window_clear and selected or nil, text_color = ink, background_color = 0, opaque_background_color = paper, accent_color = accent, text_halo = window_halo > 0 and { color = paper, width_em = HALO * window_halo } or nil } --: is(cells, grid_shown.Colors)
 	-- wides: of the list's columns after the name, in heights of the text; nil: as tiles.
 	-- is_beside: for what is said of several chosen things beside the list, with tiles of this size.
-	local function folder(size, wides, is_beside)
-		--: is(size, Number); is(wides, Optional(List(Number))); is(is_beside, Optional(Boolean))
+	-- can_items_have_thumbnails: the list has a column for them.
+	-- item_list_scroll_bar_width_rem: what is left free beside the rows but not beside their column headers.
+	local function folder(size, wides, is_beside, can_items_have_thumbnails, item_list_scroll_bar_width_rem)
+		--: is(size, Number); is(wides, Optional(List(Number))); is(is_beside, Boolean); is(can_items_have_thumbnails, Boolean); is(item_list_scroll_bar_width_rem, Number)
 		--: returns(looks.StyleSheet)
-		local side, key = M.SIDE * size, tostring(size) .. (wides and " " .. table.concat(wides, " ") or "") .. (is_beside and " beside" or "")
+		local side, key = M.SIDE * size, tostring(size) .. (wides and " " .. table.concat(wides, " ") or "") .. (is_beside and " beside" or "") .. (can_items_have_thumbnails and " thumbnails" or "") .. " " .. item_list_scroll_bar_width_rem
 		local known = folders[key]
 		if known then return known end
 		local rows = { { is_hovered = true, background_color = over }, { is_selected_or_checked = true, background_color = chosen, shadows = chosen_around }, { state_name = "cut", opacity = 0.4 }, { state_name = "held", opacity = 0.4 }, { state_name = "away", opacity = 0 }, { state_name = "over", outline_color = accented, background_color = soft, shadows = around }, { is_focused = true, outline_color = accented, shadows = around }, { is_selected_or_checked = true, is_focused = true, shadows = chosen_around } } --: is(rows, List(looks.ConditionalStyle))
@@ -354,21 +354,24 @@ function M.new(look, is_blurred, least, font, code_font, is_opacity_set, is_read
 		-- Where the columns have no room, what they say is on a second line.
 		local narrow, row_below, head_below = 0, nil, nil --: is(row_below, Optional(lays.LayoutStyle)); is(head_below, Optional(lays.LayoutStyle))
 		if wides then
-			local columns, line, head = { { discriminator = "fixed", size_rem = ICON }, { discriminator = "share", flex_factor = 1 } }, { "icon", "title" }, { ".", "head_title" }
-			--: is(columns, List(lay_types.ColumnSize)); is(line, List(String)); is(head, List(String))
+			local columns, line, head = {}, {}, {} --: is(columns, List(lay_types.ColumnSize)); is(line, List(String)); is(head, List(String))
+			if can_items_have_thumbnails then columns[1], line[1], head[1] = { discriminator = "fixed", size_rem = ICON }, "icon", "." end
+			columns[#columns + 1] = { discriminator = "share", flex_factor = 1 }
+			line[#line + 1], head[#head + 1] = "title", "head_title"
 			for i, wide in ipairs(wides) do
 				columns[#columns + 1] = { discriminator = "fixed", size_rem = wide }
 				line[#line + 1], head[#head + 1] = "part_" .. i, "head_" .. i
 				narrow = narrow + wide + 0.75
 			end
 			if #wides > 0 then
-				local shares, first, second, head_first, head_second = { { discriminator = "fixed", size_rem = ICON } }, { "icon" }, { "icon" }, { "." }, { "." }
+				local shares, first, second, head_first, head_second = {}, {}, {}, {}, {}
 				--: is(shares, List(lay_types.ColumnSize)); is(first, List(String)); is(second, List(String)); is(head_first, List(String)); is(head_second, List(String))
+				if can_items_have_thumbnails then shares[1], first[1], second[1], head_first[1], head_second[1] = { discriminator = "fixed", size_rem = ICON }, "icon", "icon", ".", "." end
 				for i, wide in ipairs(wides) do
 					shares[#shares + 1] = { discriminator = "share", flex_factor = wide }
 					first[#first + 1], second[#second + 1], head_first[#head_first + 1], head_second[#head_second + 1] = "title", "part_" .. i, "head_title", "head_" .. i
 				end
-				narrow = (narrow + ICON + NAME) * size
+				narrow = (narrow + (can_items_have_thumbnails and ICON or 0) + NAME) * size
 				row_below, head_below = { discriminator = "places", gap_rem = 0.5, columns = shares, area_names_by_row = { first, second } }, { discriminator = "places", gap_rem = 0.5, columns = shares, area_names_by_row = { head_first, head_second } }
 				rows[#rows + 1] = { page_width_below_rem = narrow, layout = row_below }
 			end
@@ -443,10 +446,13 @@ function M.new(look, is_blurred, least, font, code_font, is_opacity_set, is_read
 			rules.icon_going_low = { element_kind = "group", background_color = inked, min_width_rem = 0.125, min_height_rem = 0.25 }
 			rules.icon_going_high = { element_kind = "group", background_color = inked, min_width_rem = 0.125, min_height_rem = 0.5 }
 			rules.icon_going_middle = { element_kind = "group", background_color = inked, min_width_rem = 0.125, min_height_rem = 0.375 }
-			rules.icon_place = { element_kind = "group", background_color = color("place", thin(accent, 0.2 * tint)), border_color = color("place-line", thin(accent, 0.5 * edge)), corner_radius_rem = INNER * round, min_height_rem = ICON }
+			-- A folder with its tab: the corners are shares of the width and height.
+			rules.folder_icon = { element_kind = "group", background_color = accented, min_height_rem = ICON, clip_shape = { discriminator = "points", points = { { 0.08, 0.17 }, { 0.42, 0.17 }, { 0.5, 0.28 }, { 0.92, 0.28 }, { 0.92, 0.83 }, { 0.08, 0.83 } } } }
 			rules.icon_control = { element_kind = "group", background_color = color("other", thin(ink, OVER * tint)), border_color = lined, corner_radius_rem = INNER * round, min_height_rem = ICON, layout = { discriminator = "places", columns = { { discriminator = "share", flex_factor = 1 }, { discriminator = "fit" }, { discriminator = "share", flex_factor = 1 } }, area_names_by_row = { { ".", "control", "." } } } }
-			rules.icon_other = { element_kind = "group", background_color = color("other", thin(ink, OVER * tint)), border_color = lined, corner_radius_rem = INNER * round, min_height_rem = ICON }
-			rules.head = { element_kind = "group", layout = head_lay, padding_inline_start_rem = 0.5, padding_inline_end_rem = 0.5 + BAR, padding_block_rem = 0.125, conditional_styles = head_below and { { page_width_below_rem = narrow, layout = head_below } } or nil }
+			-- The bar and its gap are as high as the padding above the number, so that the number is level with the texts beside it.
+			rules.value_with_bar = { element_kind = "group", layout = { discriminator = "down", gap_rem = 0.0625 }, padding_top_rem = 0.25 }
+			rules.value_bar = { element_kind = "meter", font_size_rem = 0.5, text_color = accented }
+			rules.head = { element_kind = "group", layout = head_lay, padding_inline_start_rem = 0.5, padding_inline_end_rem = 0.5 + item_list_scroll_bar_width_rem, padding_block_rem = 0.125, conditional_styles = head_below and { { page_width_below_rem = narrow, layout = head_below } } or nil }
 			rules.head_title = { element_kind = "button", font_size_rem = 0.8125, text_color = palest, padding_block_rem = 0.125, corner_radius_rem = INNER * round, conditional_styles = { { is_hovered = true, background_color = over }, { is_focused = true, outline_color = accented } } }
 			for i in ipairs(wides) do
 				rules["part_" .. i] = { element_kind = "cell", font_size_rem = 0.8125, text_color = palest }

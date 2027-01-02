@@ -14,6 +14,7 @@ local property = require("search.property")
 local results = require("results")
 local tables = require("tables.table")
 local walked = require("tables.sequential_table")
+local hash = require("web.hash")
 
 local M = {}
 
@@ -52,7 +53,7 @@ end
 local function unhex(text)
 	--: is(text, String)
 	--: returns(String)
-	return (text:gsub("%x%x", function(two) return string.char(tonumber(two, 16) or 0) end))
+	return (hash.bytes_from_hex(text))
 end
 local function named(name)
 	--: is(name, String)

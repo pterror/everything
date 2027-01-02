@@ -36,6 +36,9 @@ function Kept.forget(deleted_file_paths)
 	--: is(deleted_file_paths, List(String))
 	--: returns()
 end
+function Kept.finish_forgetting_thumbnails()
+	--: returns()
+end
 
 --: Options = { schedule_thumbnail_release = Function({ Function({}, {}), Number }, {}), on_thumbnails_released = Function({}, {}), disk_cache = Optional(Kept), glance = Optional(Function({ String, Number, Function({ Optional(listed.Glance) }, {}) }, {})), resource_client = reaching.ResourceClient, types = described.TypeDescriptions, viewers = List(way.Viewer), get_max_size_px = Function({}, { Number }), most_bytes = Number, target_of = Function({ String }, { String }),
 --:     get_preview_settings_key = Function({ thing.Resource }, { String }), follow_look = Function({ Function({}, {}) }, { Function({}, {}) }) }
@@ -72,6 +75,24 @@ return function(file_byte_range_codec, o)
 			end
 		end
 	end
+	-- The Way that makes the preview of a thing that is no file, such as a row of a list. By the thing's type; false: there is none.
+	local thumbnail_viewer_by_type_name = {} --: is(thumbnail_viewer_by_type_name, Map(String, OneOf(way.Viewer, Boolean)))
+	local function find_viewer_for_thumbnail(one)
+		--: is(one, thing.Resource)
+		--: returns(Optional(way.Viewer))
+		local known_viewer = thumbnail_viewer_by_type_name[one.type_name]
+		if known_viewer == nil then
+			known_viewer = false
+			for _, viewer in ipairs(o.viewers) do
+				if viewer.create_thumbnail and thing.find_part_of_type(o.types, one, viewer.supported_type_name) then
+					known_viewer = viewer
+					break
+				end
+			end
+			thumbnail_viewer_by_type_name[one.type_name] = known_viewer
+		end
+		return type(known_viewer) == "table" and known_viewer or nil
+	end
 	local function find(one, told, done)
 		--: is(one, thing.Resource)
 		--: is(told, Function({ Optional(way.Thumbnail) }, {})); is(done, Function({}, {}))
@@ -102,21 +123,18 @@ return function(file_byte_range_codec, o)
 			return list(nil)
 		end
 		if not file then
-			-- A thing that is no file, such as a row of a list: the Way that shows its type makes the preview from what the thing has, and there is nothing to read.
-			for _, own in ipairs(o.viewers) do
-				local small, part = own.create_thumbnail, thing.find_part_of_type(o.types, one, own.supported_type_name)
-				if small and part then
-					local of = { at = one.address, name = one.name, reach = reach, types = o.types, viewed_part = part } --: is(of, way.ThumbnailRequest)
-					return small("", function(hear) hear(results.failed("It isn't a file.")) end, o.get_max_size_px(), function(found)
-						if found then
-							found.way = own.id
-							told(found)
-						end
-						done()
-					end, of)
+			-- Made from what the row has, as there is nothing to read.
+			local viewer = find_viewer_for_thumbnail(one)
+			local create_thumbnail, part = viewer and viewer.create_thumbnail, viewer and thing.find_part_of_type(o.types, one, viewer.supported_type_name)
+			if not viewer or not create_thumbnail or not part then return done() end
+			local of = { at = one.address, name = one.name, reach = reach, types = o.types, viewed_part = part } --: is(of, way.ThumbnailRequest)
+			return create_thumbnail("", function(hear) hear(results.failed("It isn't a file.")) end, o.get_max_size_px(), function(found)
+				if found then
+					found.way = viewer.id
+					told(found)
 				end
-			end
-			return done()
+				done()
+			end, of)
 		end
 		local file_at, size = file.versioned_address, file.value.size_bytes
 		local function read(hear)
@@ -178,7 +196,11 @@ return function(file_byte_range_codec, o)
 		--: returns(Optional(String))
 		local folder = thing.find_part_of_type(o.types, one, "folders.folder.Folder")
 		local own = thing.find_part_of_type(o.types, one, "files.file.File") or folder
-		if not own then return one.address .. " " .. one.versioned_address end
+		if not own then
+			local viewer = find_viewer_for_thumbnail(one)
+			local get_thumbnail_source_key = viewer and viewer.get_thumbnail_source_key
+			return one.address .. " " .. one.versioned_address .. (get_thumbnail_source_key and " " .. get_thumbnail_source_key(one) or "")
+		end
 		local entity_tag = thing.find_entity_tag(one)
 		local changed, size = own.value.changed_at_unix_seconds, own.value.size_bytes
 		local key = one.address --: is(key, String)

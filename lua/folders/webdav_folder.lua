@@ -22,6 +22,7 @@ local results_from_responses = require("services.results_from_responses")
 local path_locations = require("folders.path_locations")
 local results = require("results")
 local services = require("net.service")
+local percent_encoding = require("web.percent_encoding")
 
 -- path: The path on the server, not escaped, with "/" at both ends.
 --: WebdavFolderOptions = { event_loop = results.EventLoopWithRandom, connection = services.Connection, path = String }
@@ -39,7 +40,7 @@ local function item_from_response(response)
 	--: returns(Optional(WebdavItem))
 	local href = response.href and response.href[1]
 	if not href then return nil end
-	local item = { path = http.percent_decode((href:gsub("^%a[%w+.-]*://[^/]*", ""))), is_folder = false, size_bytes = 0, changed_at_unix_seconds = nil, content_tag = "", strong_etag = nil }
+	local item = { path = percent_encoding.decode((href:gsub("^%a[%w+.-]*://[^/]*", ""))), is_folder = false, size_bytes = 0, changed_at_unix_seconds = nil, content_tag = "", strong_etag = nil }
 	--: is(item, WebdavItem)
 	local has_properties = false
 	for _, property_status in ipairs(response.propstat or {}) do

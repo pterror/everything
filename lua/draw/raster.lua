@@ -10,10 +10,9 @@ local paints = require("draw.paint")
 local memories = require("bind.memory")
 local painters = require("draw.painter")
 local resampled_images = require("draw.resampled_image")
---: local vector_operation_interface = require("vector_operations.vector_operation_interface")
---: local premultiplied_source_over_blending = require("draw.premultiplied_source_over_blending")
+--: local pixel_row_blenders = require("draw.pixel_row_blender")
 
-local band, bor, rshift, lshift = bit.band, bit.bor, bit.rshift, bit.lshift
+local band, bor, rshift, lshift, tobit = bit.band, bit.bor, bit.rshift, bit.lshift, bit.tobit
 local floor, ceil, min, max, sqrt, abs = math.floor, math.ceil, math.min, math.max, math.sqrt, math.abs
 local huge = math.huge
 
@@ -31,9 +30,9 @@ local huge = math.huge
 --:   coverage_factory = shape_coverages.CoverageFactory, memory = memories.Memory, group_surfaces = Map(Number, Surface),
 --:   level_surface = Optional(Surface), painter = Optional(painters.Painter),
 --:   deferred_render_tasks = Optional(List(resampled_images.DeferredRenderTask)),
---:   blend_premultiplied_pixels_source_over = vector_operation_interface.PixelRowOperationFunction,
+--:   pixel_row_blender = pixel_row_blenders.PixelRowBlender,
 --: }
---: extends(Surface, premultiplied_source_over_blending.PremultipliedSourceOverBlendingHolder)
+--: extends(Surface, pixel_row_blenders.PixelRowBlenderHolder)
 
 local M = {}
 
@@ -41,28 +40,28 @@ local M = {}
 --: local FilterPlan = filters.FilterPlan
 
 -- Returns a surface for existing pixels, whose clip is the whole surface. Its field `pixels` can be replaced by others of the same size.
--- blend_premultiplied_pixels_source_over: that of draw.premultiplied_source_over_blending.
-function M.wrap_pixels(memory, pixels, width, height, blend_premultiplied_pixels_source_over)
+-- pixel_row_blender: that of draw.pixel_row_blender.
+function M.wrap_pixels(memory, pixels, width, height, pixel_row_blender)
 	--: is(memory, memories.Memory)
 	--: is(pixels, Pixels)
 	--: is(width, Number); is(height, Number)
-	--: is(blend_premultiplied_pixels_source_over, vector_operation_interface.PixelRowOperationFunction)
+	--: is(pixel_row_blender, pixel_row_blenders.PixelRowBlender)
 	--: returns(Surface)
 	local group_surfaces = {}
 	--: is(group_surfaces, Map(Number, Surface))
 	local surface = { pixels = pixels, width = width, height = height, stride = width, x0 = 0, y0 = 0, x1 = width, y1 = height, nearest_squared_distances = memory.Doubles(width),
 		coverage_row = memory.Doubles(width), color_row = memory.UInt32s(width), coverage_factory = shape_coverages.new(memory, width), memory = memory, group_surfaces = group_surfaces, level_surface = nil, painter = nil, deferred_render_tasks = nil,
-		blend_premultiplied_pixels_source_over = blend_premultiplied_pixels_source_over }
+		pixel_row_blender = pixel_row_blender }
 	--: is(surface, Surface)
 	return surface
 end
 
 -- Returns a surface with new pixels, which are all transparent.
-function M.create_surface(memory, width, height, blend_premultiplied_pixels_source_over)
+function M.create_surface(memory, width, height, pixel_row_blender)
 	--: is(memory, memories.Memory); is(width, Number); is(height, Number)
-	--: is(blend_premultiplied_pixels_source_over, vector_operation_interface.PixelRowOperationFunction)
+	--: is(pixel_row_blender, pixel_row_blenders.PixelRowBlender)
 	--: returns(Surface)
-	return M.wrap_pixels(memory, memory.UInt32s(width * height), width, height, blend_premultiplied_pixels_source_over)
+	return M.wrap_pixels(memory, memory.UInt32s(width * height), width, height, pixel_row_blender)
 end
 
 -- One for each memory, so that all its surfaces share the caches of paints and images.
@@ -88,7 +87,7 @@ function M.get_group_surface(surface, nesting_depth)
 	--: returns(Surface)
 	local group_surface = surface.group_surfaces[nesting_depth]
 	if not group_surface then
-		group_surface = M.create_surface(surface.memory, surface.width, surface.height, surface.blend_premultiplied_pixels_source_over)
+		group_surface = M.create_surface(surface.memory, surface.width, surface.height, surface.pixel_row_blender)
 		group_surface.group_surfaces = surface.group_surfaces
 		surface.group_surfaces[nesting_depth] = group_surface
 	end
@@ -105,7 +104,7 @@ function M.get_level_surface(surface, min_width, min_height)
 	if not level_surface or level_surface.width < min_width or level_surface.height < min_height then
 		-- In steps, so that no new one is needed for each size while the user resizes something.
 		level_surface = M.create_surface(surface.memory, ceil(max(min_width, level_surface and level_surface.width or 0) / 256) * 256, ceil(max(min_height, level_surface and level_surface.height or 0) / 256) * 256,
-			surface.blend_premultiplied_pixels_source_over)
+			surface.pixel_row_blender)
 		surface.level_surface = level_surface
 	end
 	return level_surface
@@ -342,7 +341,8 @@ function M.draw_polyline(surface, points, line_width, color)
 	end
 end
 
--- Draws a color through a mask with one byte of coverage per pixel. x, y: the top left corner, a whole pixel.
+-- Draws a color through a mask with one byte of coverage per pixel. x, y: the top left corner, a whole pixel. If they or the clip have a
+-- fraction, each index is cut to a whole number by itself, as in composite_pixel_row_source_over.
 function M.draw_mask(surface, mask, width, height, x, y, color)
 	--: is(surface, Surface); is(mask, memories.Bytes); is(width, Number); is(height, Number); is(x, Number); is(y, Number); is(color, Number)
 	--: returns()
@@ -350,6 +350,14 @@ function M.draw_mask(surface, mask, width, height, x, y, color)
 	local x1, y1 = min(surface.x1, x + width), min(surface.y1, y + height)
 	if x0 >= x1 or y0 >= y1 then return end
 	local pixels, stride = surface.pixels, surface.stride
+	if x0 % 1 == 0 and x1 % 1 == 0 and y0 % 1 == 0 and y % 1 == 0 and width % 1 == 0 then
+		-- As the bit operations read it, which also take negative colors.
+		local color_word = tobit(color) % 2 ^ 32
+		for pixel_y = y0, y1 - 1 do
+			surface.pixel_row_blender.blend_color_through_mask(pixels, pixel_y * stride + x0, mask, (pixel_y - y) * width + x0 - x, x1 - x0, color_word)
+		end
+		return
+	end
 	local color_alpha = get_alpha(color)
 	for pixel_y = y0, y1 - 1 do
 		local mask_offset = (pixel_y - y) * width - x
@@ -373,7 +381,7 @@ local function composite_pixel_row_source_over(surface, row_offset, source_pixel
 	--: returns()
 	local pixels = surface.pixels
 	if row_offset % 1 == 0 and source_row_offset % 1 == 0 and x0 % 1 == 0 and x1 % 1 == 0 then
-		surface.blend_premultiplied_pixels_source_over(pixels, row_offset + x0, source_pixels, source_row_offset + x0, x1 - x0)
+		surface.pixel_row_blender.blend_premultiplied_pixels_source_over(pixels, row_offset + x0, source_pixels, source_row_offset + x0, x1 - x0)
 	else
 		for x = x0, x1 - 1 do pixels:set(row_offset + x, composite_pixel(pixels:get(row_offset + x), source_pixels:get(source_row_offset + x))) end
 	end

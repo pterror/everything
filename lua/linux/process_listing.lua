@@ -3,6 +3,7 @@ local libc = require("c.libc")
 local linux_files = require("linux.files")
 local memories = require("bind.memory")
 local proc_and_sys = require("linux.proc_and_sys")
+local process_applications = require("processes.process_application")
 local process_rows = require("processes.process_rows")
 local processes = require("processes.processes")
 local program_rows = require("processes.program_rows")
@@ -25,13 +26,13 @@ local READ_BUFFER_BYTES = 4096
 
 local M = {}
 
--- Returns create_process_listing(get_interval_ms). Users that only a directory service knows, and not /etc/passwd, are shown by their ID.
+-- Returns create_process_listing(get_interval_ms, find_process_application). Users that only a directory service knows, and not /etc/passwd, are shown by their ID.
 function M.create_process_listing_opener(dependencies)
 	--: is(dependencies, ProcessListingDependencies)
-	--: returns(Function({ Function({}, { Number }) }, { program_rows.Listing }))
+	--: returns(Function({ Function({}, { Number }), process_applications.FindProcessApplication }, { program_rows.Listing }))
 	local c, memory = dependencies.c, dependencies.memory
-	return function(get_interval_ms)
-		--: is(get_interval_ms, Function({}, { Number }))
+	return function(get_interval_ms, find_process_application)
+		--: is(get_interval_ms, Function({}, { Number })); is(find_process_application, process_applications.FindProcessApplication)
 		local files = linux_files(c, memory)
 		local kernel_info = proc_and_sys.create_kernel_info({ c = c, memory = memory, documentation_facts = files.read_file(dependencies.root .. "/data/kernel/facts.tsv") or "" })
 		local event_loop = { now_ms = dependencies.now_ms, schedule = dependencies.socket_event_loop.schedule } --: is(event_loop, results.EventLoop)
@@ -50,7 +51,7 @@ function M.create_process_listing_opener(dependencies)
 		local programs = processes({ event_loop = event_loop, machine = { processes = kernel_info.list_process_ids, process = kernel_info.read_process }, read_file = read_short_file, watch = watcher.create_watcher({ c = c, memory = memory, socket_event_loop = dependencies.socket_event_loop }).watch_process,
 			signal = signals(c), user_id = nil, ancestor_pid = nil })
 		local loaded_user_names = nil --: is(loaded_user_names, Optional(Map(Number, String)))
-		return process_rows({ event_loop = event_loop, numbers = kernel_info.list_process_ids, read_file = read_short_file, program = programs.one, interval_ms = get_interval_ms, user_name = function(user_id)
+		return process_rows({ event_loop = event_loop, numbers = kernel_info.list_process_ids, read_file = read_short_file, program = programs.one, find_process_application = find_process_application, interval_ms = get_interval_ms, user_name = function(user_id)
 			local user_names = loaded_user_names
 			if not user_names then
 				user_names = {}

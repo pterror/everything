@@ -4,8 +4,6 @@ local drivers = require("gpu.drivers")
 local gpu_image_sharing = require("linux.gpu_image_sharing")
 local gpu_list = require("gpu.gpu_list")
 local gpu_painter = require("draw.gpu_painter")
---: local vector_operation_interface = require("vector_operations.vector_operation_interface")
---: local premultiplied_source_over_blending = require("draw.premultiplied_source_over_blending")
 local libc = require("c.libc")
 local libraries = require("library_process.libraries")
 local linux_files = require("linux.files")
@@ -15,6 +13,7 @@ local protocol = require("library_process.protocol")
 local shared_gpu_images = require("draw.shared_gpu_image")
 local socket_event_loops = require("linux.socket_event_loop")
 local triangle_pipeline = require("gpu.triangle_pipeline")
+--: local pixel_row_blenders = require("draw.pixel_row_blender")
 
 --: local Value = protocol.Value
 --: CommandsCallback = Function({ Boolean }, {})
@@ -48,9 +47,9 @@ local triangle_pipeline = require("gpu.triangle_pipeline")
 --:   on_unusable = Function({ String, Boolean }, {}),
 --:   create_command_writer = Optional(Function({ triangle_pipeline.Costs }, { CommandWriter })),
 --:   first_start_delay_ms = Optional(Number),
---:   blend_premultiplied_pixels_source_over = vector_operation_interface.PixelRowOperationFunction,
+--:   pixel_row_blender = pixel_row_blenders.PixelRowBlender,
 --: }
---: extends(GpuProcessOptions, premultiplied_source_over_blending.PremultipliedSourceOverBlendingHolder)
+--: extends(GpuProcessOptions, pixel_row_blenders.PixelRowBlenderHolder)
 --: is_data_type(GpuProcessOptions)
 --: extends(GpuProcessOptions, luajit_processes.LuajitProcessDependencies)
 
@@ -290,7 +289,7 @@ function GpuProcess:receive()
 	for _, message in ipairs(self.decode(received.data) or {}) do
 		local fields = read_message_fields(message)
 		if message.word == "ready" then
-			self.painter, self.shared_nodes, self.ready_at_ms = gpu_painter.new(self.options.memory, self.options.blend_premultiplied_pixels_source_over), read_shared_nodes(fields), self.options.now_ms()
+			self.painter, self.shared_nodes, self.ready_at_ms = gpu_painter.new(self.options.memory, self.options.pixel_row_blender), read_shared_nodes(fields), self.options.now_ms()
 			self.importable_format_modifiers, self.ready_process_count = read_format_modifiers(fields.importable_format_modifiers), self.ready_process_count + 1
 			local create_command_writer = self.options.create_command_writer
 			self.command_writer = create_command_writer and create_command_writer(read_costs(fields))

@@ -163,6 +163,8 @@ WindowExtension.list_backdrop_areas = {} --: is_interface_field(WindowExtension.
 -- on_focus_lost: called when the user switches to another window, which is a good time to save. on_events_handled: called after the user
 -- did something in the window. on_closed: called when the window is gone. It receives the reason if the connection to the compositor was
 -- lost.
+-- closes_on_press_outside_window: as far as the system can tell when a button or finger is pressed outside of it (window.window's
+--   should_request_close_on_press_outside_window). It's the first content's that counts.
 -- log: receives errors.
 -- compute_size(max_width, max_height): returns the preferred size in logical pixels. nil: the window gets the usual size. The arguments are
 -- the space on the screen, nil if it isn't known. It's called again after each change, and the window gets the new size if it's different.
@@ -181,6 +183,7 @@ WindowExtension.list_backdrop_areas = {} --: is_interface_field(WindowExtension.
 --:   min_height = Optional(Number), is_undecorated = Optional(Boolean),
 --:   wrap_in_border = Optional(window_borders.WrapInBorderFunction),
 --:   get_blur_corner_radius_px = Optional(Function({ window_borders.UndecoratedWindowState }, { Optional(Number) })), prefers_floating = Optional(Boolean),
+--:   closes_on_press_outside_window = Optional(Boolean),
 --:   menu = Optional(WindowMenu), data_transfer_callbacks = Optional(DataTransferCallbacks), title = String, user_preferences = elements.UserPreferences, ui_state = persistent_state.UiState,
 --:   create_root_element = Function({ String }, { elements.Element }),
 --:   wrap_in_frame = Function({ elements.Element, Function({}, {}), String }, { elements.Element }), on_focus_lost = Function({}, {}),
@@ -361,7 +364,8 @@ local function open_content(system, options, window_role, on_data_copied, pendin
 		end, on_placement_restored = function(workspace)
 			local current_session = shared_window and shared_window.options.session or session
 			current_session.on_placement_restored(workspace)
-		end } or nil, constrain_size = options.get_aspect_ratio and constrain_to_aspect_ratio or nil, is_undecorated_and_transparent = options.is_undecorated, prefers_floating = options.prefers_floating }, window_role) end
+		end } or nil, constrain_size = options.get_aspect_ratio and constrain_to_aspect_ratio or nil, is_undecorated_and_transparent = options.is_undecorated, prefers_floating = options.prefers_floating,
+			should_request_close_on_press_outside_window = options.closes_on_press_outside_window }, window_role) end
 	if not opened_window then return nil, open_error end
 	local window, is_open, frame_tracker, title = opened_window, true, change_tracking.create_change_log(), options.title
 	--: is(window, windows.Window)
@@ -382,8 +386,11 @@ local function open_content(system, options, window_role, on_data_copied, pendin
 	-- around it.
 	local function get_window_state()
 		--: returns(window_borders.UndecoratedWindowState)
-		return { can_blur = window.can_blur, draws_own_corners = window.uses_client_side_decorations and not window.is_size_determined_by_desktop,
-			has_no_desktop_border = window.uses_client_side_decorations }
+		-- A window that is pinned in order to report presses outside of it has no border from the desktop either, and touches nothing.
+		local is_pinned_to_close_on_press_outside_window = options.closes_on_press_outside_window and window.window_role.discriminator == "pinned"
+		return { can_blur = window.can_blur,
+			draws_own_corners = is_pinned_to_close_on_press_outside_window or window.uses_client_side_decorations and not window.is_size_determined_by_desktop,
+			has_no_desktop_border = is_pinned_to_close_on_press_outside_window or window.uses_client_side_decorations }
 	end
 	local function create_root_element(path)
 		--: is(path, String)

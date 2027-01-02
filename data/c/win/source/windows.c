@@ -241,7 +241,7 @@ static void say_frames(void)
 {
 	for (win_window *one = windows; one; one = one->next)
 		// One that nobody sees gets none until it's seen again.
-		if (one->wants_frame && one->hwnd && !IsIconic(one->hwnd)) {
+		if (one->wants_frame && one->hwnd && !IsIconic(one->hwnd) && !one->is_hidden_by_program) {
 			one->wants_frame = false;
 			own_say(WIN_FRAME, one, NULL, NULL);
 		}
@@ -477,7 +477,7 @@ static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam,
 		return 1;
 	case OWN_SHOWN:
 		window->wants_frame = true;
-		if (!window->is_shown) {
+		if (!window->is_shown && !window->is_hidden_by_program) {
 			window->is_shown = true;
 			bool is_quiet = window->is_hidden || (window->looks & (WIN_POPUP | WIN_THROUGH | WIN_NO_KEYBOARD));
 			if (window->looks & WIN_CLEAR)
@@ -490,7 +490,7 @@ static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam,
 			paint(window);
 		else
 			InvalidateRect(hwnd, NULL, FALSE);
-		if (!IsIconic(hwnd))
+		if (!IsIconic(hwnd) && !window->is_hidden_by_program)
 			ReleaseSemaphore(wants_frames, 1, NULL);
 		return 0;
 	case OWN_AGAIN:
@@ -1061,6 +1061,29 @@ static int hide_there(void *with)
 		return -(int)ERROR_NOT_SUPPORTED;
 	a->window->is_hidden = is_hidden;
 	return 0;
+}
+
+static int set_hidden_by_program_there(void *with)
+{
+	asked *a = with;
+	win_window *window = a->window;
+	window->is_hidden_by_program = a->z != 0;
+	if (window->is_shown) {
+		// SW_SHOWNA leaves a window maximized or minimized, and gives it no keyboard.
+		ShowWindow(window->hwnd, window->is_hidden_by_program ? SW_HIDE : SW_SHOWNA);
+		if (!window->is_hidden_by_program && window->wants_frame && !IsIconic(window->hwnd))
+			ReleaseSemaphore(wants_frames, 1, NULL);
+	} else if (!window->is_hidden_by_program && window->wants_frame) {
+		// Its first picture came while it was hidden, so it's shown now.
+		SendMessageW(window->hwnd, OWN_SHOWN, 0, 0);
+	}
+	return 0;
+}
+
+GIVEN int win_window_set_hidden_by_program(win_window *window, int is_hidden)
+{
+	asked a = { .window = window, .z = is_hidden };
+	return own_there(set_hidden_by_program_there, &a);
 }
 
 GIVEN int win_window_hide(win_window *window, int is_hidden)

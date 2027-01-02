@@ -1,15 +1,17 @@
 // Draws a board (boards/board.js) in a page, each item as a <g> of an SVG. In a page, this replaces lua/boards/window_renderer.lua.
 // item_renderer.js decides what an item looks like and draws it with a Pen, which this module provides. The browser draws the text.
+import * as displayed_text from "./displayed_text.js";
 import * as painting from "./item_renderer.js";
 import { get_font_family } from "../drawings/drawing_pixels.js";
+import { SvgDisplayList } from "../drawings/svg_display_list.js";
 /** @import { Board, Item } from "./board.js" */
-/** @import { SvgDisplayList } from "../drawings/svg_display_list.js" */
+/** @typedef {import("../draw/display_list.js").DisplayList} DisplayList */
 
 /** @typedef {painting.Box} Box */
 /** @typedef {painting.ItemTranslation} ItemTranslation */
 /** @typedef {{ color: number, width_em: number }} Halo width_em: relative to the font size */
 /** @typedef {{ background_color: number | undefined, colors: painting.Colors, text_halo: Halo | undefined, sources: painting.Sources }} BoardRenderOptions */
-/** The element of an item, and everything that it was made from. is_far: The text was too small to read, so bars are drawn instead. */
+/** The element of an item, and everything that it was made from. is_far: The text couldn't be read at the time (find_items_with_unreadable_text in lua/boards/item_renderer.lua), so bars are drawn instead. */
 /** @typedef {{ item: Item, node: SVGGElement, is_far: boolean, colors: painting.Colors, halo: Halo | undefined, there: painting.FilePreview | undefined, image: unknown, why: string }} Kept */
 /** @typedef {{ lines: string[], width: number, height: number, ascent: number, high: number }} Laid */
 
@@ -89,6 +91,7 @@ function pen_on(into, halo) {
 		polygon: (/** @type {number[]} */ points, /** @type {number} */ color) => into.append(element("polygon", { points: points.map(at).join(" "), fill: paint(color) })),
 		stroke: (/** @type {number[]} */ points, /** @type {number} */ wide, /** @type {number} */ color) =>
 			into.append(element("polyline", { points: points.map(at).join(" "), fill: "none", stroke: paint(color), "stroke-width": at(wide), "stroke-linecap": "round", "stroke-linejoin": "round" })),
+		/** @returns {[number, number]} */
 		measure(/** @type {painting.Words} */ words, /** @type {number} */ width) {
 			const laid = lay_out(words, width);
 			return [laid.width, laid.height];
@@ -120,14 +123,15 @@ const MOST_MS = 6;
 
 /**
  * Creates a renderer. lua/boards/window_renderer.lua describes its functions. It uses the font of the page.
- * @param {unknown} _
+ * @param {(size: number) => import("../text/layout.js").TextStyle} _ Not used: the browser draws the text.
  * @param {() => number} now_ms
  */
 function create(_, now_ms) {
 	/** @type {WeakMap<Item, Kept>} */
-	const known = new WeakMap();
+	let known = new WeakMap();
 	/** @type {WeakMap<object, Kept>} */
-	const by_what = new WeakMap();
+	let by_what = new WeakMap();
+	let kept_text_bytes = 0;
 	const all = document.createElementNS(SVG, "g");
 	const back = document.createElementNS(SVG, "rect");
 	/** Functions that create the items for which there was no time. @type {(() => void)[]} */
@@ -135,12 +139,13 @@ function create(_, now_ms) {
 	/**
 	 * Returns the existing element of an item, if any, and a function that creates a new one if it is missing or outdated.
 	 * @param {Item} item
+	 * @param {number | undefined} shape_text_padding
 	 * @param {BoardRenderOptions} look
-	 * @param {number} scale
+	 * @param {boolean} is_far
 	 * @returns {[Kept | undefined, (() => Kept) | undefined]}
 	 */
-	function made(item, { colors, text_halo: halo, sources }, scale) {
-		const [there, image, why] = painting.get_item_resources(item, sources), is_far = painting.is_text_too_small(item, scale);
+	function made(item, shape_text_padding, { colors, text_halo: halo, sources }, is_far) {
+		const [there, image, why] = painting.get_item_resources(item, sources);
 		let one = known.get(item);
 		if (!one) {
 			// An item that was only moved or turned is a new object with the same content. Its element can be reused.
@@ -151,9 +156,10 @@ function create(_, now_ms) {
 		return [one, () => {
 			const { style: { opacity } } = item, node = document.createElementNS(SVG, "g"), kept = { item, node, is_far, colors, halo, there, image, why };
 			if (opacity !== undefined) node.setAttribute("opacity", at(opacity));
-			painting.item(pen_on(node, halo), item, colors, sources, is_far);
+			painting.item(pen_on(node, halo), item, shape_text_padding, colors, sources, is_far);
 			known.set(item, kept);
 			by_what.set(item.content, kept);
+			if (!is_far) kept_text_bytes += displayed_text.count_displayed_text_bytes(item);
 			return kept;
 		}];
 	}
@@ -175,7 +181,7 @@ function create(_, now_ms) {
 		return node;
 	}
 	return {
-		/** @param {string} text @param {number} size */
+		/** @param {string} text @param {number} size @returns {[number, number]} */
 		measure(text, size) {
 			const { width, height } = lay_out({ text, size, align: "left", is_wrapped: false, is_middle: false, is_cut: false, is_bare: true }, 0);
 			return [width, height];
@@ -188,7 +194,7 @@ function create(_, now_ms) {
 			return left.length === 0;
 		},
 		/**
-		 * @param {SvgDisplayList} list
+		 * @param {DisplayList} list In a page, an SvgDisplayList: a board is added to it as an element.
 		 * @param {Board} board
 		 * @param {number} x @param {number} y @param {number} scale
 		 * @param {Box} area
@@ -197,17 +203,21 @@ function create(_, now_ms) {
 		 * @returns {boolean}
 		 */
 		draw(list, board, x, y, scale, area, look, moved) {
+			if (!(list instanceof SvgDisplayList)) throw new Error("a board in a page can only be drawn into an SVG");
 			const until = now_ms() + MOST_MS;
 			left = [];
-			const nodes = painting.visible(board, area, scale, moved).flatMap((item) => {
-				const [one, make] = made(item, look, scale);
+			if (kept_text_bytes > displayed_text.MAX_KEPT_TEXT_BYTES) [known, by_what, kept_text_bytes] = [new WeakMap(), new WeakMap(), 0];
+			const visible_items = painting.visible(board, area, scale, moved);
+			const item_ids_with_unreadable_text = painting.find_items_with_unreadable_text(visible_items, scale);
+			const nodes = visible_items.flatMap((item) => {
+				const [one, make] = made(item, board.shape_text_padding, look, item_ids_with_unreadable_text.has(item.id));
 				if (make && now_ms() > until) left.push(make); else if (make) return [placed(make(), item, moved)];
 				return one ? [placed(one, item, moved)] : [];
 			});
 			const { background_color: under } = look;
 			if (under !== undefined) {
 				for (const [name, value] of Object.entries({ x: at(area.x), y: at(area.y), width: at(area.w), height: at(area.h), fill: paint(under) })) back.setAttribute(name, value);
-				nodes.unshift(/** @type {any} */ (back));
+				nodes.unshift(back);
 			}
 			const wanted = new Set(/** @type {Element[]} */ (nodes));
 			for (const node of [...all.children]) if (!wanted.has(node)) node.remove();

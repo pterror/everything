@@ -6,6 +6,7 @@
 local json = require("web.json")
 local tables = require("tables.table")
 local values = require("web.json_validation")
+local hash = require("web.hash")
 
 local M = {}
 
@@ -24,7 +25,7 @@ local function to_json(value)
 	elseif value.discriminator == "nested" then return { discriminator = "object", fields = { nested = value.text } }
 	elseif value.discriminator == "bytes" then
 		local size = value.size
-		return { discriminator = "object", fields = { bytes = value.bytes:gsub(".", function(one) return ("%02x"):format(one:byte() or 0) end), size = size or { discriminator = "null" } } }
+		return { discriminator = "object", fields = { bytes = hash.hex_from_bytes(value.bytes), size = size or { discriminator = "null" } } }
 	elseif value.discriminator == "integer" then return { discriminator = "object", fields = { integer = value.digits } }
 	elseif value.discriminator == "moment" then return { discriminator = "object", fields = { moment = value.text } }
 	else return { discriminator = "object", fields = { formula = value.source } } end
@@ -41,7 +42,7 @@ local function from_json(value)
 	if type(text) == "string" then return text
 	elseif all.null == true then return { discriminator = "null" }
 	elseif type(nested) == "string" then return { discriminator = "nested", text = nested }
-	elseif type(bytes) == "string" then return { discriminator = "bytes", bytes = bytes:gsub("%x%x", function(two) return string.char(tonumber(two, 16) or 0) end), size = type(size) == "number" and size or nil }
+	elseif type(bytes) == "string" then return { discriminator = "bytes", bytes = hash.bytes_from_hex(bytes), size = type(size) == "number" and size or nil }
 	elseif type(integer) == "string" then return { discriminator = "integer", digits = integer }
 	elseif type(moment) == "string" then return { discriminator = "moment", text = moment }
 	elseif type(formula) == "string" then return { discriminator = "formula", source = formula, cached_value = nil } end

@@ -162,9 +162,9 @@ function M.new(browser, bridge, shared)
 			--: is(which, Optional(String))
 			--: returns()
 			chooser = which
-			local button = nil --: is(button, Optional(browsers.Element))
+			local button = nil --: is(button, Optional(browsers.HTMLElement))
 			-- As ui.markup writes the key into an id.
-			if which then button = root.querySelector('[id$="/' .. ("chooser " .. which):gsub(" ", "+") .. '"]') end
+			if which then button = browser.HTMLElement.of(root.querySelector('[id$="/' .. ("chooser " .. which):gsub(" ", "+") .. '"]')) end
 			if button then
 				local box = button.getBoundingClientRect()
 				root.style.setProperty("--panel-x", pixels(box.left))
@@ -245,7 +245,7 @@ function M.new(browser, bridge, shared)
 				if field:is_multiline() then difference = bridge.difference(field) end
 				if difference then
 					side = bars.changes(difference, function(line)
-						local node = root.querySelector("main > textarea, section > textarea")
+						local node = browser.HTMLElement.of(root.querySelector("main > textarea, section > textarea"))
 						if node then bridge.show_line(node, line) end
 					end, rule)
 				end
@@ -262,9 +262,9 @@ function M.new(browser, bridge, shared)
 		local function fit()
 			local row = document.getElementById(prefix .. "bar/" .. bars.BUTTONS)
 			if not row then return end
-			local all, width = {}, row.clientWidth --: is(all, List(browsers.Element))
+			local all, width = {}, row.clientWidth --: is(all, List(browsers.HTMLElement))
 			for i = 0, row.children.length - 1 do
-				local one = row.children.item(i)
+				local one = browser.HTMLElement.of(row.children.item(i))
 				if one then all[#all + 1] = one end
 			end
 			local function state()
@@ -276,7 +276,7 @@ function M.new(browser, bridge, shared)
 			if state() == fitted then return end
 			for _, one in ipairs(all) do one.style.removeProperty("display") end
 			-- Those with a sign aren't as high as those with a text.
-			local first, over = all[1], {} --: is(over, List(browsers.Element))
+			local first, over = all[1], {} --: is(over, List(browsers.HTMLElement))
 			local below = first and first.offsetTop + first.offsetHeight or 0
 			for _, one in ipairs(all) do if one.offsetTop >= below then over[#over + 1] = one end end
 			for _, one in ipairs(over) do one.style.setProperty("display", "none") end

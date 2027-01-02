@@ -10,8 +10,8 @@ has the reasons and limits that the code doesn't show.
   undo is keeping the old one.
 - **A text with marks over it, not a tree of inline nodes** as in pandoc or unified. In such a tree "\*wor\*ld" is two nodes, and a search for
   "world" misses it. Marks can also overlap.
-- **Nothing falls back from changing a file to writing a new one.** A new file lacks whatever wasn't read into blocks. odt, and what pandoc,
-  pdftotext and Tesseract read, can't be changed in place.
+- **Nothing falls back from changing a file to writing a new one.** A new file lacks whatever wasn't read into blocks. odt, RTF,
+  reStructuredText, AsciiDoc, and what pandoc, pdftotext and Tesseract read, can't be changed in place.
 - **Conversion losses are found by reading the result again,** as converters report little: pandoc turns a citation into plain text in docx
   without a warning.
 - Our Markdown reader differs from CommonMark 0.31 on, among others: tabs right after a list or quote marker, rare HTML entity names, link
@@ -125,6 +125,16 @@ JoyPixels' as emojibase-data has them, which are close to Discord's (`writing/fr
   `contenteditable` are designed but not built.
 - Not built: horizontal layout of very long unwrapped lines, and turning help off for one place in a text.
 
+- **RTF, reStructuredText and AsciiDoc are only read.** Other files that they include aren't: these become links, and a loss
+  is reported. A field of an RTF file shows the result that is stored in the file, or a placeholder if there is none. Images are loaded under the
+  same rules as in other documents. AsciiDoc follows Asciidoctor where the language isn't specified.
+- **Documents from strangers have limits** in these three readers (`documents.document_parsing_session`): 200,000 blocks, marks, cells and line
+  breaks, and for the two markup languages 16 MiB and 524,288 lines. The rest is left out, and the document says so at its end. A text or table that would take
+  longer than about 0.1 s to lay out is divided into several (`documents.long_block_division`), as a view lays out a block in one go.
+- **Long documents are read, prepared and laid out in slices of 4 ms.** A window keeps the previous document or layout until the next one is done.
+  An 8 MB RTF file with 60,000 paragraphs takes about 4 s and 0.9 GB to open, and blocks the window for at most 60 ms at a time.
+  Not solved: a single very long block in the formats whose long blocks aren't divided. A Markdown table with 5,000 rows blocks the window for about 2 s.
+
 ## Comparing versions and proposing edits
 
 Comparing two versions and proposing edits (replace in files, renaming) share one model, a base text and a list of entries that change it
@@ -143,10 +153,11 @@ Shift-JIS and can't write GB18030, Big5 or EUC-KR; glibc's tables are separate f
 
 ## Document and table features that aren't built
 
-- Editing PDF, odt, ods, pptx or rtf in place. From a PDF only lines and positions are read, not headings or tables.
+- Editing PDF, odt, ods, pptx, RTF, reStructuredText or AsciiDoc in place. From a PDF only lines and positions are read, not headings or tables.
 - Translation; more languages and handwriting for text recognition.
 - A search index for documents; replacing in many table files at once; joining tables; changing a table's columns or removing a table.
 - Updating an epub's table of contents when headings change.
+- Showing what a document lost when it was read: readers report it, but no view shows it.
 - Showing a document's full appearance (fonts, sizes, pages), or comparing anything but text.
 - Several people editing at once; formatting code; language server actions other than fixes.
 - Tables: in the web page (browsers limit element height to about 33 million pixels, so very long tables need our own scroll bar); each table

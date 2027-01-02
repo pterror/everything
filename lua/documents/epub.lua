@@ -4,6 +4,7 @@
 -- changes. Encrypted chapters can't be read.
 local zip_archive = require("documents.archive")
 local documents = require("documents.document")
+local document_parsing_session = require("documents.document_parsing_session")
 local html = require("documents.html")
 local percent_encoding = require("web.percent_encoding")
 local results = require("results")
@@ -37,8 +38,9 @@ local function parse_root_element(text)
 	return document_node and list_child_elements(document_node, nil)[1]
 end
 
-function M.create_reader(html_document_syntax, dependencies)
+function M.create_reader(html_document_syntax, dependencies, run_in_slices)
 	--: is(html_document_syntax, source_mapped_document.DocumentSyntax); is(dependencies, zip_format.ZipFormatDependencies)
+	--: is(run_in_slices, results.RunInSlices)
 	--: returns(documents.DocumentReader)
 	return { supported_formats = { M.FORMAT }, read_document = function(serialized_document, callback)
 		--: is(serialized_document, documents.SerializedDocument)
@@ -50,20 +52,20 @@ function M.create_reader(html_document_syntax, dependencies)
 			local chapter_paths, chapter_texts, title, author_names = {}, {}, nil, {}
 			--: is(chapter_paths, List(String)); is(chapter_texts, List(String)); is(title, Optional(String)); is(author_names, List(String))
 			local function finish()
-				local function parse_chapters(part_texts)
-					--: is(part_texts, List(String))
+				local function parse_chapters(part_texts, pause_if_slice_is_over)
+					--: is(part_texts, List(String)); is(pause_if_slice_is_over, Optional(Function({}, {})))
 					--: returns(Optional(source_mapped_document.ParsedDocument), Optional(String))
 					local parsed_document = source_mapped_document.create_parsed_document()
 					parsed_document.title = title
 					for _, author_name in ipairs(author_names) do parsed_document.author_names[#parsed_document.author_names + 1] = author_name end
 					for chapter_index, text in ipairs(part_texts) do
-						local error_message = html.add_page(parsed_document, chapter_index, text, true)
+						local error_message = html.add_page(parsed_document, chapter_index, text, true, pause_if_slice_is_over)
 						if error_message then return nil, (chapter_paths[chapter_index] or "") .. ": " .. error_message end
 					end
 					return parsed_document, nil
 				end
 				-- The chapters are changed as HTML.
-				local syntax, data_losses = {
+				local syntax = {
 					parse = parse_chapters,
 					escape_text = html_document_syntax.escape_text,
 					escape_first_text = html_document_syntax.escape_first_text,
@@ -72,29 +74,30 @@ function M.create_reader(html_document_syntax, dependencies)
 					serialize_blocks = html_document_syntax.serialize_blocks,
 					create_suggestion_edits = html_document_syntax.create_suggestion_edits,
 					complete_edits = html_document_syntax.complete_edits,
-				}, {}
+				}
 				--: is(syntax, source_mapped_document.DocumentSyntax)
-				--: is(data_losses, List(results.DataLoss))
-				local initial_parsed_document, error_message = syntax.parse(chapter_texts)
-				if not initial_parsed_document then return callback(results.failed(error_message or "")) end
-				callback(results.success_with_data_losses(source_mapped_document.create_document(dependencies, M.FORMAT, syntax, { content = serialized_document.content, part_texts = chapter_texts, parsed_document = initial_parsed_document, is_text = false, pack_parts = function(new_chapter_texts, _, pack_callback)
-					local content_by_path = {}
-					--: is(content_by_path, Map(String, String))
-					for chapter_index, text in ipairs(new_chapter_texts) do if text ~= chapter_texts[chapter_index] then content_by_path[chapter_paths[chapter_index] or ""] = text end end
-					return archive.write(content_by_path, pack_callback)
-				end, add_format_functions = function(document, parsed_document)
-					local chapter_index_by_path = {} --: is(chapter_index_by_path, Map(String, Number))
-					for chapter_index, chapter_path in ipairs(chapter_paths) do chapter_index_by_path[chapter_path] = chapter_index end
-					document.link_targets = source_mapped_document.find_link_targets(parsed_document, function(chapter_index, relative_url)
-						local fragment = relative_url:match("#(.+)$")
-						return relative_url:sub(1, 1) == "#" and chapter_index or chapter_index_by_path[resolve_path(chapter_paths[chapter_index] or "", relative_url)], fragment and percent_encoding.decode(fragment)
-					end)
-					document.read_embedded_image = function(image_mark, read_callback)
-						local image_place = parsed_document.mark_places[image_mark]
-						if not image_place then return results.deliver_later(dependencies, read_callback, results.failed("the image isn't in this EPUB")) end
-						return archive.read(resolve_path(chapter_paths[image_place.part_index] or "", image_mark.destination), read_callback)
-					end
-				end }), data_losses))
+				operation_sequence.set_current_operation(document_parsing_session.read_document_in_slices(run_in_slices, serialized_document.content, false, function(session, content)
+					local initial_parsed_document, error_message = syntax.parse(chapter_texts, session.pause_if_slice_is_over)
+					if not initial_parsed_document then return nil, error_message or "" end
+					return source_mapped_document.create_document(dependencies, M.FORMAT, syntax, { content = content, part_texts = chapter_texts, parsed_document = initial_parsed_document, is_text = false, pack_parts = function(new_chapter_texts, _, pack_callback)
+						local content_by_path = {}
+						--: is(content_by_path, Map(String, String))
+						for chapter_index, text in ipairs(new_chapter_texts) do if text ~= chapter_texts[chapter_index] then content_by_path[chapter_paths[chapter_index] or ""] = text end end
+						return archive.write(content_by_path, pack_callback)
+					end, add_format_functions = function(document, parsed_document)
+						local chapter_index_by_path = {} --: is(chapter_index_by_path, Map(String, Number))
+						for chapter_index, chapter_path in ipairs(chapter_paths) do chapter_index_by_path[chapter_path] = chapter_index end
+						document.link_targets = source_mapped_document.find_link_targets(parsed_document, function(chapter_index, relative_url)
+							local fragment = relative_url:match("#(.+)$")
+							return relative_url:sub(1, 1) == "#" and chapter_index or chapter_index_by_path[resolve_path(chapter_paths[chapter_index] or "", relative_url)], fragment and percent_encoding.decode(fragment)
+						end)
+						document.read_embedded_image = function(image_mark, read_callback)
+							local image_place = parsed_document.mark_places[image_mark]
+							if not image_place then return results.deliver_later(dependencies, read_callback, results.failed("the image isn't in this EPUB")) end
+							return archive.read(resolve_path(chapter_paths[image_place.part_index] or "", image_mark.destination), read_callback)
+						end
+					end }), nil
+				end, callback))
 			end
 			local function read_next(chapter_index)
 				--: is(chapter_index, Number)

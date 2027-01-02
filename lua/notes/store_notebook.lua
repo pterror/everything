@@ -34,7 +34,7 @@ local AGAIN_MS, LOOK_MS = 20, 500
 -- With more changes at once, all notes are looked at again.
 local MOST_CHANGES = 100
 local PIECE = 65536
-local CHANGED, GONE = "it has changed since it was loaded", "it no longer exists"
+local CHANGED, GONE = keepings.NOTE_CHANGED_SINCE_LOADED_MESSAGE, keepings.NOTE_NO_LONGER_EXISTS_MESSAGE
 local TAG = property.names.tag
 
 M.STORED_NOTES_MARKDOWN_SYNTAX = noted.create_syntax_rules({ noted.comment_block }, { noted.block_name, noted.highlight("=="), noted.comment, noted.tag(obsidian.take_tag) }, obsidian.OWN, true)

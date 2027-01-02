@@ -5,11 +5,7 @@ local sorted = require("object_store.text_sorted_keys")
 
 local T = {}
 
-local function eq(got, want, what)
-	--: is(what, Optional(String))
-	--: returns()
-	if got ~= want then error((what or "") .. ": expected " .. tostring(want) .. ", got " .. tostring(got), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 
 function T.a_reader_is_told_once_of_what_it_read()
 	--: returns()

@@ -1,7 +1,7 @@
 -- In which order the things in a list are, which of them are shown, and what is said about each: as data for each kind of list, and what makes of it what pdog.sorted_filtered_list files by. It doesn't draw anything.
 --
 --   Kind: what can be shown, sorted and filtered in one kind of list, such as folders (arranging.FOLDER). Nothing in it is a function
---     label: what such lists are called, as a plural. parts, groups, sort, layout: below. has_folders: some of its things contain others, which can come first. words_in: the property that the words of the filter have to be in; nil: any
+--     label: what such lists are called, as a plural. parts, groups, sort, layout: below. has_folders: some of its things contain others, which can come first. can_items_have_thumbnails: else there is no place for them. words_in: the property that the words of the filter have to be in; nil: any
 --     default_filter: the filter (below) that a list of this kind is shown with where the settings don't say one; nil: everything is shown
 --     squares_by: the id of the part, a number, that is the area of each thing in the layout "squares" (pdog.treemap); nil: the kind has no such layout
 --   Part: something that is known about a thing, such as its size. It can be a column of the list, a line below the names of the tiles, and what the list is sorted by; "sort_by_" and "show_" with its id are
@@ -11,6 +11,7 @@
 --       An entry with a dot is an ending instead (".gguf"), for files that have no kind of their own.
 --     is_count: a count that can be large, written short: "7.24 B", "495 M"
 --       It's offered where there are such files. with: another property that is said with it, as "1920 × 1080"; it's then sorted by the product of both
+--     column_bar_scale: a column of it also shows each number as a bar; nil: it doesn't. unknown_value_text: what is said of a thing that it isn't known of; nil: nothing
 --     measured: it's the thing with all that it contains, so it's only known once that was measured, which begins when somebody shows the part or sorts by it (pdog.folder_size_measurement)
 --     summed: of several things it's said as their sum (arranging.summed); else as what all of them have, or from the least to the most
 --     offered: the supply says whether it has it at all (its `offers`), as only a folder in a repository has a status there; nil: every list of the kind has it
@@ -65,6 +66,7 @@
 
 --   arranging.says(kind, filter) -> for people, such as: Images, Last 7 days, “sea”. "": it says nothing
 local arranged = require("pdog.sorted_filtered_list")
+local full_bar_value_trackers = require("pdog.full_bar_value_tracker")
 local kinds = require("files.file_categories")
 local json = require("web.json")
 local listed = require("pdog.folder_snapshot")
@@ -87,7 +89,8 @@ local M = {}
 --:   with = Optional(String),
 --:   is_count = Optional(Boolean),
 --:   measured = Optional(Boolean),
---:   bar = Optional(Boolean),
+--:   column_bar_scale = Optional(full_bar_value_trackers.ColumnBarScale),
+--:   unknown_value_text = Optional(String),
 --:   summed = Optional(Boolean),
 --:   whole = Optional(String),
 --:   set = Optional(Boolean),
@@ -120,6 +123,7 @@ local M = {}
 --:   sort = Map(String, String),
 --:   layout = Map(String, String),
 --:   has_folders = Boolean,
+--:   can_items_have_thumbnails = Boolean,
 --:   words_in = Optional(String),
 --:   squares_by = Optional(String),
 --:   default_filter = Optional(Map(String, String)),
@@ -328,7 +332,7 @@ M.columns = {
 }
 --: is(M.columns, List(Part))
 
-M.FOLDER = { id = "folder", label = "Folders", parts = M.columns, sort = M.SORT, layout = M.LAYOUT, has_folders = true, words_in = property.names.title, squares_by = "contained", groups = {
+M.FOLDER = { id = "folder", label = "Folders", parts = M.columns, sort = M.SORT, layout = M.LAYOUT, has_folders = true, can_items_have_thumbnails = true, words_in = property.names.title, squares_by = "contained", groups = {
 	{ id = "kinds", label = "Type", name = "kind", discriminator = "text", choices = file_kinds },
 	{ id = "modified", label = "Date modified", name = "changed_at", discriminator = "time", choices = M.TIMES },
 	{ id = "size", label = "Size", name = "size_bytes", discriminator = "number", choices = M.SIZES },
@@ -588,7 +592,7 @@ function M.text(kind, part, supply, key, written, count)
 	local own = supply.text(key, part.id, count)
 	if own then return own end
 	local value = supply.value(key, part.id)
-	if value == nil then return "" end
+	if value == nil then return part.unknown_value_text or "" end
 	return M.find_choice_label(kind, part.id, value) or said(part, value, written)
 end
 

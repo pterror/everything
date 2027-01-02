@@ -23,11 +23,11 @@ local shared_gpu_images = require("draw.shared_gpu_image")
 local video_frame_planes = require("draw.video_frame_planes")
 local movable_groups = require("draw.movable_group")
 local raster = require("draw.raster")
---: local vector_operation_interface = require("vector_operations.vector_operation_interface")
 local changed_pixels = require("draw.changed_pixels")
 local resampled_images = require("draw.resampled_image")
 local resampling = require("draw.resampling")
 local shapes = require("draw.shape")
+--: local pixel_row_blenders = require("draw.pixel_row_blender")
 
 local floor, ceil, min, max, huge = math.floor, math.ceil, math.min, math.max, math.huge
 
@@ -156,8 +156,8 @@ GpuPainter.__index = GpuPainter
 local RenderTarget = {}
 RenderTarget.__index = RenderTarget
 
-function M.new(memory, blend_premultiplied_pixels_source_over)
-	--: is(memory, memories.Memory); is(blend_premultiplied_pixels_source_over, vector_operation_interface.PixelRowOperationFunction)
+function M.new(memory, pixel_row_blender)
+	--: is(memory, memories.Memory); is(pixel_row_blender, pixel_row_blenders.PixelRowBlender)
 	--: returns(GpuPainter)
 	local mask_placements, image_placements, standalone_images, color_table_offsets, weight_offsets = weak_map(), weak_map(), {}, weak_map(), weak_map()
 	--: is(weight_offsets, Map(resampling.Taps, Number))
@@ -185,7 +185,7 @@ function M.new(memory, blend_premultiplied_pixels_source_over)
 	-- height_by_image_id, is_completely_drawn_by_image_id: only for images that callers created.
 	-- epoch: incremented when something is released that scenes can refer to.
 	-- scene_image_ids: of all pieces and layers on the card. A scene can't refer strongly to its movable, which would then never be garbage.
-	return setmetatable({ memory = memory, blend_premultiplied_pixels_source_over = blend_premultiplied_pixels_source_over, scenes_by_movable = scenes_by_movable, scene_image_ids = {}, pending_scene_by_movable = pending_scene_by_movable, epoch = 0, float_words = memory.Floats(#gpu_interface.reals), bit_words = memory.UInt32s(#gpu_interface.reals), paint_renderer = paints.new(memory), mask_placements = mask_placements, image_placements = image_placements, pages_by_kind = pages_by_kind, standalone_images = standalone_images, color_table_offsets = color_table_offsets, weight_offsets = weight_offsets,
+	return setmetatable({ memory = memory, pixel_row_blender = pixel_row_blender, scenes_by_movable = scenes_by_movable, scene_image_ids = {}, pending_scene_by_movable = pending_scene_by_movable, epoch = 0, float_words = memory.Floats(#gpu_interface.reals), bit_words = memory.UInt32s(#gpu_interface.reals), paint_renderer = paints.new(memory), mask_placements = mask_placements, image_placements = image_placements, pages_by_kind = pages_by_kind, standalone_images = standalone_images, color_table_offsets = color_table_offsets, weight_offsets = weight_offsets,
 		words = words, records = words, items = create_word_buffer(memory, INITIAL_ITEM_WORD_COUNT), reusable_buffers = { words = create_word_buffer(memory, INITIAL_WORD_COUNT), items = create_word_buffer(memory, INITIAL_ITEM_WORD_COUNT) }, setup_steps = {}, drawing_steps = {}, uploaded_change_counts = uploaded_change_counts, pixel_uploads = pixel_uploads, uploaded_pixel_count = 0, upload_offset_indexes = upload_offset_indexes, video_frame_uploads = video_frame_uploads, converted_video_frames = converted_video_frames, next_id = M.FIRST_INTERNAL_IMAGE_ID, order_number = 1, coverage_factory = nil,
 		unfinished_targets = {}, released_image_ids = {}, coverage_factory_width = 0, height_by_image_id = {}, is_completely_drawn_by_image_id = {}, next_video_frame = nil, next_frame_width = 0, next_frame_height = 0,
 		identity_image_by_shared_image = identity_image_by_shared_image, read_shared_images = {} }, GpuPainter)
@@ -926,7 +926,7 @@ function RenderTarget:stroke(points, line_width, color)
 	local width, height, moved_points = x1 - x0, y1 - y0, {}
 	--: is(moved_points, List(Number))
 	for index, value in ipairs(points) do moved_points[index] = value - (index % 2 == 1 and x0 or y0) end
-	local surface, coverage = raster.create_surface(gpu_painter.memory, width, height, gpu_painter.blend_premultiplied_pixels_source_over), gpu_painter.memory.Bytes(width * height)
+	local surface, coverage = raster.create_surface(gpu_painter.memory, width, height, gpu_painter.pixel_row_blender), gpu_painter.memory.Bytes(width * height)
 	raster.draw_polyline(surface, moved_points, line_width, 0xffffffff)
 	for index = 0, width * height - 1 do coverage:set(index, surface.pixels:get(index) % 256) end
 	local placement = gpu_painter:put_mask(coverage, width, height, false)
@@ -1157,19 +1157,21 @@ function RenderTarget:draw_composited_group(options, draw_contents)
 		layer.is_cleared_first = false
 	end
 	draw_contents(layer)
-	if #layer.draw_words > 0 or layer.item_count > 0 or not layer.is_cleared_first then
+	local content_replaces_backdrop = options.content_replaces_backdrop
+	-- A layer without content is still needed where it takes the place of what is behind it.
+	if #layer.draw_words > 0 or layer.item_count > 0 or not layer.is_cleared_first or content_replaces_backdrop then
 		if not options.blends_with_backdrop then command_protocol.code.picture(gpu_painter.setup_steps, layer_image_id, "color", width, height) end
 		if scene then scene.layer_image_ids[#scene.layer_image_ids + 1] = layer_image_id else gpu_painter.released_image_ids[#gpu_painter.released_image_ids + 1] = layer_image_id end
 		layer:end_step()
 		local values, backdrop_image_id, kind = { x0, y0 }, 0, PAINT_KINDS.layer
 		--: is(values, List(Number))
-		if options.blends_with_backdrop or options.blend_mode ~= "normal" then
+		if options.blends_with_backdrop or options.blend_mode ~= "normal" or content_replaces_backdrop then
 			self:end_step()
 			backdrop_image_id = gpu_painter:create_image_id()
 			command_protocol.code.picture(gpu_painter.setup_steps, backdrop_image_id, "color", width, height)
 			gpu_painter.released_image_ids[#gpu_painter.released_image_ids + 1] = backdrop_image_id
 			copy_backdrop(backdrop_image_id)
-			values[3], values[4], values[5], kind = x0, y0, BLEND_MODE_NUMBERS[options.blends_with_backdrop and "mixed" or options.blend_mode] or 0, PAINT_KINDS.blended
+			values[3], values[4], values[5], kind = x0, y0, BLEND_MODE_NUMBERS[(options.blends_with_backdrop or content_replaces_backdrop) and "mixed" or options.blend_mode] or 0, PAINT_KINDS.blended
 		end
 		local paint = { kind = kind, offset = gpu_painter:write_record(values, ALL_INTEGERS) }
 		--: is(paint, ShaderRecord)

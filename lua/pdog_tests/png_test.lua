@@ -674,15 +674,20 @@ function T.reference_images()
 	end
 end
 
--- Every gray/alpha pair: premultiplying rounds to nearest.
-function T.premultiply_rounding()
+-- A 256x256 image whose pixel in row y and column x is the two bytes y, x.
+local function decode_png_of_all_byte_pairs(bit_depth, color_type)
 	local rows = {}
-	for g = 0, 255 do
+	for y = 0, 255 do
 		local row = { "\0" }
-		for a = 0, 255 do row[#row + 1] = string.char(g, a) end
+		for x = 0, 255 do row[#row + 1] = string.char(y, x) end
 		rows[#rows + 1] = table.concat(row)
 	end
-	local img = decoded(file(ihdr(256, 256, 8, 4), chunk("IDAT", stored(table.concat(rows)))))
+	return decoded(file(ihdr(256, 256, bit_depth, color_type), chunk("IDAT", stored(table.concat(rows)))))
+end
+
+-- Every gray/alpha pair: premultiplying rounds to nearest.
+function T.premultiply_rounding()
+	local img = decode_png_of_all_byte_pairs(8, 4)
 	for g = 0, 255 do
 		for a = 0, 255 do
 			local v = a == 0 and 0 or floor(g * a / 255 + 0.5)
@@ -694,13 +699,7 @@ end
 
 -- Every 16-bit sample goes to the nearest 8-bit value.
 function T.sixteen_bit_rounding()
-	local rows = {}
-	for y = 0, 255 do
-		local row = { "\0" }
-		for x = 0, 255 do row[#row + 1] = string.char(y, x) end
-		rows[#rows + 1] = table.concat(row)
-	end
-	local img = decoded(file(ihdr(256, 256, 16, 0), chunk("IDAT", stored(table.concat(rows)))))
+	local img = decode_png_of_all_byte_pairs(16, 0)
 	for v = 0, 65535 do
 		local want = 0xff000000 + floor(v / 257 + 0.5) * 0x10101
 		assert(img.pixels:get(v) == want, ("%d: %08x"):format(v, img.pixels:get(v)))

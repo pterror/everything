@@ -283,11 +283,7 @@ function M.subscribe_to_remote_events(endpoint, address, name, event_codec, list
 	return subscribe(address, name, function(event)
 		if event.discriminator == "started" then return listener.on_started({ can_have_missed_events = event.can_have_missed_events }) end
 		if event.discriminator == "interrupted" then return listener.on_interrupted(event.error_message) end
-		local is_success, is_handled = pcall(function()
-			listener.on_event(event_codec.read(event.value))
-			return true
-		end)
-		if not is_success then is_handled = nil end
+		local is_handled = pcall(function() listener.on_event(event_codec.read(event.value)) end)
 		if not is_handled then listener.on_interrupted("This page can't read the computer's response. Reload the page.") end
 	end)
 end

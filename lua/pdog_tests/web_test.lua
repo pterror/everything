@@ -24,13 +24,7 @@ local values = require("web.json_validation")
 local support = ... or error("lua/pdog_tests/run.lua runs this", 0)
 --: is(support, handed.Support)
 
-local function eq(got, want, what)
-	--: is(got, Optional(json.Json))
-	--: is(want, Optional(OneOf(String, Number, Boolean)))
-	--: is(what, Optional(String))
-	--: returns()
-	if got ~= want then error((what and what .. ": " or "") .. "expected " .. tostring(want) .. ", got " .. tostring(got), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 local function has(text, part)
 	--: is(text, Optional(String))
 	--: is(part, String)
@@ -786,6 +780,26 @@ function T.getting_in_and_being_ended()
 	local after
 	_, after = open(house, cookie) eq(after, frames.encode_close_frame(4001))
 	house.handing:stop() eq((pcall(function() return connect(house.handing.port) end)), false) eq(#house.log, 0)
+end
+
+function T.a_new_link_replaces_the_earlier_access_of_a_browser()
+	--: returns()
+	local house = house_of()
+	local cookie, other = enter(house), enter(house)
+	local token = house.handing:create_invitation_link():match("#(.*)$") or ""
+	-- An expired or used link leaves the access as it is.
+	has(fetch(house, request("POST", at(cookie, "/enter"), ORIGIN .. cookie, ("0"):rep(32))), "HTTP/1.1 403 ")
+	eq(#house.handing.device_registry:list_devices(), 2)
+	local answer = fetch(house, request("POST", at(cookie, "/enter"), ORIGIN .. cookie .. "User-Agent: Telephone\r\n", token))
+	has(answer, "HTTP/1.1 200 ")
+	eq(#house.handing.device_registry:list_devices(), 2)
+	has(fetch(house, request("GET", at(cookie, "/"), cookie)), "HTTP/1.1 403 ")
+	has(fetch(house, request("GET", at(other, "/"), other)), "HTTP/1.1 200 ")
+	-- The path of another device without its key removes nothing.
+	token = house.handing:create_invitation_link():match("#(.*)$") or ""
+	has(fetch(house, request("POST", at(other, "/enter"), ORIGIN, token)), "HTTP/1.1 200 ")
+	eq(#house.handing.device_registry:list_devices(), 3)
+	house.handing:stop() eq(#house.log, 0)
 end
 
 -- A browser sends the key wherever that path is asked for, also to another port. So it is as secret as the key.

@@ -24,7 +24,7 @@ local function desktop_palette(tools)
 	return function(o)
 		--: is(o, presentations.PaletteOptions)
 		local commands = o.commands
-		return tools.windows:open_window({ title = o.title, user_preferences = tools.person, ui_state = o.ui_state, receives_keys_before_focus = true, is_undecorated = true, prefers_floating = true, compute_size = function() return WIDE, HIGH end, min_width = 240, min_height = 160,
+		return tools.windows:open_window({ title = o.title, user_preferences = tools.person, ui_state = o.ui_state, receives_keys_before_focus = true, is_undecorated = true, prefers_floating = true, closes_on_press_outside_window = true, compute_size = function() return WIDE, HIGH end, min_width = 240, min_height = 160,
 			wrap_in_border = window_borders.create_border_wrapper(function()
 				local seen = o.get_theme()
 				return seen.line, seen.corner_radii_px.window

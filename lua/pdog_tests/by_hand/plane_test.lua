@@ -271,7 +271,7 @@ local function start(rtl, saved)
 		local chosen = table.concat(list:list_selected_keys(), " ")
 		return ("turned %d, %s"):format(turned, chosen == "" and "none" or chosen)
 	end, percent = function() return model.plane:get_scale() * 100 end,
-		trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = kept, create_root_element = root, width = W, height = H, clock = clock }) }
+		trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = kept, create_root_element = root, width = W, height = H, clock = clock }) }
 	--: is(used, Used)
 	return used
 end
@@ -583,7 +583,7 @@ function M.a_plane_that_gets_another_size()
 		noted:record_read("size")
 		return plane_page.page({ area = area, give = give, list = list, plane = plane, w = w, h = h, turned = function() return 0 end, turn = function() end })
 	end, find_picture = function() return MAP end })
-	local t = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = kept, create_root_element = root, width = W, height = H, clock = { now_ms = 0 } })
+	local t = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = kept, create_root_element = root, width = W, height = H, clock = { now_ms = 0 } })
 	-- Which bars there are, and that they are only there if they are needed.
 	local function bars()
 		local view = t:get_node("group", "Map")

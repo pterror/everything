@@ -37,7 +37,8 @@ local floor = math.floor
 -- text_blocks: in document order.
 --: BoxTree = { root = Box, text_blocks = List(TextBlockBox) }
 -- is_details_open: overrides the `open` attribute of <details>.
---: Options = { is_details_open = Optional(Function({ Element }, { Boolean })) }
+-- pause_box_creation: called regularly.
+--: Options = { is_details_open = Optional(Function({ Element }, { Boolean })), pause_box_creation = Optional(Function({}, {})) }
 --: is_data_type(Options)
 
 -- Counter styles --------------------------------------------------------------------------------------------------------------
@@ -128,7 +129,7 @@ end
 function M.create(page, styling, options)
 	--: is(page, dom_tree.Page); is(styling, styles.Styling); is(options, Options)
 	--: returns(BoxTree)
-	local text_blocks, quote_depth = {}, 0
+	local text_blocks, quote_depth, pause = {}, 0, options.pause_box_creation
 	--: is(text_blocks, List(TextBlockBox))
 	local last_value_by_list = {}
 	--: is(last_value_by_list, Map(Element, Number))
@@ -353,6 +354,7 @@ function M.create(page, styling, options)
 	local function create_box(element, style)
 		--: is(element, Element); is(style, Style)
 		--: returns(Box)
+		if pause then pause() end
 		if style.display == "table" or style.display == "inline-table" then return create_table_element_box(element, style) end
 		local builder = create_builder(style)
 		local marker = style.display == "list-item" and create_marker(element, style) or nil
@@ -397,6 +399,7 @@ function M.create(page, styling, options)
 	function add_element(builder, element)
 		--: is(builder, BoxBuilder); is(element, Element)
 		--: returns()
+		if pause then pause() end
 		local style = styling.get_computed_style(element).style
 		local display = style.display
 		if display == "none" then return end
@@ -606,6 +609,7 @@ function M.create(page, styling, options)
 	local function collect_text_blocks(box)
 		--: is(box, Box)
 		--: returns()
+		if pause then pause() end
 		local content = box.content
 		if content.discriminator == "inline" then
 			text_blocks[#text_blocks + 1] = { box = box, content = content }

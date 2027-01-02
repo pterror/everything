@@ -24,7 +24,7 @@ local function start(set)
 	local own = reviews.new({ edit_set = set, now_ms = function() return clock.now_ms end, ui_state = kept, get_text_name = function(address) return address end, create_highlighting_session = function() return nil end, get_code_options = function() return nil end })
 	local person = { is_right_to_left = false, get_text_style = function() return style end } --: is(person, elements.UserPreferences)
 	local sheet = looks.create_style_sheet({ page = { background_color = looks.create_color("paper", 0xffffffff), text_color = looks.create_color("ink", 0xff000000) } })
-	local t = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = kept, clock = clock, width = 1200, height = 600,
+	local t = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = kept, clock = clock, width = 1200, height = 600,
 		create_root_element = shown.new({ user_preferences = person, ui_state = kept, get_page = function() return { title = "Rename", style_sheet = sheet, header_elements = { { discriminator = "text", key = "status", text = own:get_status_text() } }, main_element = own:create_preview_element(), sidebar = own:create_side_panel() } end }) })
 	return t, own
 end

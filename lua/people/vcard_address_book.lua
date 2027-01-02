@@ -176,7 +176,7 @@ function M.address_book(options)
 		end
 		if position then fields.put_text(own, "TITLE", position) end
 		if notes then fields.put_text(own, "NOTE", notes) end
-		if labels then fields.set_property(own, "CATEGORIES", #labels > 0 and fields.property(fields.list(labels), nil) or nil) end
+		if labels then fields.set_or_remove_text_list_property(own, "CATEGORIES", labels) end
 		if links then
 			local all = {}
 			--: is(all, List(Property))
@@ -222,15 +222,7 @@ function M.address_book(options)
 	local function text_of(own)
 		--: is(own, Component)
 		--: returns(String)
-		return content_lines.format_component(format, { discriminator = "object", fields = own }, "VCARD")
-	end
-	local function no(told, why)
-		--: is(told, Function({ results.ErrorResult }, {}))
-		--: is(why, String)
-		--: returns(Running)
-		local trouble = results.failed(why)
-		tools.schedule(function() told(trouble) end, tools.now_ms())
-		return { cancel = function() end }
+		return fields.serialize_calendar_or_card_component(format, own, "VCARD")
 	end
 
 	local make
@@ -247,7 +239,7 @@ function M.address_book(options)
 	make = function(kept)
 		--: is(kept, card.Card)
 		--: returns(Optional(Person))
-		local own, replace = schema.fields_from_json(content_lines.parse_components(format, kept.text)[1]), kept.replace
+		local own, replace = fields.parse_calendar_or_card_text(format, kept.text), kept.replace
 		if not own then return nil end
 		local component = own
 		local mail_addresses, phone_numbers, postal_addresses, links = {}, {}, {}, {}
@@ -272,12 +264,11 @@ function M.address_book(options)
 		if name == "" then name = organization ~= "" and organization or first_mail and first_mail.address or "" end
 		return { key = kept.key, name = name, nicknames = fields.texts(component, "NICKNAME"), organization = organization, position = fields.text(component, "TITLE"), mail_addresses = mail_addresses, phone_numbers = phone_numbers,
 			postal_addresses = postal_addresses, links = links, birthday = birthday_of(component), notes = fields.text(component, "NOTE"), labels = fields.texts(component, "CATEGORIES"), read_picture = picture and function(told)
-				tools.schedule(function() told(results.success(picture)) end, tools.now_ms())
-				return { cancel = function() end }
+				return results.deliver_later(tools, told, results.success(picture))
 			end or nil, change = replace and function(changes, told)
 				local new = fields.copy(component)
 				local why = apply(new, changes)
-				if why then return no(told, why) end
+				if why then return results.deliver_later(tools, told, results.failed(why)) end
 				return replace(text_of(new), tell(told))
 			end or nil, remove = kept.remove }
 	end
@@ -321,7 +312,7 @@ function M.address_book(options)
 		fields.set_property(own, "UID", fields.property(uid, nil))
 		local why = apply(own, { name = person.name, nicknames = person.nicknames, organization = person.organization, position = person.position, mail_addresses = person.mail_addresses, phone_numbers = person.phone_numbers,
 			postal_addresses = person.postal_addresses, links = person.links, birthday = person.birthday, notes = person.notes, labels = person.labels, picture = person.picture })
-		if why then return no(told, why) end
+		if why then return results.deliver_later(tools, told, results.failed(why)) end
 		return add({ uid = uid, text = text_of(own) }, tell(told))
 	end or nil, subscribe_to_changes = function(follower)
 		return card.subscribe_by_polling(tools, options.poll_ms, cards, { on_started = follower.on_started, on_interrupted = follower.on_interrupted, on_event = function(changed)

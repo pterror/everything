@@ -2,9 +2,11 @@
 -- are: `--extensions-dir` in a wrapper, VSCODE_EXTENSIONS, a portable installation and code-server's settings can all put them elsewhere.
 --
 --   relatives.KNOWN: the names of their commands, and what people call them
---   relatives.new({ relative, own_command, runs_in, handed_environment, command_event_loop, disk_files, pack_folder }) -> an ExtensibleProgram. relative: one of KNOWN. own_command: of commands.process_runner. runs_in: where it runs
+--   relatives.new({ relative, own_command, runs_in, handed_environment, command_event_loop, disk_files, pack_folder, vscode_installation, installation_marketplace }) -> an ExtensibleProgram. relative: one of KNOWN. own_command: of commands.process_runner. runs_in: where it runs
 --     handed_environment: "NAME=value" for each it is to have. It mustn't have VSCODE_IPC_HOOK_CLI, by which `code` in a terminal of its own asks the window there instead
 --     pack_folder(folder, path, told): writes a new ZIP file to `path` in which the content of `folder` is called "extension"
+--     vscode_installation: extensions.vscode_installation's. installation_marketplace: the marketplace that this program is set up for; nil: updates aren't looked for, and
+--       the installation's update_check_obstacle says why
 --
 -- What the commands answer, tried with VS Code 1.147 and read in the source of all four (src/vs/platform/extensionManagement/common/extensionManagementCLI.ts, coder/code-server's src/node/cli.ts):
 --   --list-extensions --show-versions: a line "publisher.name@version" for each that isn't built in
@@ -19,8 +21,10 @@ local running = require("commands.process_runner")
 local extensible = require("extensions.extensible")
 local manifests = require("extensions.vscode_manifest")
 local on_disk = require("files.file_system")
-local places = require("commands.path_capabilities")
-local words = require("commands.argument_list")
+--: local places = require("commands.path_capabilities")
+--: local installations = require("extensions.vscode_installation")
+local commands = require("extensions.extension_command")
+local marketplaces = require("extensions.extension_marketplace")
 
 local M = {}
 
@@ -34,32 +38,22 @@ local M = {}
 --:   command_event_loop = results.EventLoop,
 --:   disk_files = on_disk.FileSystem,
 --:   pack_folder = Function({ String, String, results.ResultCallback(Nothing) }, { results.Operation }),
+--:   vscode_installation = installations.VscodeInstallation,
+--:   installation_marketplace = Optional(marketplaces.ExtensionMarketplace),
 --: }
 --: is_data_type(RelativeParts)
+--: extends(RelativeParts, commands.ExtensionCommandSurroundings)
+--: extends(RelativeParts, ExtensionFileAccess)
+-- How an implementation of extensions.extensible reaches the files of extensions. pack_folder: writes a ZIP file of a folder; what the folder is called in it is the implementation's format.
+--: ExtensionFileAccess = { disk_files = on_disk.FileSystem, pack_folder = Function({ String, String, results.ResultCallback(Nothing) }, { results.Operation }) }
+--: is_data_type(ExtensionFileAccess)
 --: WaitingCommand = { given_words = List(String), changes_something = Boolean, tell_output = results.ResultCallback(String) }
+--: extends(WaitingCommand, commands.ExtensionCommandRequest)
 
 M.KNOWN = { { command_name = "code", relative_name = "VS Code" }, { command_name = "codium", relative_name = "VSCodium" }, { command_name = "openvscode-server", relative_name = "OpenVSCode Server" },
 	{ command_name = "code-server", relative_name = "code-server" } } --: is(M.KNOWN, List(Relative))
 
 local STORE = "/nix/store/"
--- Installing can mean that others are fetched, and nothing says how far that is.
-local LIST_MS, CHANGE_MS = 60000, 600000
--- What is kept of what a program says, in bytes.
-local MOST_SAID = 65536
-
--- What went wrong, of all that Node.js writes on standard error.
-local function reason(said, name)
-	--: is(said, String); is(name, String)
-	--: returns(String)
-	if said:find("EACCES", 1, true) or said:find("EROFS", 1, true) or said:find("EPERM", 1, true) or said:find("NoPermissions", 1, true) then return "its extensions folder can't be written to" end
-	for line in said:gmatch("[^\r\n]+") do
-		if not line:find("^%s") and not line:find("Warning:", 1, true) and not line:find("^%(Use `") then
-			local text = line:gsub("^Error: ", ""):gsub("%.+$", "")
-			return name .. " says “" .. text .. "”"
-		end
-	end
-	return name .. " didn't say why"
-end
 
 local function folder_of(path)
 	--: is(path, String)
@@ -80,38 +74,12 @@ function M.new(o)
 		if is_busy or not asked then return end
 		table.remove(waiting, 1)
 		is_busy = true
-		local output, said, is_late, is_over = {}, {}, false, false --: is(output, List(String)); is(said, List(String))
-		local kept_bytes = 0
-		local function late()
-			--: returns()
-		end
-		local function finish(result)
-			--: is(result, results.Result(String))
-			--: returns()
-			if is_over then return end
-			is_over, is_busy = true, false
-			tools.schedule(late, nil)
+		commands.run_extension_command({ command_program = o.own_command, command_working_directory = o.command_working_directory, handed_environment = o.handed_environment, command_event_loop = tools, program_called = called,
+			given_words = asked.given_words, changes_something = asked.changes_something }, function(result)
+			is_busy = false
 			asked.tell_output(result)
 			go_on()
-		end
-		local arguments = {} --: is(arguments, List(words.Argument))
-		for i, one in ipairs(asked.given_words) do arguments[i] = words.create_raw_argument(one) end
-		local run, why = o.own_command:run(words.create_call(o.own_command.name, {}, arguments), { process_working_directory = o.command_working_directory, environment = o.handed_environment }, { on_output = function(bytes) output[#output + 1] = bytes end, on_stderr = function(bytes)
-			if kept_bytes < MOST_SAID then said[#said + 1], kept_bytes = bytes, kept_bytes + #bytes end
-		end, on_exit = function(ending)
-			if ending.process_exit_code == 0 then return finish(results.success(table.concat(output))) end
-			if is_late then
-				local text = called .. " didn't answer in time"
-				return finish(asked.changes_something and { discriminator = "unclear", error_message = text } or results.failed(text))
-			end
-			finish(results.failed(reason(table.concat(said), called)))
-		end })
-		if not run then return finish(results.failed(called .. " can't be started: " .. (why or "unknown reason"))) end
-		late = function()
-			is_late = true
-			run:stop()
-		end
-		tools.schedule(late, tools.now_ms() + (asked.changes_something and CHANGE_MS or LIST_MS))
+		end)
 	end
 	-- What was begun isn't stopped halfway: nobody would know what is installed then. Only what still waits can be called off.
 	local function ask(arguments, is_change, told)
@@ -128,6 +96,15 @@ function M.new(o)
 				end
 			end
 		end }
+	end
+
+	local function program_version()
+		--: returns(Optional(String))
+		local path = o.vscode_installation.installation_package_json_path
+		local whole = path and json.parse(disk.read_file(path) or "")
+		if type(whole) ~= "table" or whole.discriminator ~= "object" then return nil end
+		local version = whole.fields.version
+		return type(version) == "string" and version or nil
 	end
 
 	-- Why an extension's folder can't be changed, and why nothing can beside it.
@@ -152,6 +129,41 @@ function M.new(o)
 		end)
 	end
 
+	local marketplace = o.installation_marketplace
+
+	local function find_updates(installed, told)
+		--: is(installed, List(extensible.InstalledExtension)); is(told, results.ResultCallback(results.WithDataLosses(List(extensible.AvailableExtensionUpdate))))
+		--: returns(results.Operation)
+		local version = program_version()
+		if not marketplace or not version then return results.deliver_later(tools, told, results.failed("the version of " .. called .. " can't be told")) end
+		return marketplace.find_newer_fitting_versions(installed, version, told)
+	end
+
+	-- `--install-extension ID --force` takes the newest release, also where a pre-release is installed, so that one is asked for by name. The marketplace is only asked to find that out.
+	local function update(id, told)
+		--: is(id, String); is(told, results.ResultCallback(Nothing))
+		--: returns(results.Operation)
+		if not marketplace then return changing({ "--install-extension", id, "--force" }, told) end
+		local steps = results.create_operation_sequence()
+		steps.set_current_operation(ask({ "--list-extensions", "--show-versions" }, false, function(listed)
+			if listed.discriminator ~= "done" then return told(listed) end
+			for line in listed.value:gmatch("[^\r\n]+") do
+				local there, version = line:match("^([^@]+)@(%S+)$")
+				if there and version and there:lower() == id:lower() then
+					local one = { extension_id = there, extension_name = there, extension_version = version, extension_about = nil, extension_folder = nil, also_removed_extension_ids = {}, extension_fixed = nil } --: is(one, extensible.InstalledExtension)
+					return steps.set_current_operation(find_updates({ one }, function(found)
+						if found.discriminator ~= "done" then return told(found) end
+						local newer = found.value.value[1]
+						local wanted = newer and newer.is_from_prerelease_channel and there .. "@prerelease" or there
+						steps.set_current_operation(changing({ "--install-extension", wanted, "--force" }, told))
+					end))
+				end
+			end
+			told(results.failed("it isn't installed"))
+		end))
+		return steps.operation
+	end
+
 	local own = { program_id = o.relative.command_name, app_name = called, file_ending = "vsix", activation_notice = "Windows of " .. called .. " that are open now may need “Restart Extensions”.", file_notice = called .. " won't update it by itself.", list_extensions = function(told)
 		local steps = results.create_operation_sequence()
 		steps.set_current_operation(ask({ "--list-extensions", "--show-versions" }, false, function(listed)
@@ -165,7 +177,7 @@ function M.new(o)
 					arguments[#arguments + 1], arguments[#arguments + 2] = "--locate-extension", id
 				end
 			end
-			local state = { extensions = all, program_fixed = nil } --: is(state, extensible.InstalledThere)
+			local state = { extensions = all, installed_program_version = program_version(), program_fixed = nil } --: is(state, extensible.InstalledThere)
 			if #all == 0 then return told(results.success_with_data_losses(state, {})) end
 			steps.set_current_operation(ask(arguments, false, function(located)
 				if located.discriminator ~= "done" then return told(located) end
@@ -205,7 +217,7 @@ function M.new(o)
 		end))
 		return steps.operation
 	end, install_file = function(path, told) return changing({ "--install-extension", path, "--force" }, told) end, remove_extension = function(id, told) return changing({ "--uninstall-extension", id }, told) end,
-		update_extension = function(id, told) return changing({ "--install-extension", id, "--force" }, told) end, pack_extension = function(extension, path, told)
+		update_extension = update, find_extension_updates = marketplace and find_updates or nil, update_check_unavailable_reason = o.vscode_installation.update_check_obstacle, pack_extension = function(extension, path, told)
 			local folder = extension.extension_folder
 			if not folder then return results.deliver_later(tools, told, results.failed("its folder can't be found")) end
 			return o.pack_folder(folder, path, told)

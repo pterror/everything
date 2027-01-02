@@ -18,10 +18,7 @@ end
 local function eq(got, want, what) support.eq(describe(got), describe(want), what) end
 local T = {}
 
-local function find_format(file_name)
-	local found = assert(languages.find_format_by_file_name(file_name))
-	return assert(data_file_entries.find_data_file_format(found.id, found.language))
-end
+local find_format = require("pdog_tests.data_file_format_lookup")
 local DOCUMENT_FORMATS = { toml_document_format = find_format("a.toml"), json_document_format = find_format("a.json") }
 local absent, value = entry_states.entry_is_absent, entry_states.create_value_state
 local next_number = 0
@@ -717,6 +714,17 @@ function T.computers_agree_in_the_end()
 	end
 end
 
+-- Applies the plan until the computer stops for good before this step -> whether it was finished before that.
+local function apply_declared_state_plan_stopping_before_step(computer, plan, step)
+	computer.steps.count, computer.steps.stop_before_step = 0, step
+	local is_finished = false
+	coroutine_tasks.start_task(function()
+		assert(plan.apply_declared_state_change({}, progress_reporter, never_canceled))
+		is_finished = true
+	end)
+	return is_finished
+end
+
 function T.a_crash_while_merging_a_list()
 	local stopped_count = 0
 	for step = 1, 20 do
@@ -725,13 +733,7 @@ function T.a_crash_while_merging_a_list()
 		computer.target.entries.keys = list("a", "b", "c", "program")
 		computer.declarations.replace_text(APP_FILE, '[entries]\nkeys = ["mine", "a", "b", "c"]\nsize = "2"\n')
 		local plan = assert(computer.plan_sync())
-		computer.steps.count, computer.steps.stop_before_step = 0, step
-		local is_finished = false
-		coroutine_tasks.start_task(function()
-			assert(plan.apply_declared_state_change({}, progress_reporter, never_canceled))
-			is_finished = true
-		end)
-		if is_finished then break end
+		if apply_declared_state_plan_stopping_before_step(computer, plan, step) then break end
 		stopped_count = stopped_count + 1
 		computer.restart()
 		eq(#computer.sync().target_entry_conflicts, 0, "step " .. step)
@@ -749,13 +751,7 @@ function T.a_crash_at_every_step_loses_nothing()
 		computer.declare({ size = value("2") }, nil, EVERYWHERE)
 		computer.target.entries.size = "3"
 		local plan = assert(computer.plan_declare({ theme = value("dark"), size = value("4"), font = value("Sans") }))
-		computer.steps.count, computer.steps.stop_before_step = 0, step
-		local is_finished = false
-		coroutine_tasks.start_task(function()
-			assert(plan.apply_declared_state_change({}, progress_reporter, never_canceled))
-			is_finished = true
-		end)
-		if is_finished then break end
+		if apply_declared_state_plan_stopping_before_step(computer, plan, step) then break end
 		stopped_count = stopped_count + 1
 		computer.restart()
 		local is_declared = computer.declarations.text("layers/everywhere/app.toml"):find("dark", 1, true) ~= nil

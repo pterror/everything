@@ -20,11 +20,7 @@ local trials = require("ui.test_window")
 local support = ... or error("lua/pdog_tests/run.lua runs this", 0)
 --: is(support, handed.Support)
 
-local function eq(got, want, what)
-	--: is(what, Optional(String))
-	--: returns()
-	if got ~= want then error((what or "") .. ": expected " .. tostring(want) .. ", got " .. tostring(got), 2) end
-end
+local eq = require("pdog_tests.assert_values_are_identical")
 
 local T = {}
 
@@ -99,7 +95,7 @@ local function start(origin)
 		return all
 	end
 	local function picture() return view:find_image("code") end
-	local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, blend_premultiplied_pixels_source_over = support.blend_premultiplied_pixels_source_over, ui_state = kept, width = 640, height = 900, clock = clock,
+	local trial = trials.new({ user_preferences = person, glyphs = support.glyphs(), memory = support.memory, pixel_row_blender = support.pixel_row_blender, ui_state = kept, width = 640, height = 900, clock = clock,
 		create_root_element = shown.new({ user_preferences = person, ui_state = kept, get_page = page, find_picture = function(name) return view:find_image(name) end }) })
 	return { trial = trial, handing = handing, copied = copied, picture = picture, time = time }
 end

@@ -348,4 +348,5 @@ function Tokenizer:read_next_token()
 	return self.token_type
 end
 
+M.CODE_POINTS_BY_C1_CONTROL = CODE_POINTS_BY_C1_CONTROL
 return M

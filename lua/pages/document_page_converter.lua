@@ -7,7 +7,8 @@ local M = {}
 
 -- get_syntax_tree: returns nil if the code can't be highlighted, or not yet.
 -- get_image_replacement: without it, all images are shown.
---: DocumentPageOptions = { get_syntax_tree = Function({ documents.CodeBlock }, { Optional(syntax.SyntaxNode) }), get_image_replacement = Optional(GetImageReplacement) }
+-- pause_page_conversion: called regularly.
+--: DocumentPageOptions = { pause_page_conversion = Optional(Function({}, {})), get_syntax_tree = Function({ documents.CodeBlock }, { Optional(syntax.SyntaxNode) }), get_image_replacement = Optional(GetImageReplacement) }
 --: is_data_type(DocumentPageOptions)
 
 -- Gets the address of an image. Returns what to show instead of it, or nil to show the image.

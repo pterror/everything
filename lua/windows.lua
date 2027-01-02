@@ -51,16 +51,18 @@ return function(options)
 		return assert(loadstring(source, "=vector operation"))()
 	end
 	local vector_operation_compiler = require("vector_operations.plain_lua_vector_operation_compiler").create_plain_lua_vector_operation_compiler(
-		{ find_uint32_memory_address = binder.find_uint32_memory_address, load_plain_lua_row_function_factory = load_vector_operation_source })
+		{ find_uint32_memory_address = binder.find_uint32_memory_address, find_bytes_memory_address = binder.find_bytes_memory_address,
+			load_plain_lua_row_function_factory = load_vector_operation_source, load_plain_lua_masked_row_function_factory = load_vector_operation_source })
 	-- A process may run new machine code if LuaJIT may compile and the system lets memory become executable, which the
 	-- compiler finds out each time.
 	if jit.arch == "x64" and jit.status() then
 		vector_operation_compiler = require("vector_operations.sse2_vector_operation_compiler").create_sse2_vector_operation_compiler(
-			{ find_uint32_memory_address = binder.find_uint32_memory_address, load_sse2_row_function_factory = load_vector_operation_source,
+			{ find_uint32_memory_address = binder.find_uint32_memory_address, find_bytes_memory_address = binder.find_bytes_memory_address,
+				load_sse2_row_function_factory = load_vector_operation_source, load_sse2_masked_row_function_factory = load_vector_operation_source,
 				executable_memory = require("bind.raw_executable_memory")(ffi), machine_code_calling_convention = "windows_x64",
 				fallback_vector_operation_compiler = vector_operation_compiler })
 	end
-	system_options.vector_operation_compiler = vector_operation_compiler
+	system_options.pixel_row_blender = require("draw.generated_pixel_row_blender").create_generated_pixel_row_blender(vector_operation_compiler)
 	for key, value in pairs(options) do system_options[key] = value end
 	system_options.sqlite, system_options.tls = requested_libraries.sqlite, requested_libraries.tls
 	system_options.root = assert(buffer_strings.path_from_native_path(options.root))

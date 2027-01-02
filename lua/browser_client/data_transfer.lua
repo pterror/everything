@@ -37,6 +37,7 @@ local function folder_of(entry)
 	return { name = entry.name, file = nil, list = function(told) list_of(entry, told) end, is_bare = false }
 end
 list_of = function(entry, told)
+	if not entry.createReader then return told(nil, "not a folder") end
 	local reader, all = entry.createReader(), {} --: is(all, List(Came))
 	local more = function() end --: is(more, Function({}, {}))
 	local function failed(trouble)
@@ -51,7 +52,7 @@ list_of = function(entry, told)
 		if one.isDirectory then
 			all[#all + 1] = folder_of(one)
 			add(some, i + 1)
-		else
+		elseif one.file then
 			one.file(function(file)
 				all[#all + 1] = { name = one.name, file = file, list = nil, is_bare = false }
 				add(some, i + 1)

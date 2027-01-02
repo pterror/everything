@@ -11,6 +11,7 @@
 --   find_definition_places(path, byte), find_reference_places(path, byte) -> the Result of find_definitions and find_references of
 --     lua/writing/language_assistant.lua, once it is there. byte: counted from 0
 --   run_git(arguments) -> the exit code and the output. load_query(query_code, globals) -> a function, or nil and why not
+--   duplicated_code_finder: of duplicated_code_finder.lua. is_generated_source(source) -> whether a program wrote the file. is_third_party_path(path)
 --   write_line(text)
 -- commands[command_name](arguments) -> whether it could answer
 local RESULT_LIMIT = 20
@@ -20,6 +21,8 @@ local SOURCE_LINE_LIMIT = 80
 local LINE_LENGTH_LIMIT = 150
 local CHANGED_TOGETHER_COMMIT_LIMIT = 200
 local REMOVAL_CANDIDATE_LIMIT = 60
+local SHOWN_DUPLICATED_CODE_GROUP_LIMIT = 20
+local SHOWN_DUPLICATED_CODE_COPY_LIMIT = 6
 
 local function create_code_lookup_commands(dependencies)
 	local write_line = dependencies.write_line
@@ -756,6 +759,84 @@ local function create_code_lookup_commands(dependencies)
 			write_line(("INCOMPLETE: only %d of the %d declarations that it leads to were looked at"):format(REMOVAL_CANDIDATE_LIMIT, #candidates))
 		end
 		write_completeness(declaration, usages, incomplete_reason, implemented)
+		return true
+	end
+
+	commands["find-duplicated-code"] = function(arguments)
+		local other_arguments, is_full = read_full_output_option(arguments)
+		local requested_paths, includes_generated_files = {}, false
+		for _, argument in ipairs(other_arguments) do
+			if argument == "--include-generated-files" then
+				includes_generated_files = true
+			elseif argument:find("^%-%-") then
+				write_line("unknown option " .. argument .. ": find-duplicated-code [FOLDER or FILE]... [--include-generated-files] [--full-output]")
+				return false
+			else
+				requested_paths[#requested_paths + 1] = (argument:gsub("/$", ""))
+			end
+		end
+		local function is_requested_path(path)
+			for _, requested_path in ipairs(requested_paths) do
+				if path == requested_path or path:sub(1, #requested_path + 1) == requested_path .. "/" then return true end
+			end
+			return #requested_paths == 0
+		end
+
+		local searched_source_files, left_out_generated_file_count = {}, 0
+		for _, path in ipairs(dependencies.list_lua_file_paths()) do
+			if not dependencies.is_third_party_path(path) then
+				local source = dependencies.read_repository_file(path) or ""
+				if includes_generated_files or not dependencies.is_generated_source(source) then
+					searched_source_files[#searched_source_files + 1] = { file_path = path, source = source }
+				else
+					left_out_generated_file_count = left_out_generated_file_count + 1
+				end
+			end
+		end
+		-- A mistyped path would otherwise read as "nothing is duplicated there".
+		for _, requested_path in ipairs(requested_paths) do
+			local is_requested_path_searched = false
+			for _, source_file in ipairs(searched_source_files) do
+				local path = source_file.file_path
+				is_requested_path_searched = is_requested_path_searched or path == requested_path or path:sub(1, #requested_path + 1) == requested_path .. "/"
+			end
+			if not is_requested_path_searched then
+				write_line("no searched Lua file at " .. requested_path .. ": a path starts at the root of the repository, and generated files need --include-generated-files")
+				return false
+			end
+		end
+		local duplicated_code_groups, unparsable_file_paths = dependencies.duplicated_code_finder.find_duplicated_code(searched_source_files)
+
+		local requested_duplicated_code_groups = {}
+		for _, duplicated_code_group in ipairs(duplicated_code_groups) do
+			for _, code_copy in ipairs(duplicated_code_group.code_copies) do
+				if is_requested_path(code_copy.file_path) then
+					requested_duplicated_code_groups[#requested_duplicated_code_groups + 1] = duplicated_code_group
+					break
+				end
+			end
+		end
+
+		write_line(("%s, the most worth merging first. %s searched%s%s"):format(format_count(#requested_duplicated_code_groups, "group of copies", "groups of copies"),
+			format_count(#searched_source_files, "Lua file", "Lua files"),
+			left_out_generated_file_count > 0 and (", %d generated ones left out (--include-generated-files)"):format(left_out_generated_file_count) or "",
+			#unparsable_file_paths > 0 and ", can't be parsed: " .. format_names(unparsable_file_paths, FILE_NAME_LIMIT) or ""))
+		local shown_group_count = is_full and #requested_duplicated_code_groups or math.min(#requested_duplicated_code_groups, SHOWN_DUPLICATED_CODE_GROUP_LIMIT)
+		for group_position = 1, shown_group_count do
+			local duplicated_code_group = requested_duplicated_code_groups[group_position]
+			local code_copies = duplicated_code_group.code_copies
+			write_line(("%d. %d copies of %s, %s%s; merging removes about %d syntax nodes"):format(group_position, #code_copies,
+				duplicated_code_group.copies_are_whole_functions and "a function" or "statements", format_count(duplicated_code_group.copy_line_count, "line", "lines"),
+				duplicated_code_group.differing_value_count > 0 and ", differing in " .. format_count(duplicated_code_group.differing_value_count, "value", "values") or "",
+				duplicated_code_group.removable_syntax_node_count))
+			local shown_copy_count = is_full and #code_copies or math.min(#code_copies, SHOWN_DUPLICATED_CODE_COPY_LIMIT)
+			for copy_position = 1, shown_copy_count do
+				local code_copy = code_copies[copy_position]
+				write_line(("   %s:%d-%d  %s"):format(code_copy.file_path, code_copy.first_line_number, code_copy.last_line_number, truncate_line(code_copy.first_source_line)))
+			end
+			if #code_copies > shown_copy_count then write_line(("   ... %d more copies (--full-output)"):format(#code_copies - shown_copy_count)) end
+		end
+		if #requested_duplicated_code_groups > shown_group_count then write_line(("... %d more groups (--full-output, or name a folder or file)"):format(#requested_duplicated_code_groups - shown_group_count)) end
 		return true
 	end
 

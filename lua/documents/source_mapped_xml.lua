@@ -17,7 +17,8 @@ local M = {}
 --: SourceNode = OneOf(SourceText, SourceElement)
 
 local MAX_DEPTH = 200
-local function set_from_words(words)
+-- The words of a text that are separated by spaces, as a set.
+function M.create_word_set_from_space_separated_text(words)
 	--: is(words, String)
 	--: returns(Set(String))
 	local word_set = {}
@@ -25,6 +26,7 @@ local function set_from_words(words)
 	for word in words:gmatch("%S+") do word_set[word] = true end
 	return word_set
 end
+local set_from_words = M.create_word_set_from_space_separated_text
 -- The HTML standard, 13.1.2: elements without content, and those whose content isn't HTML.
 local VOID_ELEMENTS = set_from_words("area base br col embed hr img input link meta source track wbr param")
 local RAW_TEXT_ELEMENTS = set_from_words("script style textarea title xmp iframe noembed noframes")
@@ -155,8 +157,9 @@ end
 
 -- Returns the root element, whose name is "", or nil and the reason.
 -- markup_language: "XHTML" is read like "HTML", but "<p/>" is an empty element, as in EPUB. In "HTML", it is a start tag.
-function M.parse(text, markup_language)
-	--: is(text, String); is(markup_language, OneOf("XML", "HTML", "XHTML"))
+-- pause_if_slice_is_over: Called regularly, if it's given, so that a long text can be parsed in slices.
+function M.parse(text, markup_language, pause_if_slice_is_over)
+	--: is(text, String); is(markup_language, OneOf("XML", "HTML", "XHTML")); is(pause_if_slice_is_over, Optional(Function({}, {})))
 	--: returns(Optional(SourceElement), Optional(String))
 	local is_html = markup_language ~= "XML"
 	local root = create_element("", "", {}, 0, 0)
@@ -186,6 +189,7 @@ function M.parse(text, markup_language)
 	end
 	local text_start_byte = 0
 	while true do
+		if pause_if_slice_is_over then pause_if_slice_is_over() end
 		local tag_position = text:find("<", search_position, true)
 		if not tag_position then break end
 		local next_character, tag_end_byte = text:sub(tag_position + 1, tag_position + 1), nil

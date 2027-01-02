@@ -22,10 +22,12 @@ local shape_coverages = require("draw.shape_coverage")
 -- clip_coverage: nil if the group isn't clipped to a shape.
 -- is_isolated: the content only blends with itself.
 -- blends_with_backdrop: the content blends with what is behind the group, although the group is clipped or translucent.
+-- content_replaces_backdrop: the content takes the place of what is behind the group, as far as clip_coverage and opacity reach, instead of
+--   being drawn over it. Where it draws nothing, that leaves less of what was there.
 -- nesting_depth: the number of groups around the content, including this one.
 --: CompositingOptions = {
 --:   clip_coverage = Optional(Coverage), opacity = Number, blend_mode = blends.BlendMode, is_isolated = Boolean, blends_with_backdrop = Boolean,
---:   nesting_depth = Number,
+--:   content_replaces_backdrop = Boolean, nesting_depth = Number,
 --: }
 -- x0, y0, x1, y1: the clip, in whole pixels. Everything is only drawn within it.
 -- width: of the target.

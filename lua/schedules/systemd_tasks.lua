@@ -6,6 +6,7 @@
 -- A run comes up to a minute after it was due, unless the timer says otherwise (AccuracySec, RandomizedDelaySec): slack_seconds should be more. Times that depend on something else, such as some
 -- time after the computer was started, can't be listed: list_due fails then. Holding one also takes it out of what is started with the computer, which fails where that can't be changed. One that was never in it, and
 -- can't be, makes up for what was due when it's let go, if it ran since the computer was started.
+local days = require("times.days")
 local commands = require("commands.process_runner")
 local journals = require("logs.journal")
 local journalctl = require("commands.made.journalctl")
@@ -19,6 +20,7 @@ local systemd_analyze = require("commands.made.systemd_analyze")
 local systemd_units = require("processes.systemd_units")
 local tasks = require("schedules.task")
 local timer_made = require("dbus.made.org_freedesktop_systemd1_Timer")
+local hash = require("web.hash")
 
 --: Options = { tools = results.EventLoop, service = services.Service, analyze = commands.Program, place = places.PathCapability, journal = Optional(journals.Journal) }
 
@@ -44,7 +46,7 @@ local function times_of(output)
 			local is_new, is_utc = label:find("^Next elapse") or label:find("^Iteration"), label == "(in UTC)"
 			local year, month, day, hour, minute, second, zone = line:match("(%d%d%d%d)%-(%d%d)%-(%d%d) (%d%d):(%d%d):(%d%d%.?%d*) (%S+)")
 			if (is_new or is_utc) and year and month and day and hour and minute and second then
-				local at = http.unix_day_from_date(tonumber(year) or 1970, tonumber(month) or 1, tonumber(day) or 1) * 86400 + (tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0)
+				local at = days.day_number_from_date(tonumber(year) or 1970, tonumber(month) or 1, tonumber(day) or 1) * 86400 + (tonumber(hour) or 0) * 3600 + (tonumber(minute) or 0) * 60 + (tonumber(second) or 0)
 				if is_utc or zone == "UTC" then all[#all + 1] = at end
 			end
 		end
@@ -67,7 +69,7 @@ return function(options)
 			units.look_service(steps, unit, told, function(both)
 				local is_oneshot = both.service.Type == "oneshot"
 				-- Its bytes there, and in the journal how they are written.
-				local current = (both.unit.InvocationID or ""):gsub(".", function(one) return ("%02x"):format(one:byte() or 0) end)
+				local current = hash.hex_from_bytes((both.unit.InvocationID or ""))
 				local is_active = both.unit.ActiveState ~= "inactive" and both.unit.ActiveState ~= "failed"
 				-- next(what is asked for, the oldest and the newest entry of systemd). The oldest is asked for first: it may be gone in a moment.
 				local function read(next_)

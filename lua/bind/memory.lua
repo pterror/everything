@@ -52,8 +52,11 @@
 -- The address and size of a memory of UInt32s, and whether it may be written, or nil for anything else. Only for
 -- lua/vector_operations.
 --: FindUInt32MemoryAddress = Function({ UInt32s }, { UInt32MemoryAddress, Number, Boolean }, { Nil, Nil, Nil })
---: UInt32MemoryAddressFinder = { find_uint32_memory_address = FindUInt32MemoryAddress }
---: is_data_type(UInt32MemoryAddressFinder)
+--: BytesMemoryAddress = { bytes_memory_address_is_opaque = Boolean }
+-- The same for a memory of Bytes, and instead whether it is in the memory of the pixels.
+--: FindBytesMemoryAddress = Function({ Bytes, UInt32s }, { BytesMemoryAddress, Number, Boolean }, { Nil, Nil, Nil })
+--: MemoryAddressFinder = { find_uint32_memory_address = FindUInt32MemoryAddress, find_bytes_memory_address = FindBytesMemoryAddress }
+--: is_data_type(MemoryAddressFinder)
 --: Memory = { Bytes = Function({ Number }, { Bytes }), Int16s = Function({ Number }, { Int16s }), UInt16s = Function({ Number }, { UInt16s }),
 --:     Int32s = Function({ Number }, { Int32s }), UInt32s = Function({ Number }, { UInt32s }), Int64s = Function({ Number }, { Int64s }),
 --:     UInt64s = Function({ Number }, { UInt64s }), Floats = Function({ Number }, { Floats }), Doubles = Function({ Number }, { Doubles }),

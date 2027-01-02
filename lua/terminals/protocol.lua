@@ -111,10 +111,6 @@ local BUTTONS = { left = "left", middle = "middle", right = "right" }
 --: is(BUTTONS, Map(String, terminal.Button))
 local POINTS = { press = "press", release = "release", move = "move", wheel_up = "wheel_up", wheel_down = "wheel_down", wheel_left = "wheel_left", wheel_right = "wheel_right" }
 --: is(POINTS, Map(String, terminal.PointKind))
-local NAMES = { enter = "enter", tab = "tab", escape = "escape", backspace = "backspace", delete = "delete", insert = "insert", left = "left", right = "right", up = "up", down = "down",
-	page_up = "page_up", page_down = "page_down", home = "home", ["end"] = "end", menu = "menu", f1 = "f1", f2 = "f2", f3 = "f3", f4 = "f4", f5 = "f5", f6 = "f6", f7 = "f7", f8 = "f8", f9 = "f9",
-	f10 = "f10", f11 = "f11", f12 = "f12" }
---: is(NAMES, Map(String, terminal.KeyName))
 
 function M.put_list(out, list, put)
 	--: is(out, Out)
@@ -427,7 +423,7 @@ function M.take_press(from)
 	--: is(from, From)
 	--: returns(terminal.Press)
 	local key = nil --: is(key, Optional(terminal.Key))
-	if from:text() == "named" then key = { discriminator = "named", name = from:one_of(NAMES) } else key = { discriminator = "character", text = from:text() } end
+	if from:text() == "named" then key = { discriminator = "named", name = from:one_of(terminal.TERMINAL_KEY_NAMES_BY_KEY_NAME) } else key = { discriminator = "character", text = from:text() } end
 	local has_shift, has_ctrl, has_alt, has_super = from:flag(), from:flag(), from:flag(), from:flag()
 	return { key = key, has_shift = has_shift, has_ctrl = has_ctrl, has_alt = has_alt, has_super = has_super }
 end

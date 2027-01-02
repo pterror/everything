@@ -1,13 +1,14 @@
 -- The views (pdog.viewer) that a page has, with what the computer does for them.
 --
 --   views.new(o, told): told(ways), or told(nil, why), once the computer has said what they need
---     seen, reach: as in browser_client.program. file_of(part) -> the files.File of a thing's part. blank: a picture that shows nothing. can_change: this device can change files. has_models: the computer can read 3D models. linked(from, address): where an address leads that is written in the thing at `from`, or nil. view_of(format): the computer's setting for how files of that format open, or nil
+--     seen, reach: as in browser_client.program. shared_folder_address: the address of the shared folder. file_of(part) -> the files.File of a thing's part. blank: a picture that shows nothing. can_change: this device can change files. has_models: the computer can read 3D models. linked(from, address): where an address leads that is written in the thing at `from`, or nil. view_of(format): the computer's setting for how files of that format open, or nil
 local asking = require("browser_client.resource_requests")
 local browsers = require("web.browser")
 local carried = require("web.codec")
 local colorers = require("writing.syntax_highlighter")
 local described = require("web.type_descriptions")
 local board_views_codec = require("pdog.board_views_codec")
+local tldraw_line_colors = require("boards.tldraw.tldraw_line_colors")
 local board_way = require("pdog.viewers.board")
 local derived_views = require("browser_client.derived_views")
 local document_way = require("pdog.viewers.document")
@@ -59,7 +60,7 @@ local seens = require("pdog.theme")
 
 local M = {}
 
---: Options = { browser = browsers.Window, parts = in_page.Parts, side = carried.Endpoint, buffers = Function({}, { asking.Buffers }), reach = reaching.ResourceClient, file_of = Function({ thing.Resource }, { files.File }), seen = Function({ Optional(String), Optional(String), Optional(Number) }, { seens.Theme }), blank = pixel_images.PixelImage, can_change = Boolean, has_models = Boolean, linked = Function({ String, String }, { Optional(String) }), view_of = Function({ String }, { Optional(String) }), types = described.TypeDescriptions, now_ms = Function({}, { Number }), log = Function({ String }, {}),
+--: Options = { browser = browsers.Window, shared_folder_address = String, parts = in_page.Parts, side = carried.Endpoint, buffers = Function({}, { asking.Buffers }), reach = reaching.ResourceClient, file_of = Function({ thing.Resource }, { files.File }), seen = Function({ Optional(String), Optional(String), Optional(Number) }, { seens.Theme }), blank = pixel_images.PixelImage, can_change = Boolean, has_models = Boolean, linked = Function({ String, String }, { Optional(String) }), view_of = Function({ String }, { Optional(String) }), types = described.TypeDescriptions, now_ms = Function({}, { Number }), log = Function({ String }, {}),
 --:   sound = playing_here.Sound }
 --: is_data_type(Options)
 
@@ -113,6 +114,7 @@ function M.new(o, told)
 		end, close = function() steps.operation.cancel() end }
 	end } --: is(outliner, colorers.SyntaxHighlighter)
 	local known_languages = languages.list_built_in_languages("", "", "")
+	local syntax_highlighter = parts.colorer(color)
 	local outlined = outlines.list_outline_languages(known_languages)
 	local function help(around, field)
 		--: is(around, way.ViewerContext); is(field, fields.Field)
@@ -132,7 +134,10 @@ function M.new(o, told)
 		local palette = {} --: is(palette, List(color_choosers.NamedColor))
 		for _, one in ipairs(shipped.palette) do palette[#palette + 1] = { label = one.label, color = one.color } end
 		local all_pictures = pictures.new({ browser = o.browser, tiles = found.value, bytes = parts.bytes, side = side })
-		ways[#ways + 1] = folder({ blank = o.blank }, playing_here.new(o.browser, o.types, o.sound, { waveforms = coming("waveforms", waveforms_codec.Waveforms(side), side, log), file_of = file_of }), one_playing.new())
+		local folder_way = folder({ blank = o.blank, create_full_bar_value_tracker = parts.create_full_bar_value_tracker,
+			-- The browser scrolls the column headers together with the rows.
+			item_list_scroll_bar_width_rem = 0 }, playing_here.new(o.browser, o.types, o.sound, { waveforms = coming("waveforms", waveforms_codec.Waveforms(side), side, log), file_of = file_of }), one_playing.new())
+		ways[#ways + 1] = folder_way
 		-- Before pictures, for which the computer is asked about every file that isn't a text.
 		ways[#ways + 1] = font_way.new(opening_fonts({ fonts = coming("fonts", font_views_codec.FontViews(side), side, log), file_of = file_of, address_of = function(part) return contents.address(o.browser, part, "font/sfnt") end, specimen = parts.font_specimen, picture_of = parts.picture_of,
 			ink = function() return seen(nil, nil, nil).document.ink end }), nil)
@@ -165,12 +170,12 @@ function M.new(o, told)
 		end
 		local card = derived_other("character_card", "card", "as_card", { png = true, apng = true, json = true }, "Can't show the file as a card: no character card.")
 		local chat = derived_other("sillytavern_chat", "chat", "as_chat", { jsonl = true }, "Can't show the file as a chat: it can't be read.")
-		local text_way = text({ language = o.browser.navigator.language, languages = known_languages, outliner = outliner, outlined = function() return outlined end, colorer = parts.colorer(color) }, help)
+		local text_way = text({ language = o.browser.navigator.language, languages = known_languages, outliner = outliner, outlined = function() return outlined end, colorer = syntax_highlighter }, help)
 		ways[#ways + 1] = derived.ahead(also.new(picture_way, { alternative_views = { also.text(text_way), card }, return_action_id = "as_picture" }), { png = true, apng = true })
 		ways[#ways + 1] = playing.new(o.browser, parts.put_there, { spectrograms = coming("spectrograms", spectrograms_codec.SpectrogramImages(side), side, log), file_of = file_of, bytes = parts.bytes })
 		local model_buffers = o.buffers()
 		if o.has_models then ways[#ways + 1] = model_way.new({ now_ms = now_ms, opener = opening_models({ browser = o.browser, buffers = model_buffers, file_of = file_of, canvas_shown = parts.canvas_shown, picture_at = parts.picture_at, models = coming("models", model_views_codec.ModelViews(model_buffers.side), model_buffers.side, log) }) }) end
-		ways[#ways + 1] = board_way.new({ text = text_way, find_default_view = o.view_of, opener = opening_boards({ palette = palette, boards = coming("boards", board_views_codec.BoardViews(side), side, log), side = side, image_of = parts.image_of, let_go = parts.let_go, browser = o.browser, file_of = function(one)
+		ways[#ways + 1] = board_way.new({ text = text_way, find_default_view = o.view_of, opener = opening_boards({ palette = palette, palettes_by_board_format = { tldraw = tldraw_line_colors.TLDRAW_LINE_COLORS }, boards = coming("boards", board_views_codec.BoardViews(side), side, log), side = side, image_of = parts.image_of, let_go = parts.let_go, browser = o.browser, file_of = function(one)
 			local part = thing.find_part_of_type(o.types, one, "files.file.File")
 			return part and file_of(part) or nil
 		end }), find_parent_folder_address = function(at)
@@ -200,7 +205,7 @@ function M.new(o, told)
 				end)
 			end)
 		end } --: is(web, document_way.Web)
-		local drawing = parts.drawing_documents({ documents = documents, file_at = file_at, file_of = file_of, color = color, pictures = all_pictures, language_of = function(name)
+		local drawing = parts.drawing_documents({ documents = documents, file_at = file_at, file_of = file_of, syntax_highlighter = syntax_highlighter, pictures = all_pictures, language_of = function(name)
 			local one = languages.find_language_by_name(known_languages, name)
 			return one and one.name or nil
 		end, picture_at = function(from, address, told)
@@ -223,6 +228,8 @@ function M.new(o, told)
 		end, create_thumbnail = nil } --: is(large_chat, way.Viewer)
 		ways[#ways + 1] = derived.ahead(large_chat, { jsonl = true })
 		ways[#ways + 1] = derived.ahead(also.new(text_way, { alternative_views = { card, chat }, return_action_id = "as_text" }), { json = true, jsonl = true })
+		-- After the text view, so that a text isn't tried as an archive each time it opens.
+		ways[#ways + 1] = o.parts.create_archive_viewer(o.shared_folder_address, folder_way)
 		ways[#ways + 1] = unknown()
 		told(ways, "")
 	end)

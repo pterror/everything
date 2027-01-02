@@ -1,16 +1,19 @@
 -- process_rows(options) -> the processes.program_rows.Listing of this computer's kernel: every process that /proc shows, with what it uses. options:
 --   tools; numbers() -> the numbers of all processes (linux.proc_and_sys's list_process_ids); read_file(path) -> text or nil, for /proc alone
 --   program(pid, began) -> the processes.running_program.RunningProgram of this process (processes.processes' `one`); nil: it has ended. Its functions become the row's
+--   find_process_application(identity, parent): see processes.process_application. Asked once per process, and again when it runs another program
 --   user_name(id) -> whose a user id is; nil: nobody knows, and the number is said. interval_ms(): between two times of looking, asked each time
 --
 -- Linux tells nobody without CAP_NET_ADMIN that a process began or ended, so each time is one pass over all of them: O(processes). Per process it reads `stat`. `status` and `io`
 -- are read when the process has used the processor since the time before, as one that didn't run has neither read nor written nor taken memory, the second time, and for one in EVERY passes
--- anyway, so that nothing stays wrong for long. `cmdline` is read once, and again when the name in `stat` is another. Measured in docs/lists.md.
+-- anyway, so that nothing stays wrong for long. `cmdline` and `cgroup` are read once, and again when the name in `stat` is another. Measured in docs/lists.md.
 --
--- It looks only while somebody follows it, or once for a `list`. The first time has no shares and rates, which need a time before.
+-- It looks only while somebody follows it, or once for a `list`. Shares and rates are of the time since it looked before. For a process that began since then they are of the same time, and for
+-- what ran already the first time it looked they are of the time since the process began, so it looks again soon.
 -- What is counted: read_bytes and write_bytes of /proc/PID/io are what the process made the storage read and write, not what came from the cache; writes count when
 -- the page is made dirty, not when it reaches the disk. They are readable for one's own processes only. Memory is RssAnon + RssShmem.
 local listing = require("search.item_list")
+local process_applications = require("processes.process_application")
 local property = require("search.property")
 local results = require("results")
 local rows = require("processes.program_rows")
@@ -21,10 +24,12 @@ local running = require("processes.running_program")
 --:   numbers = Function({}, { List(Number) }),
 --:   read_file = Function({ String }, { Optional(String) }),
 --:   program = Function({ Number, Number }, { Optional(running.RunningProgram) }),
+--:   find_process_application = process_applications.FindProcessApplication,
 --:   user_name = Function({ Number }, { Optional(String) }),
 --:   interval_ms = Function({}, { Number }),
 --: }
---: is_data_type(Options)
+--: is_data_type(Options); extends(Options, process_applications.ProcessApplicationFinderHolder)
+-- desktop_file_id: of its application; nil if there is none or is_application_searched is false.
 -- began, ticks: as /proc/PID/stat has starttime and utime + stime. kernel_name: as it has the name, from which `name` and `command` were made. at_ms: when it was looked at. share, read_rate, written_rate: nil: there was no time before
 --: Known = {
 --:   pid = Number,
@@ -33,6 +38,9 @@ local running = require("processes.running_program")
 --:   kernel_name = String,
 --:   name = String,
 --:   command = Optional(String),
+--:   process_identity = process_applications.ProcessIdentity,
+--:   is_application_searched = Boolean,
+--:   desktop_file_id = Optional(String),
 --:   parent = Number,
 --:   state = String,
 --:   ticks = Number,
@@ -56,6 +64,11 @@ local TICKS = 100
 -- How many are read before others have their turn.
 local AT_ONCE = 64
 local EVERY = 8
+local MAX_FIRST_ARGUMENTS = 3
+-- Between the first two looks.
+local SECOND_PROCESS_LISTING_DELAY_MS = 500
+-- A process that is younger when it's first looked at has used too little for a share of its time to say something.
+local MIN_PROCESS_AGE_SECONDS_FOR_AVERAGES = 1
 -- How many rows are told or listed at once.
 local PART = 32
 local STATES = { R = "running", S = "waiting", D = "waiting", I = "waiting", T = "paused", t = "paused" } --: is(STATES, Map(String, String))
@@ -111,6 +124,8 @@ return function(options)
 	local followers = {} --: is(followers, List(results.EventListener(rows.Changes)))
 	local waiting = {} --: is(waiting, List(Function({}, {})))
 	local is_looking, passes, last_ms = false, 0, nil --: is(passes, Number); is(last_ms, Optional(Number))
+	-- Since the computer started, suspended time included, as the kernel counts when a process began; nil: unknown.
+	local uptime_seconds = nil --: is(uptime_seconds, Optional(Number))
 	local users = {} --: is(users, Map(Number, String))
 
 	local function user_of(id)
@@ -141,11 +156,24 @@ return function(options)
 		end
 	end
 
+	-- After all processes of a pass are known, as it can depend on those above.
+	local function find_desktop_file_id(own)
+		--: is(own, Known)
+		--: returns(Optional(String))
+		if own.is_application_searched then return own.desktop_file_id end
+		-- Before it asks for the parent's, should /proc name parents in a circle.
+		own.is_application_searched = true
+		local parent = known[own.parent]
+		own.desktop_file_id = options.find_process_application(own.process_identity, parent and { parent_process_identity = parent.process_identity, parent_desktop_file_id = find_desktop_file_id(parent) } or nil)
+		return own.desktop_file_id
+	end
 	local function row_of(own)
 		--: is(own, Known)
 		--: returns(rows.Row)
 		local all = { text(property.names.title, own.name), number("process_number", own.pid), text("state", own.state) } --: is(all, List(property.Property))
 		if own.command then all[#all + 1] = text("command", own.command) end
+		local desktop_file_id = find_desktop_file_id(own)
+		if desktop_file_id then all[#all + 1] = text("desktop_file_id", desktop_file_id) end
 		if own.parent > 0 then
 			local parent = known[own.parent]
 			if parent then all[#all + 1] = text(listing.PARENT_KEY_PROPERTY_NAME, parent.key) end
@@ -170,10 +198,10 @@ return function(options)
 		return row
 	end
 
-	-- What a process is called, and its command or nil, from the name that the kernel has for it.
+	-- What a process is called, its command or nil, and what its application is found by, from the name that the kernel has for it.
 	local function name_process(pid, kernel_name)
 		--: is(pid, Number); is(kernel_name, String)
-		--: returns(String, Optional(String))
+		--: returns(String, Optional(String), process_applications.ProcessIdentity)
 		local arguments = read_file(("/proc/%d/cmdline"):format(pid)) or ""
 		-- The kernel keeps 15 bytes of the name of the file that was executed, which the first argument usually has whole. A name that is no beginning of that one is
 		-- what the process called itself (prctl(2), PR_SET_NAME), and says more than its arguments do.
@@ -181,7 +209,12 @@ return function(options)
 		local name = kernel_name
 		if whole:sub(1, #name) == name then name = loaded(arguments) or whole end
 		local command = arguments:gsub("%z$", ""):gsub("%z", " ")
-		return name, command ~= "" and command or nil
+		local first_arguments = {} --: is(first_arguments, List(String))
+		for argument in arguments:gmatch("[^%z]+") do
+			if #first_arguments == MAX_FIRST_ARGUMENTS then break end
+			first_arguments[#first_arguments + 1] = argument
+		end
+		return name, command ~= "" and command or nil, { process_display_name = name, process_kernel_name = kernel_name, first_process_arguments = first_arguments, process_control_groups = first_arguments[1] and read_file(("/proc/%d/cgroup"):format(pid)) or "" }
 	end
 
 	-- Whether it's there, and whether something of it is another than the time before.
@@ -203,11 +236,12 @@ return function(options)
 		local is_renamed = own ~= nil and own.kernel_name ~= kernel_name
 		if own and is_renamed then
 			own.kernel_name = kernel_name
-			own.name, own.command = name_process(pid, kernel_name)
+			own.name, own.command, own.process_identity = name_process(pid, kernel_name)
+			own.is_application_searched = false
 		end
 		if not own then
-			local name, command = name_process(pid, kernel_name)
-			own = { pid = pid, began = start, key = pid .. "-" .. start, kernel_name = kernel_name, name = name, command = command, parent = tonumber(parent) or 0, state = says, ticks = ticks, at_ms = now_ms,
+			local name, command, identity = name_process(pid, kernel_name)
+			own = { pid = pid, began = start, key = pid .. "-" .. start, kernel_name = kernel_name, name = name, command = command, process_identity = identity, is_application_searched = false, desktop_file_id = nil, parent = tonumber(parent) or 0, state = says, ticks = ticks, at_ms = now_ms,
 				user = nil, memory = nil, read = nil, written = nil, share = nil, read_rate = nil, written_rate = nil, row = nil, started = 0, counted = 0, pass = passes, is_measured = false }
 			--: is(own, Known)
 			if not known[pid] then count = count + 1 end
@@ -216,28 +250,36 @@ return function(options)
 		own.pass = passes
 		local seconds = (now_ms - own.at_ms) / 1000
 		local used = ticks - own.ticks
-		local share = not is_new and seconds > 0 and used / TICKS / seconds or own.share
+		if is_new then
+			local last_look_ms, age_seconds = last_ms, uptime_seconds and uptime_seconds - start / TICKS
+			local seconds_since_last_look = last_look_ms and (now_ms - last_look_ms) / 1000
+			used = ticks
+			seconds = seconds_since_last_look and age_seconds and age_seconds <= seconds_since_last_look and seconds_since_last_look or age_seconds and math.max(MIN_PROCESS_AGE_SECONDS_FOR_AVERAGES, age_seconds) or 0
+		end
+		local share = seconds > 0 and used / TICKS / seconds or own.share
 		local is_other = is_new or is_renamed or says ~= own.state or share ~= own.share or (tonumber(parent) or 0) ~= own.parent
 		own.state, own.parent = says, tonumber(parent) or 0
 		if is_new or used > 0 or not own.is_measured or (pid + passes) % EVERY == 0 then
 			own.is_measured = not is_new
 			local status = read_file(("/proc/%d/status"):format(pid)) or ""
 			local anonymous, shared, user = tonumber(status:match("\nRssAnon:%s*(%d+)") or ""), tonumber(status:match("\nRssShmem:%s*(%d+)") or ""), tonumber(status:match("\nUid:%s*(%d+)") or "")
-			local memory = anonymous and (anonymous + (shared or 0)) * 1024 or nil
+			-- A thread of the kernel has no memory of its own, and no line about any.
+			local memory = anonymous and (anonymous + (shared or 0)) * 1024 or status ~= "" and not status:find("\nVmRSS:", 1, true) and 0 or nil
 			local whose = user and user_of(user) or nil
 			local io = read_file(("/proc/%d/io"):format(pid)) or ""
 			local read, written = tonumber(io:match("\nread_bytes: (%d+)") or ""), tonumber(io:match("\nwrite_bytes: (%d+)") or "")
 			local read_rate, written_rate = own.read_rate, own.written_rate
-			if not is_new and seconds > 0 then
-				read_rate = read and own.read and math.max(0, read - own.read) / seconds or nil
-				written_rate = written and own.written and math.max(0, written - own.written) / seconds or nil
+			if seconds > 0 then
+				local read_before, written_before = is_new and 0 or own.read, is_new and 0 or own.written
+				read_rate = read and read_before and math.max(0, read - read_before) / seconds or nil
+				written_rate = written and written_before and math.max(0, written - written_before) / seconds or nil
 			end
 			is_other = is_other or memory ~= own.memory or whose ~= own.user or read ~= own.read or written ~= own.written or read_rate ~= own.read_rate or written_rate ~= own.written_rate
 			own.memory, own.user, own.read, own.written, own.read_rate, own.written_rate = memory, whose, read, written, read_rate, written_rate
 		elseif not is_new and seconds > 0 and (own.read_rate or 0) + (own.written_rate or 0) > 0 then
 			own.read_rate, own.written_rate, is_other = own.read_rate and 0, own.written_rate and 0, true
 		end
-		if not is_new and seconds > 0 then own.share, own.ticks, own.at_ms = share, ticks, now_ms end
+		if seconds > 0 then own.share, own.ticks, own.at_ms = share, ticks, now_ms end
 		if is_new then known[pid], by_key[own.key] = own, own end
 		return true, is_other
 	end
@@ -273,6 +315,7 @@ return function(options)
 		is_looking = true
 		passes = passes + 1
 		if not began_at then began_at = tonumber((read_file("/proc/stat") or ""):match("\nbtime (%d+)") or "") end
+		uptime_seconds = tonumber((read_file("/proc/uptime") or ""):match("^[%d.]+") or "")
 		local numbers, at = options.numbers(), 1
 		local changes = { changed_rows = {}, removed_keys = {} } --: is(changes, rows.Changes)
 		local others = {} --: is(others, List(Known))
@@ -333,7 +376,7 @@ return function(options)
 	end
 	again = function()
 		tools.schedule(pass, nil)
-		if #followers > 0 then tools.schedule(pass, tools.now_ms() + math.max(100, options.interval_ms())) end
+		if #followers > 0 then tools.schedule(pass, tools.now_ms() + math.max(100, passes == 1 and math.min(SECOND_PROCESS_LISTING_DELAY_MS, options.interval_ms()) or options.interval_ms())) end
 	end
 
 	-- done() once what is known is no older than a time of looking.
@@ -354,16 +397,7 @@ return function(options)
 			is_over = true
 			local all = {} --: is(all, List(rows.Row))
 			for _, own in pairs(known) do all[#all + 1] = own.row or row_of(own) end
-			local function part(from)
-				--: is(from, Number)
-				--: returns(results.Success(results.ListPage(rows.Row)))
-				local items = {} --: is(items, List(rows.Row))
-				for i = from, math.min(from + PART - 1, #all) do items[#items + 1] = all[i] end
-				local more = nil --: is(more, Optional(Function({ results.ResultCallback(results.ListPage(rows.Row)) }, { results.Operation })))
-				if from + PART <= #all then more = function(hear) return results.deliver_later(tools, hear, part(from + PART)) end end
-				return results.success_with_list_page(items, more, {})
-			end
-			told(part(1))
+			told(results.success_with_first_page_of_list(tools, all, PART, {}))
 		end)
 		return { cancel = function()
 			if is_over then return end

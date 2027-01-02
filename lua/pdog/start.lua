@@ -1,4 +1,4 @@
--- Starts the program: gives pdog.startup.single_instance and pdog.startup.main what only LuaJIT's outside can do (sandbox.lua). Only names are checked in this file, so there is nothing else in it, and each function here has to give
+-- Starts the program: gives pdog.startup.program_selection and pdog.startup.main what only LuaJIT's outside can do (sandbox.lua). Only names are checked in this file, so there is nothing else in it, and each function here has to give
 -- exactly what the Outside of those two says. That `computer` gives a Computer is proven where the table is made (platform.lua).
 --
 --   bin/pdog           opens finding, if it runs already: something for a key of the desktop
@@ -11,6 +11,8 @@
 --   bin/pdog state=DIR where it keeps what is open, instead of where the system has such things
 --   bin/pdog web=PATH  also shares that file or folder with a browser on this computer, only to be read and until the program ends, and prints the link
 --   bin/pdog change=PATH  the same, and it can be changed there
+--   bin/pdog serve=FOLDER [port=8080] [listen=ADDRESS]... [host=NAME]... [prefix=PATH]  serves a folder as a static website, without windows and until Ctrl+C. FOLDER can also be an archive, a
+--                            folder in one, or an sftp:// address (pdog.startup.folder_server)
 --   bin/pdog start=MODULE [ARGUMENT]...  starts another program than the app, from where it is and not from a copy: a module of lua/ that returns a function. That is handed `outside` as it is
 --                            below, with `extended`, and returns whether all went well. Elsewhere: bin/luajit lua/pdog/start.lua start=MODULE [ARGUMENT]...
 local root = (arg[0]:match("^(.*)/[^/]*$") or ".") .. "/../.."
@@ -36,6 +38,7 @@ local outside = {
 	root = root,
 	arguments = { unpack(arg) },
 	is_linux = jit.os == "Linux",
+	processor_architecture_name = jit.arch == "arm64" and "aarch64" or "x86_64",
 	few = function(process_name) return computer({ root = root, only_c = true, process_name = process_name }) end,
 	getenv = os.getenv,
 	exit = os.exit,
@@ -134,10 +137,11 @@ if named then
 	table.remove(outside.arguments, 1)
 	os.exit(modules.require(named)(extended()) == true)
 end
-local start = require("pdog.startup.single_instance")(outside)
+local app_outside = { root = outside.root, is_linux = outside.is_linux, computer = computer, exit = outside.exit, execute = outside.execute, write = outside.write, guarded = guarded }
+local start = require("pdog.startup.program_selection")(outside, app_outside)
 if start then
 	-- With LuaJIT's defaults of 1000 traces and 2 MB, all compiled code is thrown away after about every eleventh step of the wheel in a text, and compiled again.
 	-- That takes a third of the time (docs/screens.md, "From the input to the picture").
 	require("jit.opt").start("maxmcode=65536", "maxtrace=8000")
-	require("pdog.startup.main")({ root = outside.root, is_linux = outside.is_linux, computer = computer, exit = outside.exit, execute = outside.execute, write = outside.write, guarded = guarded }, start)
+	require("pdog.startup.main")(app_outside, start)
 end
