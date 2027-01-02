@@ -175,6 +175,7 @@ function M.create_object_store_converted_stored_value_indexer(conversion_store, 
 			if not current_conversion_progress.is_conversion_write_failing then log("indexing converted values of " .. type_name .. " failed and is tried again: " .. error_message) end
 			current_conversion_progress.is_conversion_write_failing, current_conversion_progress.is_delay_after_failed_write_due = true, true
 		end
+		--: is(finish_conversion_change, stores.CompletionCallback)
 		current_conversion_progress.is_waiting_for_conversion_change = true
 		local has_succeeded, is_complete_or_error = pcall(function() return conversion_store.change({ "Index converted values" }, run_change, finish_conversion_change) end)
 		if not has_succeeded then finish_conversion_change(tostring(is_complete_or_error))
