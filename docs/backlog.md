@@ -593,6 +593,10 @@ client?": what is open is kept on the computer and can be listed and brought bac
 
 ## Smaller items and known gaps
 
+- Limits of stored values of an earlier type ([stored_values.md](stored_values.md)), accepted for now:
+  - A value that can't be converted stays unindexed, and the list reports itself complete. A filtered list doesn't say that such values are missing from it:
+    they meet no condition on the new type's new fields. In a sorted list they're where values without these fields are.
+  - While a million values are converted, single calls in the window's process take up to 147 ms, waiting for the disk that the worker process writes to.
 - Defects found on January 2, 2027, by reading the code:
   - A board that is being edited takes a folder dragged out of a path, but no dropped files: one from a folder's list opens in its own window, and one dragged by its window's name does nothing.
   - A press beside the search window leaves it open on GNOME if it is on the empty desktop, or if the focus follows the mouse there. On Windows with "Activate a window by
