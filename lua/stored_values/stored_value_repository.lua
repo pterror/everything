@@ -65,10 +65,11 @@ function StoredValueRepository.find_stored_values(stored_value_query)
 end
 -- Brings the converted values of one type's earlier types into the indexes. One for all repositories of the type, made by the composition root.
 local ConvertedStoredValueIndexer = {} --: is_interface(ConvertedStoredValueIndexer)
--- Does a little of that, little enough not to block a window. Returns whether to call it again soon. The composition root calls it until it returns
--- false, at the start and after every change of the store, also by other processes.
+-- Does a little of that, little enough not to block a window. Returns after how many milliseconds to call it again, or nil if there's nothing to
+-- do until the store changes. The composition root calls it at the start, after every change of the store, also by other processes, and again after
+-- the time it returned. If writing fails, it logs that and returns a longer time, and it goes on once writing works.
 function ConvertedStoredValueIndexer.index_converted_stored_values()
-	--: returns(Boolean)
+	--: returns(Optional(Number))
 end
 -- Whether everything written so far has been looked at. A reader that tracks reads is told when that changes.
 function ConvertedStoredValueIndexer.are_converted_stored_values_indexed()

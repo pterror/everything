@@ -163,8 +163,8 @@ local M = {}
 -- get_content_path: For functions that open files, such as those that decode images. Nobody may write to the file.
 -- read_object_ids_written_by_changes(position, skipped_author_program_name): Walks through all objects that changes have written to, oldest change
 -- first, so that a caller can follow what is written without ever reading much at once. position: nil for the start, or what the previous
--- call returned, which can be stored. Returns nil at the end. Ids can repeat, and include deleted objects. Changes of the named program are
--- passed over.
+-- call returned. Its three numbers can be stored. What else it has only saves reading again. Returns nil at the end. Ids can repeat, and
+-- include deleted objects. Changes of the named program are passed over.
 -- get_latest_change_number: 0 before the first change. A position whose change number is higher is at the end.
 -- sync(on_synced): Returns whether everything would survive a power failure now. If not, calls on_synced once it would.
 -- close: Stores the queued changes and returns how many are lost because another process kept writing for some seconds.
@@ -174,7 +174,7 @@ local M = {}
 --:     read_object_ids_written_by_changes = Function({ Optional(ChangeHistoryReadPosition), String }, { Optional(ChangeHistoryObjectIds) }), get_latest_change_number = Function({}, { Number }) }
 --: ChangeHistoryReader = { read_object_ids_written_by_changes = Function({ Optional(ChangeHistoryReadPosition), String }, { Optional(ChangeHistoryObjectIds) }), get_latest_change_number = Function({}, { Number }) }
 --: extends(StoreManager, ChangeHistoryReader)
---: ChangeHistoryReadPosition = { next_read_change_number = Number, next_read_byte_offset = Number, next_read_context_object_number = Number }
+--: ChangeHistoryReadPosition = { next_read_change_number = Number, next_read_byte_offset = Number, next_read_context_object_number = Number, loaded_addresses_written_by_change = Optional(String) }
 --: ChangeHistoryObjectIds = { object_ids_written_by_changes = List(String), following_change_history_position = ChangeHistoryReadPosition }
 --: StoreOptions = { library = c_sqlite.Library, memory = memories.Memory, path = String, random_bytes = Function({ Number }, { String }), now_unix_seconds = Function({}, { Number }),
 --:     content_files = Optional(content_files.ContentFiles), now_ms = Function({}, { Number }), log = Function({ String }, {}), schedule_processing = Optional(Function({}, {})), store_worker = Optional(StoreWorker) }
@@ -1700,12 +1700,12 @@ function M.open(options)
 			end, on_complete)
 		end,
 		read_object_ids_written_by_changes = function(position, skipped_author_program_name)
-			local written_objects_part = database:read_object_numbers_written_by_changes(position and position.next_read_change_number or 1, position and position.next_read_byte_offset or 0, position and position.next_read_context_object_number or 0, skipped_author_program_name)
+			local written_objects_part = database:read_object_numbers_written_by_changes(position and position.next_read_change_number or 1, position and position.next_read_byte_offset or 0, position and position.next_read_context_object_number or 0, position and position.loaded_addresses_written_by_change, skipped_author_program_name)
 			if not written_objects_part then return nil end
 			local ids = {}
 			--: is(ids, List(String))
 			for i, object_number in ipairs(written_objects_part.changed_object_numbers) do ids[i] = database:get_object_id(object_number) end
-			return { object_ids_written_by_changes = ids, following_change_history_position = { next_read_change_number = written_objects_part.following_change_number, next_read_byte_offset = written_objects_part.following_byte_offset, next_read_context_object_number = written_objects_part.following_context_object_number } }
+			return { object_ids_written_by_changes = ids, following_change_history_position = { next_read_change_number = written_objects_part.following_change_number, next_read_byte_offset = written_objects_part.following_byte_offset, next_read_context_object_number = written_objects_part.following_context_object_number, loaded_addresses_written_by_change = written_objects_part.following_loaded_addresses_written_by_change } }
 		end,
 		get_latest_change_number = function()
 			database.changes:record_read("*")

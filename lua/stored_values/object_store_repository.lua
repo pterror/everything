@@ -17,8 +17,10 @@ local MAX_CHANGE_HISTORY_READS_PER_STEP, UNSAVED_CHANGE_HISTORY_READS_LIMIT = 10
 -- The process of the window commits a step's change, which has to be short: with a million values, commits of 100 values blocked it for up
 -- to 0.7 s.
 local MAX_CONVERTED_VALUES_PER_INDEXING_STEP = 10
+local DELAY_MS_WHILE_CONVERSION_CHANGE_IS_QUEUED, DELAY_MS_AFTER_FAILED_CONVERSION_WRITE = 20, 1000
 
---: ConversionProgress = { following_read_position = stores.ChangeHistoryReadPosition, reads_since_save_count = Number, is_progress_unsaved = Boolean, unconverted_object_ids = List(String), next_unconverted_object_index = Number, is_waiting_for_conversion_change = Boolean, has_unannounced_indexing = Boolean }
+--: ConversionProgress = { following_read_position = stores.ChangeHistoryReadPosition, reads_since_save_count = Number, is_progress_unsaved = Boolean, unconverted_object_ids = List(String), next_unconverted_object_index = Number, is_waiting_for_conversion_change = Boolean, has_unannounced_indexing = Boolean,
+--:     is_conversion_write_failing = Boolean, is_delay_after_failed_write_due = Boolean }
 
 -- What the store holds in a field, and whether that's of another kind than declared.
 local function read_stored_field(object, declaration)
@@ -88,8 +90,10 @@ end
 
 -- conversion_store: A store of the program STORED_TYPE_CONVERSION_PROGRAM_NAME that reaches all values, such as
 -- manager.create_program_store_that_never_waits_to_write(that author), so that no step waits for another process. written_object_reader: Of the same store manager.
-function M.create_object_store_converted_stored_value_indexer(conversion_store, written_object_reader, stored_value_type)
+-- log: Is told when writing starts to fail.
+function M.create_object_store_converted_stored_value_indexer(conversion_store, written_object_reader, stored_value_type, log)
 	--: is(conversion_store, stores.Store); is(written_object_reader, stores.ChangeHistoryReader); is(stored_value_type, stored_value_repository.StoredValueType(T))
+	--: is(log, Function({ String }, {}))
 	--: returns(stored_value_repository.ConvertedStoredValueIndexer)
 	local type_name, declarations = stored_value_type.stored_type_name, stored_value_type.stored_field_declarations
 	local conversions_by_type_name = {}
@@ -118,7 +122,7 @@ function M.create_object_store_converted_stored_value_indexer(conversion_store, 
 			next_read_context_object_number = change_number and saved.number("next_read_context_object_number") or 0 }
 		--: is(position, stores.ChangeHistoryReadPosition)
 		return { following_read_position = position, reads_since_save_count = 0, is_progress_unsaved = not change_number, unconverted_object_ids = no_ids, next_unconverted_object_index = 1,
-			is_waiting_for_conversion_change = false, has_unannounced_indexing = true }
+			is_waiting_for_conversion_change = false, has_unannounced_indexing = true, is_conversion_write_failing = false, is_delay_after_failed_write_due = false }
 	end
 
 	local function has_read_latest_store_change(current_conversion_progress)
@@ -155,24 +159,42 @@ function M.create_object_store_converted_stored_value_indexer(conversion_store, 
 		end
 	end
 
-	local function run_conversion_change(current_conversion_progress, run_change)
-		--: is(current_conversion_progress, ConversionProgress); is(run_change, Function({}, {}))
+	-- record_written_indexing_step(): Called once what run_change writes is stored. Until then the step isn't done, so a later call does it again.
+	local function run_conversion_change(current_conversion_progress, run_change, record_written_indexing_step)
+		--: is(current_conversion_progress, ConversionProgress); is(run_change, Function({}, {})); is(record_written_indexing_step, Function({}, {}))
 		--: returns()
-		current_conversion_progress.is_waiting_for_conversion_change = true
-		local is_complete = conversion_store.change({ "Index converted values" }, run_change, function(error_message)
+		local function finish_conversion_change(error_message)
 			--: is(error_message, Optional(String))
 			current_conversion_progress.is_waiting_for_conversion_change = false
-			-- Starts again from what was saved, as what the change was to write isn't there.
-			if error_message then conversion_progress = nil end
-		end)
-		if is_complete then current_conversion_progress.is_waiting_for_conversion_change = false end
+			if not error_message then
+				current_conversion_progress.is_conversion_write_failing = false
+				record_written_indexing_step()
+				return
+			end
+			-- Once, not at every attempt.
+			if not current_conversion_progress.is_conversion_write_failing then log("indexing converted values of " .. type_name .. " failed and is tried again: " .. error_message) end
+			current_conversion_progress.is_conversion_write_failing, current_conversion_progress.is_delay_after_failed_write_due = true, true
+		end
+		current_conversion_progress.is_waiting_for_conversion_change = true
+		local has_succeeded, is_complete_or_error = pcall(function() return conversion_store.change({ "Index converted values" }, run_change, finish_conversion_change) end)
+		if not has_succeeded then finish_conversion_change(tostring(is_complete_or_error))
+		elseif is_complete_or_error then finish_conversion_change(nil) end
+	end
+
+	-- Returns after how many milliseconds the next step is due.
+	local function take_delay_before_next_indexing_step(current_conversion_progress)
+		--: is(current_conversion_progress, ConversionProgress)
+		--: returns(Number)
+		if current_conversion_progress.is_waiting_for_conversion_change then return DELAY_MS_WHILE_CONVERSION_CHANGE_IS_QUEUED end
+		if not current_conversion_progress.is_delay_after_failed_write_due then return 0 end
+		current_conversion_progress.is_delay_after_failed_write_due = false
+		return DELAY_MS_AFTER_FAILED_CONVERSION_WRITE
 	end
 
 	local function save_conversion_progress(current_conversion_progress)
 		--: is(current_conversion_progress, ConversionProgress)
 		--: returns()
 		local position = current_conversion_progress.following_read_position
-		current_conversion_progress.is_progress_unsaved, current_conversion_progress.reads_since_save_count = false, 0
 		run_conversion_change(current_conversion_progress, function()
 			local saved = find_conversion_progress_object()
 			saved.set("kind", PROGRESS_OBJECT_KIND)
@@ -180,27 +202,27 @@ function M.create_object_store_converted_stored_value_indexer(conversion_store, 
 			saved.set("next_read_change_number", position.next_read_change_number)
 			saved.set("next_read_byte_offset", position.next_read_byte_offset)
 			saved.set("next_read_context_object_number", position.next_read_context_object_number)
-		end)
+		end, function() current_conversion_progress.is_progress_unsaved, current_conversion_progress.reads_since_save_count = false, 0 end)
 	end
 
 	local indexer = {
 		index_converted_stored_values = function()
-			if not has_earlier_types then return false end
+			if not has_earlier_types then return nil end
 			local current_conversion_progress = conversion_progress or load_conversion_progress()
 			conversion_progress = current_conversion_progress
-			if current_conversion_progress.is_waiting_for_conversion_change then return true end
+			if current_conversion_progress.is_waiting_for_conversion_change or current_conversion_progress.is_delay_after_failed_write_due then return take_delay_before_next_indexing_step(current_conversion_progress) end
 			local unconverted_ids, index = current_conversion_progress.unconverted_object_ids, current_conversion_progress.next_unconverted_object_index
 			if index <= #unconverted_ids then
 				local last_index = math.min(#unconverted_ids, index + MAX_CONVERTED_VALUES_PER_INDEXING_STEP - 1)
-				current_conversion_progress.next_unconverted_object_index, current_conversion_progress.has_unannounced_indexing = last_index + 1, true
+				current_conversion_progress.has_unannounced_indexing = true
 				run_conversion_change(current_conversion_progress, function()
 					for i = index, last_index do write_converted_fields(unconverted_ids[i] or "") end
-				end)
-				return true
+				end, function() current_conversion_progress.next_unconverted_object_index = last_index + 1 end)
+				return take_delay_before_next_indexing_step(current_conversion_progress)
 			end
 			if current_conversion_progress.reads_since_save_count >= UNSAVED_CHANGE_HISTORY_READS_LIMIT then
 				save_conversion_progress(current_conversion_progress)
-				return true
+				return take_delay_before_next_indexing_step(current_conversion_progress)
 			end
 			if not has_read_latest_store_change(current_conversion_progress) then
 				current_conversion_progress.has_unannounced_indexing = true
@@ -213,17 +235,17 @@ function M.create_object_store_converted_stored_value_indexer(conversion_store, 
 						break
 					end
 				end
-				return true
+				return 0
 			end
 			if current_conversion_progress.is_progress_unsaved then
 				save_conversion_progress(current_conversion_progress)
-				return true
+				return take_delay_before_next_indexing_step(current_conversion_progress)
 			end
 			if current_conversion_progress.has_unannounced_indexing then
 				current_conversion_progress.has_unannounced_indexing = false
 				converted_values_indexed_change_log:notify_readers(CONVERTED_VALUES_INDEXED_KEY)
 			end
-			return false
+			return nil
 		end,
 		are_converted_stored_values_indexed = function()
 			if not has_earlier_types then return true end

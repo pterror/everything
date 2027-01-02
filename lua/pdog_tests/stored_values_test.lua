@@ -66,15 +66,18 @@ local function with_store(f)
 		manager = open(directory.path)
 		return manager
 	end
-	local ok, why = xpcall(function() f(manager, reopen) end, support.traceback)
+	local ok, why = xpcall(function() f(manager, reopen, directory.path) end, support.traceback)
 	manager.close()
 	directory.remove()
 	if not ok then error(why, 0) end
 end
 
+local logged_indexing_failures = {}
+--: is(logged_indexing_failures, List(String))
+
 local function indexer_of(manager, stored_type)
 	local conversion_store = manager.create_program_store_that_never_waits_to_write({ program = object_store_repositories.STORED_TYPE_CONVERSION_PROGRAM_NAME, version = "" })
-	return object_store_repositories.create_object_store_converted_stored_value_indexer(conversion_store, manager, stored_type)
+	return object_store_repositories.create_object_store_converted_stored_value_indexer(conversion_store, manager, stored_type, function(message) logged_indexing_failures[#logged_indexing_failures + 1] = message end)
 end
 
 -- -> the repository, its indexer, and the undo history that it writes in
@@ -348,6 +351,50 @@ function T.a_program_is_told_when_the_user_wrote_what_it_would_change()
 		local _, problem = program_ratings.delete_stored_value(by_user, "")
 		eq(problem == nil, object.is_deleted())
 		eq({ problem and problem.stored_value_problem_kind, object.is_deleted() }, { "field written by the user", false })
+	end)
+end
+
+function T.indexing_converted_values_goes_on_after_writing_fails()
+	with_store(function(manager, _, store_directory_path)
+		local sea = picture(manager, "sea")
+		repository_of(manager, rating_types.picture_rating_stored_type).add_stored_value(rating(sea, 2), "")
+		finish(manager)
+		-- The conversion runs inside the change that writes, so an error in it fails that change.
+		local is_writing_failing = true
+		local stored_type = earlier_stored_types.with_earlier_stored_type(score_types.picture_score_stored_type, rating_types.picture_rating_stored_type, function(old_value)
+			if is_writing_failing then error("the disk is full", 0) end
+			return picture_score.convert_picture_rating_to_score(old_value)
+		end)
+		local scores, indexer = repository_of(manager, stored_type)
+		local list = scores.find_stored_values({ required_value_conditions = { score_fields.score_out_of_ten.number_field_is_at_least(1) } })
+		logged_indexing_failures = {}
+		-- Until something is left to do later than at once, or nothing.
+		local function take_indexing_steps()
+			for _ = 1, 100 do
+				local delay_ms = indexer.index_converted_stored_values()
+				if delay_ms ~= 0 then return delay_ms end
+			end
+			error("the conversion never ends")
+		end
+		-- A change that fails at once.
+		eq({ take_indexing_steps(), take_indexing_steps() }, { 1000, 1000 })
+		eq(#logged_indexing_failures, 1)
+		assert(logged_indexing_failures[1]:find("the disk is full", 1, true), logged_indexing_failures[1])
+		eq(list.is_complete(), false)
+		-- A change that fails after it has waited for another process.
+		local other = open(store_directory_path)
+		other.user_store.change({}, function()
+			other.user_store.create_object().set("title", "meanwhile")
+			eq(indexer.index_converted_stored_values(), 20)
+		end)
+		other.close()
+		finish(manager)
+		eq(indexer.index_converted_stored_values(), 1000)
+		is_writing_failing = false
+		eq(take_indexing_steps(), nil)
+		finish(manager)
+		eq({ list.count_items(), list.is_complete() }, { 1, true })
+		eq(#logged_indexing_failures, 1)
 	end)
 end
 
