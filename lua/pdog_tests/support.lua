@@ -221,9 +221,13 @@ function M.find_bun_and_browser_programs(browser_kind)
 	return bun, browser_kind == "firefox" and M.program("FIREFOX", "firefox") or M.program("CHROMIUM", "chromium")
 end
 
+-- An idle_garbage_collection.LuaCollector that reports no memory in use, so that nothing is collected during a test.
+local collector_without_memory_in_use = { get_memory_kb = function() return 0 end, run_step = function() return true end, get_completed_collection_count = function() return 0 end, collect_fully = function() end, set_pause = function() end,
+	set_automatic_collection_threshold = function() end, discard_compiled_code = function() end }
+
 -- A computer as linux.system makes it for an application without a window. log(message): what goes wrong.
 function M.create_linux_computer_without_window(log)
-	return require("linux.system").create_computer({ create_dbus_bus = require("pdog.startup.dbus").create_dbus_bus, create_polled_dbus_connector = require("pdog.startup.dbus").create_polled_dbus_connector,
+	return require("linux.system").create_computer({ collector = collector_without_memory_in_use, create_dbus_bus = require("pdog.startup.dbus").create_dbus_bus, create_polled_dbus_connector = require("pdog.startup.dbus").create_polled_dbus_connector,
 		create_shared_gpu_image_pool = require("linux.shared_gpu_image_pool").create_shared_gpu_image_pool,
 		create_socket_event_loop = require("pdog.startup.socket_event_loop_implementation").create_socket_event_loop, create_image_encoder = require("pdog.startup.image_encoders").create_image_encoder,
 		c = M.libc, harfbuzz_library = M.harfbuzz, memory = M.memory, pixel_row_blender = M.pixel_row_blender, architecture = M.architecture, getenv = function() end,
