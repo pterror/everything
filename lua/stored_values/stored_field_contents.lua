@@ -55,9 +55,9 @@ function M.create_structured_data_field_content(structured_data)
 end
 
 function M.create_stored_value_problem(stored_field_name, kind)
-	--: is(stored_field_name, Optional(String)); is(kind, OneOf("missing field", "wrong kind of data", "unknown field", "unknown choice", "conversion changes a field that kept its name", "no such value"))
+	--: is(stored_field_name, Optional(String)); is(kind, OneOf("missing field", "wrong kind of data", "unknown field", "unknown choice", "conversion changes a field that kept its name", "no such value", "field written by the user"))
 	--: returns(stored_value_repository.StoredValueProblem)
-	return { unreadable_stored_field_name = stored_field_name, stored_value_problem_kind = kind }
+	return { affected_stored_field_name = stored_field_name, stored_value_problem_kind = kind }
 end
 
 local function are_same_structured_data(first_data, second_data)

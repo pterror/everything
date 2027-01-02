@@ -20,8 +20,9 @@ local property = require("search.property")
 -- All conditions have to hold. Without an order: in no particular order.
 --: function StoredValueQuery(T) return { required_value_conditions = Optional(List(StoredValueCondition(T))), required_reference_conditions = Optional(List(StoredReferenceCondition(T))), requested_value_order = Optional(StoredValueOrder(T)) } end
 
--- Why a stored value can't be read as its type. It stays as it is. unreadable_stored_field_name: nil if it's about the whole value.
---: StoredValueProblem = { unreadable_stored_field_name = Optional(String), stored_value_problem_kind = OneOf("missing field", "wrong kind of data", "unknown field", "unknown choice", "conversion changes a field that kept its name", "no such value") }
+-- Why a stored value can't be read as its type, or wasn't changed. It stays as it is. affected_stored_field_name: nil if it's about the whole
+-- value. "field written by the user": A program can't change what the user wrote.
+--: StoredValueProblem = { affected_stored_field_name = Optional(String), stored_value_problem_kind = OneOf("missing field", "wrong kind of data", "unknown field", "unknown choice", "conversion changes a field that kept its name", "no such value", "field written by the user") }
 
 -- One field of a stored value as the store holds it. Exactly one of these is set.
 --: StoredFieldContent = { stored_text = Optional(String), stored_number = Optional(Number), stored_flag = Optional(Boolean), stored_linked_object = Optional(stores.StoredObject), stored_file_content = Optional(stores.Content), stored_structured_data = Optional(stores.StructuredData) }
@@ -47,7 +48,7 @@ function StoredValueRepository.read_stored_value(stored_value_id)
 	--: returns(Optional(T), Optional(StoredValueProblem))
 end
 -- Writes only the fields that differ. A value of an earlier type is stored as this type from then on. Returns a problem, and writes nothing, if there is no
--- such value. If the change had to wait, on_complete gets the problem as text.
+-- such value, or if the value would still say something else afterwards. If the change had to wait, on_complete gets the problem as text.
 function StoredValueRepository.replace_stored_value(stored_value_id, value, change_description_text, on_complete)
 	--: is(stored_value_id, String); is(value, T); is(change_description_text, String); is(on_complete, Optional(stores.CompletionCallback))
 	--: returns(Boolean, Optional(StoredValueProblem))
@@ -56,16 +57,22 @@ function StoredValueRepository.delete_stored_value(stored_value_id, change_descr
 	--: is(stored_value_id, String); is(change_description_text, String); is(on_complete, Optional(stores.CompletionCallback))
 	--: returns(Boolean, Optional(StoredValueProblem))
 end
--- The keys of the list are the ids of the values. Like all lists of a store, it can be incomplete at first and follows later changes.
+-- The keys of the list are the ids of the values. Like all lists of a store, it can be incomplete at first and follows later changes. It's also
+-- incomplete while values of an earlier type may be missing from it or be in another place than they belong (ConvertedStoredValueIndexer).
 function StoredValueRepository.find_stored_values(stored_value_query)
 	--: is(stored_value_query, StoredValueQuery(T))
 	--: returns(query_results.QueryResult)
 end
--- Brings the converted values of earlier types into the indexes, at most so many at a time. Returns whether to call it again soon. The composition root calls
--- it at the start and after other processes have written. Until it returns false, searching and sorting can miss values of earlier types.
-function StoredValueRepository.index_converted_stored_values(max_converted_value_count)
-	--: is(max_converted_value_count, Number)
+-- Brings the converted values of one type's earlier types into the indexes. One for all repositories of the type, made by the composition root.
+local ConvertedStoredValueIndexer = {} --: is_interface(ConvertedStoredValueIndexer)
+-- Does a little of that, little enough not to block a window. Returns whether to call it again soon. The composition root calls it until it returns
+-- false, at the start and after every change of the store, also by other processes.
+function ConvertedStoredValueIndexer.index_converted_stored_values()
+	--: returns(Boolean)
+end
+-- Whether everything written so far has been looked at. A reader that tracks reads is told when that changes.
+function ConvertedStoredValueIndexer.are_converted_stored_values_indexed()
 	--: returns(Boolean)
 end
 
-return { StoredValueRepository = StoredValueRepository }
+return { StoredValueRepository = StoredValueRepository, ConvertedStoredValueIndexer = ConvertedStoredValueIndexer }

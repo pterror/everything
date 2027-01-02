@@ -72,11 +72,15 @@ local function with_store(f)
 	if not ok then error(why, 0) end
 end
 
-local function repository_of(manager, stored_type)
-	local history = manager.user_store.get_combined_undo_history("test")
-	local conversion_store = manager.create_program_store({ program = object_store_repositories.STORED_TYPE_CONVERSION_PROGRAM_NAME, version = "" })
-	local value_history = manager.user_store.get_undo_history("test")
-	return object_store_repositories.create_object_store_repository(manager.user_store, value_history.change, conversion_store, stored_type), value_history, history
+local function indexer_of(manager, stored_type)
+	local conversion_store = manager.create_program_store_that_never_waits_to_write({ program = object_store_repositories.STORED_TYPE_CONVERSION_PROGRAM_NAME, version = "" })
+	return object_store_repositories.create_object_store_converted_stored_value_indexer(conversion_store, manager, stored_type)
+end
+
+-- -> the repository, its indexer, and the undo history that it writes in
+local function repository_of(manager, stored_type, store)
+	local indexer, value_history = indexer_of(manager, stored_type), (store or manager.user_store).get_undo_history("test")
+	return object_store_repositories.create_object_store_repository(store or manager.user_store, value_history.change, indexer, stored_type), indexer, value_history
 end
 
 local function picture(manager, title)
@@ -106,9 +110,9 @@ local function score_type()
 	return earlier_stored_types.with_earlier_stored_type(score_types.picture_score_stored_type, rating_types.picture_rating_stored_type, picture_score.convert_picture_rating_to_score)
 end
 
-local function index_converted(manager, repository)
+local function index_converted(manager, indexer)
 	local calls = 0
-	while repository.index_converted_stored_values(2) do
+	while indexer.index_converted_stored_values() do
 		finish(manager)
 		calls = calls + 1
 		assert(calls < 1e4, "the conversion never ends")
@@ -179,7 +183,7 @@ end
 
 function T.replaces_deletes_and_undoes()
 	with_store(function(manager)
-		local ratings, history = repository_of(manager, rating_types.picture_rating_stored_type)
+		local ratings, _, history = repository_of(manager, rating_types.picture_rating_stored_type)
 		local sea = picture(manager, "sea")
 		local id = ratings.add_stored_value(rating(sea, 2, { rating_remark = "dull" }), "Rate picture")
 		local object = manager.user_store.find_object(id)
@@ -213,7 +217,7 @@ function T.data_that_does_not_fit_is_a_problem_and_stays()
 			store.change({}, function() write(object, field) end)
 			local value, problem = ratings.read_stored_value(id)
 			eq(value, nil)
-			return { problem.unreadable_stored_field_name, problem.stored_value_problem_kind }, object
+			return { problem.affected_stored_field_name, problem.stored_value_problem_kind }, object
 		end
 		local problem, object = broken("picture_rating.star_count", function(object, field) object.set(field, "many") end)
 		eq(problem, { "picture_rating.star_count", "wrong kind of data" })
@@ -235,12 +239,17 @@ function T.converts_values_of_an_earlier_type()
 		local ids = {}
 		for star_count = 1, 5 do ids[star_count] = ratings.add_stored_value(rating(star_count > 3 and hill or sea, star_count, { rating_remark = "n" .. star_count }), "") end
 		finish(manager)
-		local scores = repository_of(manager, score_type())
+		local scores, indexer = repository_of(manager, score_type())
 		-- Read converted before anything is indexed.
 		eq(scores.read_stored_value(ids[2]).score_out_of_ten, 4)
-		index_converted(manager, scores)
+		local by_score = { requested_value_order = score_fields.score_out_of_ten.ascending_number_order }
+		local list = scores.find_stored_values(by_score)
+		finish(manager)
+		eq({ list.count_items(), list.is_complete() }, { 5, false })
+		index_converted(manager, indexer)
 		local order = score_fields.score_out_of_ten.descending_number_order
 		local own = scores.add_stored_value({ scored_picture = sea, score_out_of_ten = 7 }, "")
+		index_converted(manager, indexer)
 		eq(found(manager, scores, { required_value_conditions = { score_fields.score_out_of_ten.number_field_is_at_least(6) }, requested_value_order = order }), { ids[5], ids[4], own, ids[3] })
 		eq(found(manager, scores, { required_reference_conditions = { score_fields.scored_picture.link_field_refers_to(hill) }, requested_value_order = order }), { ids[5], ids[4] })
 		-- The earlier values stay as they were.
@@ -249,14 +258,18 @@ function T.converts_values_of_an_earlier_type()
 		eq(old.list_field_statements("picture_score.out_of_ten")[1].author.program, "stored type conversion")
 
 		-- An earlier version of the app writes: indexed again, also after a restart.
+		eq(list.is_complete(), true)
 		ratings.replace_stored_value(ids[1], rating(sea, 5), "")
-		index_converted(manager, scores)
+		-- The list says so until the change has been looked at.
+		eq(list.is_complete(), false)
+		index_converted(manager, indexer)
 		eq(found(manager, scores, { required_value_conditions = { score_fields.score_out_of_ten.number_field_equals(10) } }), { ids[1], ids[5] })
 		ratings.replace_stored_value(ids[2], rating(sea, 5), "")
 		local added_later = ratings.add_stored_value(rating(sea, 5), "")
 		manager = reopen()
-		ratings, scores = repository_of(manager, rating_types.picture_rating_stored_type), repository_of(manager, score_type())
-		index_converted(manager, scores)
+		ratings = repository_of(manager, rating_types.picture_rating_stored_type)
+		scores, indexer = repository_of(manager, score_type())
+		index_converted(manager, indexer)
 		eq(#found(manager, scores, { required_value_conditions = { score_fields.score_out_of_ten.number_field_equals(10) } }), 4)
 		eq(scores.read_stored_value(added_later).score_out_of_ten, 10)
 
@@ -271,8 +284,8 @@ function T.converts_values_of_an_earlier_type()
 			return value, problem
 		end
 		manager = reopen()
-		local changed = repository_of(manager, changed_type)
-		index_converted(manager, changed)
+		local changed, changed_indexer = repository_of(manager, changed_type)
+		index_converted(manager, changed_indexer)
 		eq(#found(manager, changed, { required_value_conditions = { score_fields.score_out_of_ten.number_field_equals(9) } }), 4)
 		eq(#found(manager, changed, { required_value_conditions = { score_fields.score_out_of_ten.number_field_equals(10) } }), 0)
 	end)
@@ -280,18 +293,104 @@ end
 
 function T.writing_a_converted_value_stores_the_new_type()
 	with_store(function(manager)
-		local ratings, history = repository_of(manager, rating_types.picture_rating_stored_type)
+		local ratings = repository_of(manager, rating_types.picture_rating_stored_type)
 		local sea = picture(manager, "sea")
 		local id = ratings.add_stored_value(rating(sea, 4, { rating_remark = "good", rating_color_label = "blue" }), "")
-		local scores, score_history = repository_of(manager, score_type())
-		index_converted(manager, scores)
+		local scores, indexer = repository_of(manager, score_type())
+		index_converted(manager, indexer)
 		eq({ scores.replace_stored_value(id, { scored_picture = sea, score_out_of_ten = 3 }, "Change score") }, { true })
-		index_converted(manager, scores)
+		index_converted(manager, indexer)
 		local object = manager.user_store.find_object(id)
 		eq({ object.text("kind"), object.number("picture_score.out_of_ten"), object.number("picture_rating.star_count"), object.text("picture_rating.remark"), object.text("picture_rating.color_label") }, { "picture_score", 3, nil, nil, nil })
 		eq(scores.read_stored_value(id).score_out_of_ten, 3)
 		-- The earlier type has no such value any more.
 		eq(ratings.read_stored_value(id), nil)
+	end)
+end
+
+function T.a_program_is_told_when_the_user_wrote_what_it_would_change()
+	with_store(function(manager)
+		local ratings = repository_of(manager, rating_types.picture_rating_stored_type)
+		local program_store = manager.create_program_store({ program = "rater", version = "1" })
+		local program_ratings = repository_of(manager, rating_types.picture_rating_stored_type, program_store)
+		local sea = picture(manager, "sea")
+		local program_sea = program_store.find_object(sea.id)
+		local function refused(is_complete, problem)
+			return { is_complete, problem and problem.stored_value_problem_kind, problem and problem.affected_stored_field_name }
+		end
+
+		local by_user = ratings.add_stored_value(rating(sea, 2), "")
+		local object = manager.user_store.find_object(by_user)
+		local before = #object.log()
+		eq(refused(program_ratings.replace_stored_value(by_user, rating(program_sea, 5), "")), { true, "field written by the user", "picture_rating.star_count" })
+		eq(refused(program_ratings.replace_stored_value(by_user, rating(program_sea, 2), "")), { true })
+		eq(ratings.read_stored_value(by_user).star_count, 2)
+
+		local by_program = program_ratings.add_stored_value(rating(program_sea, 1, { rating_remark = "first" }), "")
+		eq(refused(program_ratings.replace_stored_value(by_program, rating(program_sea, 3, { rating_remark = "second" }), "")), { true })
+		ratings.replace_stored_value(by_program, rating(sea, 4, { rating_remark = "second" }), "")
+		-- Nothing is written, also not the field that the program could change.
+		eq(refused(program_ratings.replace_stored_value(by_program, rating(program_sea, 5, { rating_remark = "third" }), "")), { true, "field written by the user", "picture_rating.star_count" })
+		eq({ ratings.read_stored_value(by_program).star_count, ratings.read_stored_value(by_program).rating_remark }, { 4, "second" })
+		eq(refused(program_ratings.replace_stored_value(by_program, rating(program_sea, 4, { rating_remark = "third" }), "")), { true })
+		eq(ratings.read_stored_value(by_program).rating_remark, "third")
+		eq(before <= #object.log(), true)
+
+		-- An earlier value that the user wrote can't get the new type from a program.
+		local program_scores = repository_of(manager, score_type(), program_store)
+		eq(refused(program_scores.replace_stored_value(by_user, { scored_picture = program_sea, score_out_of_ten = 9 }, "")), { true, "field written by the user", "kind" })
+		eq({ object.text("kind"), object.number("picture_score.out_of_ten") }, { "picture_rating" })
+
+		-- The store lets a program delete what the user made, unless the user has said that it isn't deleted.
+		eq(refused(program_ratings.delete_stored_value(by_user, "")), { true })
+		eq(object.is_deleted(), true)
+		manager.user_store.change({}, object.restore)
+		local _, problem = program_ratings.delete_stored_value(by_user, "")
+		eq(problem == nil, object.is_deleted())
+		eq({ problem and problem.stored_value_problem_kind, object.is_deleted() }, { "field written by the user", false })
+	end)
+end
+
+function T.lists_are_incomplete_until_values_of_an_earlier_type_are_indexed()
+	with_store(function(manager, reopen)
+		local ratings = repository_of(manager, rating_types.picture_rating_stored_type)
+		local store, sea = manager.user_store, picture(manager, "sea")
+		local count = 1500
+		-- In one change, which is more than is read at once.
+		local function write_ratings()
+			local first = ratings.add_stored_value(rating(sea, 1), "")
+			local fields_of_rating = rating_types.picture_rating_stored_type.encode_stored_value(rating(sea, 2))
+			local is_complete = store.change({ "many" }, function()
+				for _ = 2, count do
+					local object = store.create_object()
+					object.set("kind", "picture_rating")
+					object.set_link("picture_rating.rated_picture", fields_of_rating["picture_rating.rated_picture"].stored_linked_object)
+					object.set("picture_rating.star_count", 2)
+					object.set("picture_rating.is_favorite", false)
+					object.set_structured_data("picture_rating.regions", {})
+				end
+			end)
+			if not is_complete then finish(manager) end
+			return first
+		end
+		write_ratings()
+		local query = { required_value_conditions = { score_fields.score_out_of_ten.number_field_is_at_least(1) } }
+		local scores, indexer = repository_of(manager, score_type())
+		local list = scores.find_stored_values(query)
+		finish(manager)
+		eq({ list.count_items(), list.is_complete() }, { 0, false })
+		for _ = 1, 5 do indexer.index_converted_stored_values() end
+		finish(manager)
+		eq(list.is_complete(), false)
+		-- Continues after a restart.
+		manager = reopen()
+		store = manager.user_store
+		scores, indexer = repository_of(manager, score_type())
+		list = scores.find_stored_values(query)
+		eq(list.is_complete(), false)
+		index_converted(manager, indexer)
+		finish(manager)
+		eq({ list.count_items(), list.is_complete() }, { count, true })
 	end)
 end
 

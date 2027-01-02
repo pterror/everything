@@ -35,7 +35,7 @@ local M = {}
 --: DescriptionPart = OneOf(String, ValueReference)
 -- What one handed-out record can access. root_id: The object that a limited store is about. as_of_change: The change after which the state
 -- is read, nil for the current state.
---: AccessScope = { database = store_database.StoreDatabase, shared_state = SharedState, issued_records = IssuedRecords, author = Author, root_id = Optional(String), as_of_change = Optional(Number) }
+--: AccessScope = { database = store_database.StoreDatabase, shared_state = SharedState, issued_records = IssuedRecords, author = Author, root_id = Optional(String), as_of_change = Optional(Number), does_not_wait_to_write = Optional(Boolean) }
 -- The handed-out records and references, and what each stands for. Anybody can create a table that looks like one, or change its fields.
 --: IssuedObject = { scope = AccessScope, id = String }
 --: IssuedRecords = { issued_objects = Map(StoredObject, IssuedObject), issued_object_references = Map(Function({}, { StructuredDataReferenceTarget }), IssuedObject), issued_content_references = Map(Function({}, { StructuredDataReferenceTarget }), ContentReference), issued_description_parts = Map(DescriptionPart, ValueReference), issued_contents = Map(Content, ContentReference) }
@@ -104,6 +104,8 @@ local M = {}
 -- those. A snapshot's reference can't be written. Nil says that there is no value. The fields with a fixed meaning (of, where, on, quote, gone, kind, title) hold none. It's stored as one value, and encoding it
 -- isn't split into slices.
 -- structured_data: From a snapshot, references lead to snapshots.
+-- is_field_fixed_by_user_statement: Whether what this store writes to the field would have no effect, as it writes for a program and the user
+-- has a statement there.
 -- delete: Includes all descendants. restore: Reverts that, including what the same change deleted.
 -- add_object_link: Takes the position as text that sorts between those of its neighbors. Adding an object twice only moves it.
 -- list_past_values, log: Newest first. They take the change before which to start (nil: from the newest) and the maximum count (default
@@ -112,7 +114,7 @@ local M = {}
 -- restore_state: Writes what one field, or without a field name the whole object, said after that change. Like set, it's part of a change.
 --: StoredObject = { id = String, structured_data_reference = StructuredDataReference, text = Function({ String }, { Optional(String) }), number = Function({ String }, { Optional(Number) }), flag = Function({ String }, { Optional(Boolean) }),
 --:     link = Function({ String }, { Optional(StoredObject) }), links = Function({ String }, { List(StoredObject) }), content = Function({ String }, { Optional(Content) }), list_child_objects = Function({ Optional(Boolean) }, { List(StoredObject) }), is_deleted = Function({}, { Boolean }),
---:     list_field_statements = Function({ String }, { List(FieldStatement) }), create_snapshot = Function({}, { ObjectSnapshot }),
+--:     list_field_statements = Function({ String }, { List(FieldStatement) }), is_field_fixed_by_user_statement = Function({ String }, { Boolean }), create_snapshot = Function({}, { ObjectSnapshot }),
 --:     structured_data = Function({ String }, { Optional(StructuredData) }), set_structured_data = Function({ String, Optional(StructuredData) }, {}),
 --:     set = Function({ String, Optional(record_encoding.PlainPropertyValue) }, {}), set_link = Function({ String, Optional(StoredObject) }, {}), set_content = Function({ String, Optional(Content) }, {}), remove_own_statement = Function({ String }, {}),
 --:     add_object_link = Function({ String, StoredObject, String }, {}), remove_link = Function({ String, StoredObject }, {}), delete = Function({}, {}), restore = Function({}, {}),
@@ -146,6 +148,8 @@ local M = {}
 --:     at = Function({ Number }, { PastStore }), restore_objects = Function({ Number }, {}) }
 -- user_store: The store as the user of the device sees it.
 -- create_program_store(author, object): What a program gets: everything, or one object and its descendants.
+-- create_program_store_that_never_waits_to_write(author): Everything, for work that nobody waits for. While another process writes, a change is queued at once,
+-- not tried for a while first, which would block the caller.
 -- detect_external_changes: Returns whether another process changed something, and notifies readers. Call it before each frame, and now and
 -- then without one.
 -- process_pending_work(max_run_ms): Works for about that long, and returns after how many ms to call it again, or nil if nothing is left.
@@ -157,11 +161,21 @@ local M = {}
 -- import_file(path, on_complete): Creates a content from the current bytes of a file and leaves the file. get_pending_import_count: Closing
 -- the store loses these.
 -- get_content_path: For functions that open files, such as those that decode images. Nobody may write to the file.
+-- read_object_ids_written_by_changes(position, skipped_author_program_name): Walks through all objects that changes have written to, oldest change
+-- first, so that a caller can follow what is written without ever reading much at once. position: nil for the start, or what the previous
+-- call returned, which can be stored. Returns nil at the end. Ids can repeat, and include deleted objects. Changes of the named program are
+-- passed over.
+-- get_latest_change_number: 0 before the first change. A position whose change number is higher is at the end.
 -- sync(on_synced): Returns whether everything would survive a power failure now. If not, calls on_synced once it would.
 -- close: Stores the queued changes and returns how many are lost because another process kept writing for some seconds.
---: StoreManager = { user_store = Store, create_program_store = Function({ Author, Optional(StoredObject) }, { Store }), detect_external_changes = Function({}, { Boolean }), process_pending_work = Function({ Number }, { Optional(Number) }),
+--: StoreManager = { user_store = Store, create_program_store = Function({ Author, Optional(StoredObject) }, { Store }), create_program_store_that_never_waits_to_write = Function({ Author }, { Store }), detect_external_changes = Function({}, { Boolean }), process_pending_work = Function({ Number }, { Optional(Number) }),
 --:     import_file = Function({ String, Function({ Optional(Content), Optional(String) }, {}) }, {}), get_pending_import_count = Function({}, { Number }), get_content_path = Function({ Content }, { String }),
---:     erase_objects = Function({ List(StoredObject), List(DescriptionPart), Optional(CompletionCallback) }, { Boolean }), get_pending_change_count = Function({}, { Number, Optional(Number), Optional(Number) }), sync = Function({ Function({}, {}) }, { Boolean }), close = Function({}, { Number }) }
+--:     erase_objects = Function({ List(StoredObject), List(DescriptionPart), Optional(CompletionCallback) }, { Boolean }), get_pending_change_count = Function({}, { Number, Optional(Number), Optional(Number) }), sync = Function({ Function({}, {}) }, { Boolean }), close = Function({}, { Number }),
+--:     read_object_ids_written_by_changes = Function({ Optional(ChangeHistoryReadPosition), String }, { Optional(ChangeHistoryObjectIds) }), get_latest_change_number = Function({}, { Number }) }
+--: ChangeHistoryReader = { read_object_ids_written_by_changes = Function({ Optional(ChangeHistoryReadPosition), String }, { Optional(ChangeHistoryObjectIds) }), get_latest_change_number = Function({}, { Number }) }
+--: extends(StoreManager, ChangeHistoryReader)
+--: ChangeHistoryReadPosition = { next_read_change_number = Number, next_read_byte_offset = Number, next_read_context_object_number = Number }
+--: ChangeHistoryObjectIds = { changed_object_ids = List(String), following_change_history_position = ChangeHistoryReadPosition }
 --: StoreOptions = { library = c_sqlite.Library, memory = memories.Memory, path = String, random_bytes = Function({ Number }, { String }), now_unix_seconds = Function({}, { Number }),
 --:     content_files = Optional(content_files.ContentFiles), now_ms = Function({}, { Number }), log = Function({ String }, {}), schedule_processing = Optional(Function({}, {})), store_worker = Optional(StoreWorker) }
 --: is_data_type(StoreOptions)
@@ -761,7 +775,7 @@ local function run_or_queue_change(scope, undo_name, create_encoded_description,
 					current_authors[database], has_started = scope.author, true
 					run_change()
 					new_change.encoded_description = create_encoded_description()
-				end, { has_waited = has_waited, max_run_ms = max_run_ms })
+				end, { has_waited = has_waited or scope.does_not_wait_to_write == true, max_run_ms = max_run_ms })
 			end
 			return is_done and "done" or "waiting"
 		end)
@@ -1310,6 +1324,13 @@ function create_stored_object(scope, id)
 			end)
 			return statements
 		end,
+		is_field_fixed_by_user_statement = function(field)
+			get_encoded_value(scope, id, field)
+			local database = scope.database
+			local object_number, field_number = database:find_object_number(id), database:find_name_number(field)
+			if scope.author.program == "" or not object_number or not field_number then return false end
+			return database:get_statement_value(object_number, field_number, 0, 0, nil) ~= nil
+		end,
 		structured_data = function(field) return decode_structured_data_for_scope(scope, get_encoded_value(scope, id, field), read_referenced_object) end,
 		set_structured_data = function(field, structured_data)
 			if structured_data == nil then return write_value(scope, id, field, nil, record_encoding.ENCODED_NULL) end
@@ -1634,15 +1655,24 @@ function M.open(options)
 		content_storage = files, queue_content = queue_content }
 	--: is(shared_state, SharedState)
 	user_scope = { database = database, shared_state = shared_state, issued_records = issued_records, author = USER_AUTHOR, root_id = nil, as_of_change = nil }
+	local function create_author_copy(author)
+		--: is(author, Author)
+		--: returns(Author)
+		if author.program == "" or author.program:find("\0", 1, true) then error("a program needs a name", 0) end
+		if not record_encoding.is_utf8(author.program .. "\n" .. author.version) then error("not a name: it isn't UTF-8", 0) end
+		-- Copied, so nobody can change the author afterward.
+		return { program = author.program, version = author.version }
+	end
 	return {
 		user_store = create_store({ database = database, shared_state = shared_state, issued_records = issued_records, author = USER_AUTHOR, root_id = nil, as_of_change = nil }),
 		create_program_store = function(author, object)
-			if author.program == "" or author.program:find("\0", 1, true) then error("a program needs a name", 0) end
-			if not record_encoding.is_utf8(author.program .. "\n" .. author.version) then error("not a name: it isn't UTF-8", 0) end
+			local program_author = create_author_copy(author)
 			local issued_object = object and issued_objects[object]
 			if object and not issued_object then error("this is no thing of this store", 0) end
-			-- Copied, so nobody can change the author afterward.
-			return create_store({ database = database, shared_state = shared_state, issued_records = issued_records, author = { program = author.program, version = author.version }, root_id = issued_object and issued_object.id, as_of_change = nil })
+			return create_store({ database = database, shared_state = shared_state, issued_records = issued_records, author = program_author, root_id = issued_object and issued_object.id, as_of_change = nil })
+		end,
+		create_program_store_that_never_waits_to_write = function(author)
+			return create_store({ database = database, shared_state = shared_state, issued_records = issued_records, author = create_author_copy(author), root_id = nil, as_of_change = nil, does_not_wait_to_write = true })
 		end,
 		detect_external_changes = function()
 			local has_changed = database:detect_external_changes()
@@ -1668,6 +1698,18 @@ function M.open(options)
 					end
 				end
 			end, on_complete)
+		end,
+		read_object_ids_written_by_changes = function(position, skipped_author_program_name)
+			local written_objects_part = database:read_object_numbers_written_by_changes(position and position.next_read_change_number or 1, position and position.next_read_byte_offset or 0, position and position.next_read_context_object_number or 0, skipped_author_program_name)
+			if not written_objects_part then return nil end
+			local ids = {}
+			--: is(ids, List(String))
+			for i, object_number in ipairs(written_objects_part.changed_object_numbers) do ids[i] = database:get_object_id(object_number) end
+			return { changed_object_ids = ids, following_change_history_position = { next_read_change_number = written_objects_part.following_change_number, next_read_byte_offset = written_objects_part.following_byte_offset, next_read_context_object_number = written_objects_part.following_context_object_number } }
+		end,
+		get_latest_change_number = function()
+			database.changes:record_read("*")
+			return database:get_last_change_number()
 		end,
 		import_file = function(path, on_complete) queue_content(files and files:create_incoming_name() or "", path, on_complete) end,
 		get_pending_import_count = function()

@@ -153,6 +153,7 @@ local SQL = {
 	maker = "select doing, undoes from changes where n = ?",
 	undone_by = "select undone_by from changes where n = ?",
 	wrote_since = "select n, wrote from changes where n > ? and n <= ? order by n limit ?",
+	wrote_part = "select n, substr(wrote, ?, ?), length(wrote), program from changes where n >= ? order by n limit 1",
 	until_time = "select n from changes where time <= ? order by n desc limit 1",
 	back = "select n from changes where doing = ? and undone = 0 order by n desc limit 1",
 	forth = "select n from changes where doing = ? and undone = 1 order by n limit 1",
@@ -1774,6 +1775,32 @@ function StoreDatabase:for_each_changed_object(after_change, last_change, max_co
 		return false
 	end)
 	return reached_change
+end
+
+-- Reads some of what changes wrote, from a position on: the change, how many bytes of it have been read, and the object of the last address
+-- read. Returns nil if there's nothing at or after the position. Otherwise the numbers of the objects, which can repeat, and the position
+-- after them. A change of the program skipped_program_name is passed over.
+--: ChangeHistoryObjectNumbers = { changed_object_numbers = List(Number), following_change_number = Number, following_byte_offset = Number, following_context_object_number = Number }
+local MAX_CHANGE_ADDRESS_PART_BYTES = 16384
+function StoreDatabase:read_object_numbers_written_by_changes(change_number, byte_offset, context_object_number, skipped_program_name)
+	--: is(change_number, Number); is(byte_offset, Number); is(context_object_number, Number); is(skipped_program_name, String)
+	--: returns(Optional(ChangeHistoryObjectNumbers))
+	local query = self:get_prepared_statement("wrote_part")
+	if not query:read_first_row({ byte_offset + 1, MAX_CHANGE_ADDRESS_PART_BYTES + record_encoding.MAX_ADDRESS_ENTRY_BYTES, change_number }) then return nil end
+	local found_change_number, part, whole_length, program_number = query:get_number(1) or 0, query:get_text_or_blob(2) or "", query:get_number(3) or 0, query:get_number(4) or 0
+	local object_numbers = {}
+	--: is(object_numbers, List(Number))
+	local written_objects_part = { changed_object_numbers = object_numbers, following_change_number = found_change_number + 1, following_byte_offset = 0, following_context_object_number = 0 }
+	--: is(written_objects_part, ChangeHistoryObjectNumbers)
+	if self:get_program_name(program_number) == skipped_program_name then return written_objects_part end
+	local read_bytes, last_object_number = record_encoding.for_each_object_in_address_part(part, MAX_CHANGE_ADDRESS_PART_BYTES, context_object_number, function(object_number)
+		--: is(object_number, Number)
+		object_numbers[#object_numbers + 1] = object_number
+	end)
+	if byte_offset + read_bytes < whole_length then
+		written_objects_part.following_change_number, written_objects_part.following_byte_offset, written_objects_part.following_context_object_number = found_change_number, byte_offset + read_bytes, last_object_number
+	end
+	return written_objects_part
 end
 
 -- Returns 0 if there is none.

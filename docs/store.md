@@ -43,7 +43,7 @@ The next time this version opens the store, or sees that another process wrote, 
 
 ## Access and undo
 
-A program gets `create_program_store(author, object)`: everything, or one thing and its parts. With a limited store it:
+A program gets `create_program_store(author, object)`: everything, or one thing and its parts. Work that nobody waits for can take `create_program_store_that_never_waits_to_write(author)` instead. With a limited store it:
 
 - reads, searches and changes only what is in it. Of things linked from it, it sees only the id, title and earlier titles;
 - sees the history of its things, but not the descriptions of other authors' changes;
