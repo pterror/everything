@@ -1,4 +1,4 @@
--- Repository(T): saves, reads, deletes and finds the values of one declared type (docs/stored_values.md). stored_values.store_repository keeps them in an object
+-- StoredValueRepository(T): saves, reads, deletes and finds the values of one declared type (docs/stored_values.md). stored_values.store_repository keeps them in an object
 -- store. stored_values.types_from_annotations generates, from the declaration of a type, its StoredValueType and the fields that conditions and orders are made of.
 --
 -- Also what a declaration is written with: each field of a stored type, also of the records inside one, is StoredUnderName("name", Type), and a type that gets
@@ -35,37 +35,37 @@ local property = require("search.property")
 
 -- The functions that write return whether the change is stored. If not, because another process is writing, it's stored later and they call
 -- on_complete, as stores.Store.change does. Reading before that gives the earlier state. Each write is one change, so none can be called inside another.
-local Repository = {} --: is_interface(Repository(T))
+local StoredValueRepository = {} --: is_interface(StoredValueRepository(T))
 -- Returns the id of the new value, which stays the same as long as the value exists.
-function Repository.add_stored_value(value, change_description_text, on_complete)
+function StoredValueRepository.add_stored_value(value, change_description_text, on_complete)
 	--: is(value, T); is(change_description_text, String); is(on_complete, Optional(stores.CompletionCallback))
 	--: returns(String, Boolean)
 end
 -- nil and nil if there is no value of this type with this id, also if it was deleted.
-function Repository.read_stored_value(stored_value_id)
+function StoredValueRepository.read_stored_value(stored_value_id)
 	--: is(stored_value_id, String)
 	--: returns(Optional(T), Optional(StoredValueProblem))
 end
 -- Writes only the fields that differ. A value of an earlier type is stored as this type from then on. Returns a problem, and writes nothing, if there is no
 -- such value. If the change had to wait, on_complete gets the problem as text.
-function Repository.replace_stored_value(stored_value_id, value, change_description_text, on_complete)
+function StoredValueRepository.replace_stored_value(stored_value_id, value, change_description_text, on_complete)
 	--: is(stored_value_id, String); is(value, T); is(change_description_text, String); is(on_complete, Optional(stores.CompletionCallback))
 	--: returns(Boolean, Optional(StoredValueProblem))
 end
-function Repository.delete_stored_value(stored_value_id, change_description_text, on_complete)
+function StoredValueRepository.delete_stored_value(stored_value_id, change_description_text, on_complete)
 	--: is(stored_value_id, String); is(change_description_text, String); is(on_complete, Optional(stores.CompletionCallback))
 	--: returns(Boolean, Optional(StoredValueProblem))
 end
 -- The keys of the list are the ids of the values. Like all lists of a store, it can be incomplete at first and follows later changes.
-function Repository.find_stored_values(stored_value_query)
+function StoredValueRepository.find_stored_values(stored_value_query)
 	--: is(stored_value_query, StoredValueQuery(T))
 	--: returns(query_results.QueryResult)
 end
 -- Brings the converted values of earlier types into the indexes, at most so many at a time. Returns whether to call it again soon. The composition root calls
 -- it at the start and after other processes have written. Until it returns false, searching and sorting can miss values of earlier types.
-function Repository.index_converted_stored_values(max_converted_value_count)
+function StoredValueRepository.index_converted_stored_values(max_converted_value_count)
 	--: is(max_converted_value_count, Number)
 	--: returns(Boolean)
 end
 
-return { Repository = Repository }
+return { StoredValueRepository = StoredValueRepository }

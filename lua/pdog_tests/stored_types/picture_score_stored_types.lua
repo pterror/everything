@@ -7,8 +7,8 @@ local stored_value_fields = require("stored_values.stored_value_fields")
 
 local M = {}
 
---: PictureScoreStoredFields = { rated_picture = stored_value_fields.StoredLinkField(declarations.PictureScore), score_out_of_ten = stored_value_fields.StoredNumberField(declarations.PictureScore), rating_remark = stored_value_fields.StoredTextField(declarations.PictureScore) }
-local picture_score_stored_fields = { rated_picture = stored_value_fields.create_stored_link_field("picture_rating.rated_picture"), score_out_of_ten = stored_value_fields.create_stored_number_field("picture_score.out_of_ten"), rating_remark = stored_value_fields.create_stored_text_field("picture_rating.remark") }
+--: PictureScoreStoredFields = { scored_picture = stored_value_fields.StoredLinkField(declarations.PictureScore), score_out_of_ten = stored_value_fields.StoredNumberField(declarations.PictureScore), score_remark = stored_value_fields.StoredTextField(declarations.PictureScore) }
+local picture_score_stored_fields = { scored_picture = stored_value_fields.create_stored_link_field("picture_rating.rated_picture"), score_out_of_ten = stored_value_fields.create_stored_number_field("picture_score.out_of_ten"), score_remark = stored_value_fields.create_stored_text_field("picture_rating.remark") }
 --: is(picture_score_stored_fields, PictureScoreStoredFields)
 M.picture_score_stored_fields = picture_score_stored_fields
 
@@ -17,9 +17,9 @@ local function encode_stored_picture_score(value)
 	--: returns(Map(String, stored_value_repository.StoredFieldContent))
 	local contents = {}
 	--: is(contents, Map(String, stored_value_repository.StoredFieldContent))
-	contents["picture_rating.rated_picture"] = stored_field_contents.create_link_field_content(value.rated_picture)
+	contents["picture_rating.rated_picture"] = stored_field_contents.create_link_field_content(value.scored_picture)
 	contents["picture_score.out_of_ten"] = stored_field_contents.create_number_field_content(value.score_out_of_ten)
-	local field_3 = value.rating_remark
+	local field_3 = value.score_remark
 	if field_3 ~= nil then contents["picture_rating.remark"] = stored_field_contents.create_text_field_content(field_3) end
 	return contents
 end
@@ -43,13 +43,13 @@ local function decode_stored_picture_score(fields)
 		local present_3 = data_3
 		field_3 = present_3
 	end
-	local decoded = { rated_picture = field_1, score_out_of_ten = field_2, rating_remark = field_3 }
+	local decoded = { scored_picture = field_1, score_out_of_ten = field_2, score_remark = field_3 }
 	--: is_whole(decoded, declarations.PictureScore)
 	return decoded, nil
 end
 
 local picture_score_stored_type = { stored_type_name = "picture_score", stored_field_declarations = { { declared_stored_field_name = "picture_rating.rated_picture", declared_storage_kind = "link" }, { declared_stored_field_name = "picture_score.out_of_ten", declared_storage_kind = "number" }, { declared_stored_field_name = "picture_rating.remark", declared_storage_kind = "text" } }, encode_stored_value = encode_stored_picture_score,
-	decode_stored_fields = decode_stored_picture_score, earlier_stored_type_conversions = {}, conversion_source_hash = "f38b7c9f5b790e5e" }
+	decode_stored_fields = decode_stored_picture_score, earlier_stored_type_conversions = {}, conversion_source_hash = "1d9d3be2525868dd" }
 --: is(picture_score_stored_type, stored_value_repository.StoredValueType(declarations.PictureScore))
 M.picture_score_stored_type = picture_score_stored_type
 

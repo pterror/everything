@@ -1,4 +1,4 @@
--- Repository(T) over an object store (object_store.store). A value is an object whose `kind` is the stored name of its type, and each field of the type is a
+-- StoredValueRepository(T) over an object store (object_store.store). A value is an object whose `kind` is the stored name of its type, and each field of the type is a
 -- field of the object under its stored name (docs/stored_values.md).
 local stored_field_contents = require("stored_values.stored_field_contents")
 --: local stored_value_repository = require("stored_values.stored_value_repository")
@@ -110,7 +110,7 @@ end
 function M.create_object_store_repository(value_store, run_store_change, conversion_store, stored_value_type)
 	--: is(value_store, stores.Store); is(run_store_change, Function({ List(stores.DescriptionPart), Function({}, {}), Optional(stores.CompletionCallback) }, { Boolean }))
 	--: is(conversion_store, stores.Store); is(stored_value_type, stored_value_repository.StoredValueType(T))
-	--: returns(stored_value_repository.Repository(T))
+	--: returns(stored_value_repository.StoredValueRepository(T))
 	local type_name, declarations = stored_value_type.stored_type_name, stored_value_type.stored_field_declarations
 	local current_names = create_stored_field_name_set(declarations)
 	local type_names, earlier_type_names, conversions_by_type_name = { type_name }, {}, {}
@@ -341,7 +341,7 @@ function M.create_object_store_repository(value_store, run_store_change, convers
 			return false
 		end,
 	}
-	--: is(repository, stored_value_repository.Repository(T))
+	--: is(repository, stored_value_repository.StoredValueRepository(T))
 	return repository
 end
 

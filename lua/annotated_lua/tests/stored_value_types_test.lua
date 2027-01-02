@@ -1,5 +1,5 @@
 -- stored_value_types_test.lua: what the checker refuses of the conditions and orders of a stored type (docs/stored_values.md), checked against the generated
--- fields and Repository(T) of this repository. The standard input lists its Lua files, each followed by a zero byte.
+-- fields and StoredValueRepository(T) of this repository. The standard input lists its Lua files, each followed by a zero byte.
 local outside = ...
 local checker = require("annotated_lua.checker")
 local repository = require("pdog.conventions")
@@ -13,7 +13,7 @@ local score_types = require("pdog_tests.stored_types.picture_score_stored_types"
 --: local picture_rating = require("pdog_tests.stored_types.picture_rating")
 
 local function use_ratings(ratings)
-	--: is(ratings, stored_value_repository.Repository(picture_rating.PictureRating))
+	--: is(ratings, stored_value_repository.StoredValueRepository(picture_rating.PictureRating))
 	--: returns()
 	local fields, score_fields = rating_types.picture_rating_stored_fields, score_types.picture_score_stored_fields
 ]]
@@ -37,7 +37,7 @@ local CASES = {
 	{ "an order by a flag", "ratings.find_stored_values({ requested_value_order = fields.is_favorite_picture.ascending_number_order })", "no field 'ascending_number_order'" },
 	{ "a condition of another type", "ratings.find_stored_values({ required_value_conditions = { score_fields.score_out_of_ten.number_field_equals(1) } })", "PictureScore" },
 	{ "an order of another type", "ratings.find_stored_values({ requested_value_order = score_fields.score_out_of_ten.ascending_number_order })", "PictureScore" },
-	{ "a negated condition of another type", "ratings.find_stored_values({ required_value_conditions = { stored_value_fields.negate_stored_value_condition(score_fields.rating_remark.text_field_is_present()) } })", "PictureScore" },
+	{ "a negated condition of another type", "ratings.find_stored_values({ required_value_conditions = { stored_value_fields.negate_stored_value_condition(score_fields.score_remark.text_field_is_present()) } })", "PictureScore" },
 	{ "a value of another type", "ratings.add_stored_value({ rated_picture = nil, score_out_of_ten = 1 }, \"\")", "" },
 }
 

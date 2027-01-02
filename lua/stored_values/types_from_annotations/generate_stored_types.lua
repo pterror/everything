@@ -1,4 +1,4 @@
--- Generates, from the declarations of a module, what stored_values.stored_value_repository.Repository(T) needs of each of its stored types: the reading,
+-- Generates, from the declarations of a module, what stored_values.stored_value_repository.StoredValueRepository(T) needs of each of its stored types: the reading,
 -- which checks the data, the writing, and the fields that conditions and orders are made of. The type checker checks the generated module like other code,
 -- so a declaration that changed without it being generated again is an error.
 --

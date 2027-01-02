@@ -16,7 +16,7 @@ This is the relational model, in the store that exists.
 - **The store has one more kind of value: structured data**, made of lists, records, text, numbers, booleans, and references to objects and contents. Formatted text is such a value, and so is an action with its arguments.
   - The store finds the references in it, so links to a note, erasing and unused contents work as for other fields.
   - A reference is written from an object that the store handed out and read as one. Knowing an id still gives no access.
-- **Each type has a repository**: save, delete, find those about a thing, find by conditions. It's one generic interface, `Repository(T)`. Code gets the repository of the type that it needs and not the store.
+- **Each type has a repository**: save, delete, find those about a thing, find by conditions. It's one generic interface, `StoredValueRepository(T)`. Code gets the repository of the type that it needs and not the store.
 - **A table is one object, and its rows aren't objects.** They are in a storage that suits it, such as a database file of its own, as a table can have a billion of them ([calculations.md](calculations.md)). Each row has a key that stays
   the same, so that something can refer to it.
 - **Fields exist at runtime**, as settled for interfaces. A condition or an order is made from a field, so its type is checked and the store can use its index.
@@ -53,6 +53,7 @@ A declaration gives each type and field its name in the store. `lua/pdog_tests/s
 - `bin/luajit lua/stored_values/types_from_annotations/write_stored_types.lua <module>` writes `<module>_stored_types.lua` beside it: the reading and writing of the type, and its fields, such as `picture_rating_stored_fields.star_count.number_field_is_at_least(3)`. Without a module it rewrites all of them; `all.lua` fails if one is outdated.
 - The composition root makes the repository with `stored_values.object_store_repository`, which gets the store to read and write, the `change` of it or of an undo history, and a store of the program "stored type conversion".
 - The checker refuses a condition or an order on a field that the type doesn't have, with a value of another type, or made from the fields of another type.
+- A new version of a type keeps the stored name of a field that keeps its value, but its declaration needs another name in the code, as a member name is declared once (`scored_picture` for `picture_rating.rated_picture`).
 - All conditions of a query have to hold, and there's at most one order. `match_any_stored_value_condition` and `negate_stored_value_condition` combine conditions, but the index can't narrow those down, so on their own they check every value of the type.
 - Yes-or-no fields can't be sorted by, and fields with file contents have no conditions.
 
@@ -98,7 +99,7 @@ What is shown for a copy but was said about the original says so. Editing it the
 ## Order of work
 
 1. Structured data with references in the store.
-2. Types with fields at runtime, the generated reading and writing, and `Repository(T)`.
+2. Types with fields at runtime, the generated reading and writing, and `StoredValueRepository(T)`.
 3. Notes, with formatted text as the first large value.
 4. What people say about files, with columns and filters. `search.property` and writing extended attributes end here. What is stored today stays readable.
 5. Actions in the history ([backlog.md](backlog.md), "Automation and putting programs together").
