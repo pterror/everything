@@ -36,8 +36,8 @@ local M = {}
 
 local KIND = "folders.folder.Folder"
 -- Of a window's state, what is the window's and not the shown thing's.
-local OF_WINDOW = { "session", "place", "w", "h", "preview_grew" } --: is(OF_WINDOW, List(String))
-local NOT_KEPT = { steps = true, visits = true, through = true, session = true, place = true, w = true, h = true, preview_grew = true } --: is(NOT_KEPT, Set(String))
+local OF_WINDOW = { "session", "place", "w", "h", "preview_grew", "tab_settings" } --: is(OF_WINDOW, List(String))
+local NOT_KEPT = { steps = true, visits = true, through = true, session = true, place = true, w = true, h = true, preview_grew = true, tab_settings = true } --: is(NOT_KEPT, Set(String))
 
 --: local Json = json.Json
 --: local Own = thing_window.ResourceWindow

@@ -209,6 +209,39 @@ function M.for_each_address(encoded_addresses, callback)
 	end
 end
 
+-- No number in an address is longer.
+local MAX_ENTRY_BYTES = 32
+
+-- Like for_each_address, but only the objects, and for a part of what a change wrote, so that it can be read in several calls. Stops before the
+-- first entry that begins after max_read_bytes, so the part has to be MAX_ENTRY_BYTES longer than that unless it's the end.
+-- previous_object_number: What the call for the preceding part returned, 0 for the first. Returns the number of bytes read, and the object
+-- of the last address.
+M.MAX_ADDRESS_ENTRY_BYTES = MAX_ENTRY_BYTES
+function M.for_each_object_in_address_part(encoded_addresses_part, max_read_bytes, previous_object_number, callback)
+	--: is(encoded_addresses_part, String)
+	--: is(max_read_bytes, Number); is(previous_object_number, Number)
+	--: is(callback, Function({ Number }, {}))
+	--: returns(Number, Number)
+	local start, object_number, last_reported = 1, previous_object_number, nil
+	--: is(last_reported, Optional(Number))
+	while start <= #encoded_addresses_part and start <= max_read_bytes do
+		local first
+		first, start = decode_leb128(encoded_addresses_part, start)
+		if first == 0 then
+			object_number, start = decode_leb128(encoded_addresses_part, start)
+		else
+			local _
+			_, start = decode_leb128(encoded_addresses_part, start)
+			_, start = decode_leb128(encoded_addresses_part, start)
+			if object_number ~= last_reported then
+				last_reported = object_number
+				callback(object_number)
+			end
+		end
+	end
+	return start - 1, object_number
+end
+
 -- Returns the length of the common prefix of two texts, or of their common suffix if from_end, but at most max_count.
 local function count_common_bytes(a, b, max_count, from_end)
 	--: is(a, String); is(b, String)

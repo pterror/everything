@@ -54,6 +54,7 @@ end
 
 -- The sharing of the app. grants: by device, what it was given (pdog.sharing). Returns connect(device) -> what the device can ask of the computer.
 local function share_as_the_app_does(world, disk, grants)
+	local settings_without_values = { fields = function() return {} end, follow = function() return function() end end, change = function() end }
 	local program_folder = world.directory()
 	local function nothing() end
 	local function none() return {} end
@@ -69,7 +70,7 @@ local function share_as_the_app_does(world, disk, grants)
 	end }
 	local tools = world.tools
 	local options = { character_names = nothing, log = nothing, state = program_folder.path, source = support.root, home = world.home, saving = { read = nothing, replace = nothing },
-		settings = { follow = nothing, fields = none }, look = { get_theme = none }, reach = resource_addresses, types = {}, disk = disk, trash = {}, models = {},
+		settings = { follow = nothing, fields = none }, settings_for_everything = settings_without_values, list_settings_documents_of_computer = function() return {} end, device_settings = { get_settings_of_device = function() return settings_without_values end, get_settings_of_this_device = function() return settings_without_values end }, look = { get_theme = none }, reach = resource_addresses, types = {}, disk = disk, trash = {}, models = {},
 		ways = { metadata = { property_reader = {} }, cropping = {}, pixels_of = nothing, peaks_of = nothing, spectrograms = {} },
 		coloring = { colorer = {}, outliner = {} }, schemas = {}, sources = { readings = none, notes = none }, notebook_folders = none, index_of = nothing,
 		browser_origin_ports = { claim_port = nothing }, container_formats = formats_of_app(world) }
@@ -161,7 +162,7 @@ T["a device opens archives in what is shared with it, and nothing outside by pat
 		local folder = create_folders(world)
 		for link_name, target in pairs({ relative_folder_link = "../outside", absolute_folder_link = folder.path .. "/outside", ["relative_link.rpa"] = "../outside/secret.rpa", ["absolute_link.rpa"] = folder.path .. "/outside/secret.rpa",
 			["sub/parent_link"] = "../.." }) do run_command("ln", "-s", target, folder.path .. "/shared/" .. link_name) end
-		local connection = share_as_the_app_does(world, disk, { reader = sharings.serialize_share_grant(folder.path .. "/shared", false) })("reader")
+		local connection = share_as_the_app_does(world, disk, { reader = sharings.serialize_share_grant(folder.path .. "/shared", false, false) })("reader")
 		assert_listed(connection, archive_folder_address("/game.rpa"), "script.rpy")
 		assert_listed(connection, archive_folder_address("/sub/deeper.rpa"), "a")
 		eq(connection.content(archive_folder_address("/game.rpa") .. "/list/script.rpy/file"), "label start:")
@@ -180,7 +181,7 @@ T["a device that was given one file opens no other"] = function()
 	with_world(function(world, disk)
 		local folder = create_folders(world)
 		folder.write("shared/neighbor.rpa", renpy_archive({ { "hidden/secret_name.txt", "the secret" } }))
-		local connection = share_as_the_app_does(world, disk, { reader = sharings.serialize_share_grant(folder.path .. "/shared/game.rpa", false) })("reader")
+		local connection = share_as_the_app_does(world, disk, { reader = sharings.serialize_share_grant(folder.path .. "/shared/game.rpa", false, false) })("reader")
 		assert_listed(connection, archive_folder_address("/game.rpa"), "script.rpy")
 		assert_refused(connection, archive_folder_address("/neighbor.rpa"), "hidden")
 		assert_refused(connection, archive_folder_address("/sub/deeper.rpa"), "a")
@@ -190,7 +191,7 @@ end
 T["a device copies nothing with the folder of another device, or with one it made up"] = function()
 	with_world(function(world, disk)
 		local folder = create_folders(world)
-		local connect = share_as_the_app_does(world, disk, { first = sharings.serialize_share_grant(folder.path .. "/other", true), second = sharings.serialize_share_grant(folder.path .. "/shared", true) })
+		local connect = share_as_the_app_does(world, disk, { first = sharings.serialize_share_grant(folder.path .. "/other", true, false), second = sharings.serialize_share_grant(folder.path .. "/shared", true, false) })
 		local first, second = connect("first"), connect("second")
 		local folder_of_first = archive_folder_address("/other.rpa")
 		assert_listed(first, folder_of_first, "private")
@@ -223,7 +224,7 @@ T["names and links in an archive lead nowhere outside, and a copy makes no link 
 		run_command("chmod", "755", packed .. "/d/program")
 		for link_name, target in pairs({ inside_link = "program", relative_outside = "../../../outside", absolute_outside = folder.path .. "/outside" }) do run_command("ln", "-s", target, packed .. "/d/" .. link_name) end
 		run_command("tar", "-C", packed, "-cf", folder.path .. "/shared/links.tar", "d")
-		local connection = share_as_the_app_does(world, disk, { writer = sharings.serialize_share_grant(folder.path .. "/shared", true) })("writer")
+		local connection = share_as_the_app_does(world, disk, { writer = sharings.serialize_share_grant(folder.path .. "/shared", true, false) })("writer")
 		for _, link_name in ipairs({ "relative_outside", "absolute_outside" }) do
 			local through_link = archive_folder_address("/links.tar") .. "/list/d/list/" .. link_name
 			assert_refused(connection, through_link, "secret.rpa")
@@ -247,7 +248,7 @@ T["a device that can only read writes nothing"] = function()
 	with_world(function(world, disk)
 		local folder = create_folders(world)
 		local before = list_tree(folder.path .. "/shared")
-		local connection = share_as_the_app_does(world, disk, { reader = sharings.serialize_share_grant(folder.path .. "/shared", false) })("reader")
+		local connection = share_as_the_app_does(world, disk, { reader = sharings.serialize_share_grant(folder.path .. "/shared", false, false) })("reader")
 		eq(connection.root_names.files, nil)
 		eq(connection.root_names.removed, nil)
 		eq(connection.root_names.edits, nil)

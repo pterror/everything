@@ -51,6 +51,7 @@ local spectrograms_codec = require("audio_analysis.spectrogram_images_codec")
 local waveforms_codec = require("audio_analysis.waveforms_codec")
 local unknown = require("pdog.viewers.fallback")
 local way = require("pdog.viewer")
+--: local viewing_settings = require("pdog.viewers.settings")
 local files = require("files.file")
 local in_page = require("browser_client.javascript_modules")
 local playing = require("browser_client.playing")
@@ -60,9 +61,9 @@ local seens = require("pdog.theme")
 
 local M = {}
 
---: Options = { browser = browsers.Window, shared_folder_address = String, parts = in_page.Parts, side = carried.Endpoint, buffers = Function({}, { asking.Buffers }), reach = reaching.ResourceClient, file_of = Function({ thing.Resource }, { files.File }), seen = Function({ Optional(String), Optional(String), Optional(Number) }, { seens.Theme }), blank = pixel_images.PixelImage, can_change = Boolean, has_models = Boolean, linked = Function({ String, String }, { Optional(String) }), view_of = Function({ String }, { Optional(String) }), types = described.TypeDescriptions, now_ms = Function({}, { Number }), log = Function({ String }, {}),
+--: Options = { settings_viewers = List(way.Viewer), browser = browsers.Window, shared_folder_address = String, parts = in_page.Parts, side = carried.Endpoint, buffers = Function({}, { asking.Buffers }), reach = reaching.ResourceClient, file_of = Function({ thing.Resource }, { files.File }), seen = Function({ Optional(String), Optional(String), Optional(Number) }, { seens.Theme }), blank = pixel_images.PixelImage, can_change = Boolean, has_models = Boolean, linked = Function({ String, String }, { Optional(String) }), view_of = Function({ String }, { Optional(String) }), types = described.TypeDescriptions, now_ms = Function({}, { Number }), log = Function({ String }, {}),
 --:   sound = playing_here.Sound }
---: is_data_type(Options)
+--: is_data_type(Options); extends(Options, viewing_settings.SettingsViewersDependency)
 
 -- What the computer has under this name, for all who ask for it, once it's there.
 local function coming(name, kind, side, log)
@@ -230,6 +231,7 @@ function M.new(o, told)
 		ways[#ways + 1] = derived.ahead(also.new(text_way, { alternative_views = { card, chat }, return_action_id = "as_text" }), { json = true, jsonl = true })
 		-- After the text view, so that a text isn't tried as an archive each time it opens.
 		ways[#ways + 1] = o.parts.create_archive_viewer(o.shared_folder_address, folder_way)
+		for _, settings_viewer in ipairs(o.settings_viewers) do ways[#ways + 1] = settings_viewer end
 		ways[#ways + 1] = unknown()
 		told(ways, "")
 	end)

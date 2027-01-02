@@ -12,6 +12,7 @@ local app_folders = require("files.app_folders")
 local browser_origin_ports = require("pdog.browser_origin_ports")
 local video_readers = require("video.video_reader")
 local font_readers = require("font.font_reader")
+local shared_addresses = require("pdog.shared_address_translation")
 local streams = require("net.streams")
 local abilities = require("computer.platform_interface")
 local described = require("web.type_descriptions")
@@ -36,6 +37,7 @@ local tiles_of = require("image.tiles")
 local names = require("unicode.character_names")
 local note_files = require("pdog.note_files")
 local open_text = require("pdog.open_text")
+local layered_settings = require("pdog.layered_settings")
 local own_settings = require("pdog.settings")
 local file_search = require("pdog.file_search")
 local reaching = require("pdog.resource_client")
@@ -54,6 +56,10 @@ local starting_ways = require("pdog.startup.viewers")
 local thing = require("pdog.resource")
 local trashes = require("files.trash")
 local web_page = require("pdog.web_page")
+local serving_settings_documents = require("pdog.serving_settings_documents")
+local settings_documents_codec = require("pdog.settings_documents_for_device_codec")
+--: local cascades = require("pdog.settings_cascade")
+--: local device_settings_files = require("pdog.startup.device_settings")
 local written_of = require("image.encoded_image_cache")
 local zip_format = require("files.formats.zip")
 
@@ -65,6 +71,9 @@ local zip_format = require("files.formats.zip")
 --:   home = String,
 --:   saving = savings.SaveQueue,
 --:   settings = own_settings.Settings,
+--:   settings_for_everything = own_settings.Settings,
+--:   list_settings_documents_of_computer = Function({}, { List(cascades.SettingsDocument) }),
+--:   device_settings = device_settings_files.DeviceSettingsFiles,
 --:   look = looks.Looks,
 --:   reach = reaching.ResourceClient,
 --:   types = described.TypeDescriptions,
@@ -80,7 +89,7 @@ local zip_format = require("files.formats.zip")
 --:   browser_origin_ports = browser_origin_ports.BrowserOriginPorts,
 --:   container_formats = List(insides.ContainerFormat),
 --: }
---: is_data_type(Options)
+--: is_data_type(Options); extends(Options, own_settings.SettingsForEverythingDependency); extends(Options, serving_settings_documents.SettingsDocumentsOfComputerDependency)
 
 -- The folder at a path below another one, looked up each time it's used. Links are followed only within that one (folders.path_lookup), so
 -- a path that a device names can't lead out of what is shared with it.
@@ -218,16 +227,27 @@ return function(o, file_system, memory_allocator, event_loop, get_current_unix_s
 			end }
 		end
 		local path = sharings.path_from_share_grant(gives)
+		-- folder_path: what is shared, or the folder of a single shared file. file_name: nil: all that is in the folder.
+		local function create_settings_access(folder_path, file_name)
+			--: is(folder_path, String); is(file_name, Optional(String))
+			--: returns(web_page.CreateDeviceSettingsAccess)
+			return function(background_picture_name_from_path)
+				local address_translation = shared_addresses.create_shared_address_translation({ address_resource_client = reach, shared_folder_path = folder_path, address_of_shared_folder = web_page.SHARED_FOLDER_ADDRESS, only_file_name = file_name })
+				return serving_settings_documents.create_device_settings_access({ settings_for_everything = o.settings_for_everything, list_settings_documents_of_computer = o.list_settings_documents_of_computer, settings_of_device = o.device_settings.get_settings_of_device(device),
+					can_change_settings_for_everything = sharings.may_change_settings(now, gives, is_private), address_key_from_path = address_translation.find_address_of_path, path_from_address_key = address_translation.find_path_of_address,
+					background_picture_name_from_path = background_picture_name_from_path, response_event_loop = event_loop })
+			end
+		end
 		local kind = path and file_system.find_file_type(path)
 		local place, name = (path or ""):match("^(.*)/([^/]+)$")
 		if path and kind == "dir" then
 			local own = limited(disk.get_folder(path), path, false)
-			return { folder = own.folder, archive_opener = create_archive_opener_for_shared_folder(own), name = name or "/", notebooks = notebooks_in(path, name or "/", false), can_change = change ~= nil, files = own.files, removed = own.removed, edits = edits_of(own), models = models_of(own, false), fonts = fonts_of(own), waveforms = waveforms_of(own), spectrograms = spectrograms_of(own), documents = documents_of(own) }
+			return { folder = own.folder, create_device_settings_access = create_settings_access(path, nil), archive_opener = create_archive_opener_for_shared_folder(own), name = name or "/", notebooks = notebooks_in(path, name or "/", false), can_change = change ~= nil, files = own.files, removed = own.removed, edits = edits_of(own), models = models_of(own, false), fonts = fonts_of(own), waveforms = waveforms_of(own), spectrograms = spectrograms_of(own), documents = documents_of(own) }
 		end
 		if kind == "file" and name and place then
 			if place == "" then place = "/" end
 			local own = limited(require("folders.single_entry_folder")(disk.get_folder(place), name), place, true)
-			return { folder = own.folder, archive_opener = create_archive_opener_for_shared_folder(own), can_change = change ~= nil, edits = edits_of(own), models = models_of(own, true), fonts = fonts_of(own), waveforms = waveforms_of(own), spectrograms = spectrograms_of(own), documents = documents_of(own), name = "Shared", notebooks = notebooks_in(place, "Shared", true), shows = thing.in_folder(reach, "", name) }
+			return { folder = own.folder, create_device_settings_access = create_settings_access(place, name), archive_opener = create_archive_opener_for_shared_folder(own), can_change = change ~= nil, edits = edits_of(own), models = models_of(own, true), fonts = fonts_of(own), waveforms = waveforms_of(own), spectrograms = spectrograms_of(own), documents = documents_of(own), name = "Shared", notebooks = notebooks_in(place, "Shared", true), shows = thing.in_folder(reach, "", name) }
 		end
 		return nil, (name or "The shared item") .. " no longer exists."
 	end
@@ -255,8 +275,22 @@ return function(o, file_system, memory_allocator, event_loop, get_current_unix_s
 		if not script then return nil, "Can't build the web page." end
 		local tiles_now = tiles or making_tiles.create_tile_reader({ event_loop = tools, open_image = open_picture, encoded_image_cache = new_written() })
 		tiles = tiles_now
+		local connected_devices = devices
+		local function keep_devices(new_devices)
+			--: is(new_devices, List(devices_of.Device))
+			--: returns()
+			local is_connected = {} --: is(is_connected, Set(String))
+			for _, device in ipairs(new_devices) do is_connected[device.id] = true end
+			local removed_device_ids = {} --: is(removed_device_ids, List(String))
+			for _, device in ipairs(connected_devices) do if not is_connected[device.id] then removed_device_ids[#removed_device_ids + 1] = device.id end end
+			o.device_settings.remove_settings_of_devices(removed_device_ids)
+			-- The registry goes on changing its own list.
+			connected_devices = {}
+			for i, device in ipairs(new_devices) do connected_devices[i] = device end
+			keep(new_devices)
+		end
 		local function serve_page()
-			return web_page.serve({ create_resource_opener_json_codec = require("pdog.resource_opener_codec").Opener, file_byte_range_codec = require("files.file_codec").Range(require("web.codec").DATA_ONLY_ENDPOINT), file_json_codec = require("files.file_codec").File(require("web.codec").DATA_ONLY_ENDPOINT), web = web_server, port = now.port, places = now.listen, bases = bases, devices = devices, keep = keep, begin = function(gives, device, is_private) return begin_shared(now, gives, device, is_private) end, search = function(one, shared)
+			return web_page.serve({ create_device_settings_access_json_codec = settings_documents_codec.DeviceSettingsAccess, create_resource_opener_json_codec = require("pdog.resource_opener_codec").Opener, file_byte_range_codec = require("files.file_codec").Range(require("web.codec").DATA_ONLY_ENDPOINT), file_json_codec = require("files.file_codec").File(require("web.codec").DATA_ONLY_ENDPOINT), web = web_server, port = now.port, places = now.listen, bases = bases, devices = devices, on_device_replaced = o.device_settings.copy_settings_to_device, keep = keep_devices, begin = function(gives, device, is_private) return begin_shared(now, gives, device, is_private) end, search = function(one, shared)
 				local others, places = reading_sources(), shared_notebooks.new(tools, reach, one, shared)
 				local look = looking.new({ tools = tools, reach = reach, types = types, roots = places.roots, read_properties = nil, index = function(path) return o.index_of(path) end })
 				for _, source in ipairs(note_sources({ folders = places.folders, look = look, has_texts = function()
@@ -267,7 +301,7 @@ return function(o, file_system, memory_allocator, event_loop, get_current_unix_s
 			end, tiles = tiles_now, colors = require("pdog.coloring_texts")(coloring.colorer, assert(coloring.outliner, "sharing needs an outliner"), tools),
 				boards = function(side) return require("pdog.reading_boards")({ tools = { now_ms = event_loop.now_ms, schedule = event_loop.schedule, collect_for = collect_garbage_for_ms }, side = side, readers = require("pdog.startup.board_codecs")({ now_ms = event_loop.now_ms, schedule = event_loop.schedule, now_unix_seconds = get_current_unix_seconds, random_bytes = generate_random_bytes }) }) end,
 				helping = require("pdog.helping_texts")(require("pdog.device_helpers")(tools, { settings = o.schemas.settings, list = listed_schemas, kept = read_kept_schema }), tools), script = script,
-				look = settings.fields, background = function(path)
+				background = function(path)
 					if path:sub(1, 2) == "~/" then path = home .. path:sub(2) end
 					local place, name = path:match("^(.*)/([^/]+)$")
 					place = place == "" and "/" or place or "/"
@@ -285,7 +319,10 @@ return function(o, file_system, memory_allocator, event_loop, get_current_unix_s
 		return nil, port_error
 	end
 	local devices_path = state .. "/devices.json"
-	local sharing = sharings.new({ settings = settings, read_devices = function() return saving.read(devices_path) end, write_devices = function(text)
+	local sharing = nil --: is(sharing, Optional(sharings.Sharing))
+	-- The window for sharing tells itself where its changes went, as the person looks at that one.
+	local settings_changed_by_sharing_window = layered_settings.create_layered_settings({ settings_for_everything = o.settings_for_everything, settings_of_device = o.device_settings.get_settings_of_this_device(), show_changed_layer = function(layer_description) if sharing then sharing.show_changed_layer(layer_description) end end })
+	sharing = sharings.new({ settings = settings_changed_by_sharing_window, read_devices = function() return saving.read(devices_path) end, write_devices = function(text)
 		saving.replace(devices_path, text, function(ok, trouble)
 			if not ok then log("Can't save which devices are connected: " .. (trouble or "unknown")) end
 		end)

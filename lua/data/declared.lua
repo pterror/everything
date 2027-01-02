@@ -14,8 +14,9 @@
 --     gone_with: a line of the same table; one that is set in a higher layer hides this line of the lower ones. unset: what people are told that counts if it isn't set
 --   Kinds of values: SWITCH, TEXT, COLOR (0xaarrggbb), number(least, most), whole(least, most), choice(choices), text(type, fits, must), list(kind, least, most), without the parts that aren't valid
 --
---   declared.read(read, layers, names, wrong, said) -> the record. layers: tables of the file; what is in a later one counts more. names: where they are in the file
+--   declared.read(read, layers, names, wrong, said, value_origins) -> the record. layers: tables of the file; what is in a later one counts more. names: where they are in the file
 --     wrong(why): told of what isn't valid, which doesn't count, and of names that aren't known; or nil. said: gets each value as people see it, by declared.path(names); or nil
+--     value_origins: gets where each value that is set comes from, by declared.path(names); or nil
 --   declared.type(read, known) -> the net.service_types Type with what can be there. known: lists of names that a declaration takes from at.known
 --   declared.rules(read), declared.over(under, over, rules) -> one table that reads like both as layers
 --   declared.applied(fields, changes) -> new fields. declared.at(fields, names) -> what is there, or nil. declared.fields_at(fields, names) -> the same for a table; {} if there is none
@@ -33,8 +34,10 @@ local M = {}
 -- is_one: it doesn't mix with the same table of a lower layer. gone_with: by line, the lines that hide it if a higher layer has them
 --: Rule = { is_one = Boolean, gone_with = Map(String, List(String)) }
 --: Rules = Map(String, Rule)
--- is_wrong: it should be a table in some layer, and isn't. inner: the sections in it
---: TableContext = { names = List(String), layers = List(Fields), is_wrong = Boolean, falls_back = Boolean, name_suggestions_by_list_name = Map(String, List(NameSuggestion)), declared = Set(String), inner = List(TableContext), fields = Optional(List(types.Field)), wrong = Optional(Function({ String }, {})), said = Optional(Map(String, String)), rules = Optional(Rules) }
+-- is_wrong: it should be a table in some layer, and isn't. inner: the sections in it. layer_indexes: of each of `layers`, which one it is in the list that was read
+--: TableContext = { names = List(String), layers = List(Fields), is_wrong = Boolean, falls_back = Boolean, name_suggestions_by_list_name = Map(String, List(NameSuggestion)), declared = Set(String), inner = List(TableContext), fields = Optional(List(types.Field)), wrong = Optional(Function({ String }, {})), said = Optional(Map(String, String)), rules = Optional(Rules), layer_indexes = List(Number), value_origins = Optional(Map(String, ValueOrigin)) }
+-- layer_index: in the list of layers that was read. line_names: the line of that layer that has the value, which can be another than that of the setting, such as `default`.
+--: ValueOrigin = { layer_index = Number, line_names = List(String) }
 --: function Setting(T) return { explicit_value = Optional(T), value = T, create_change = Function({ Optional(T) }, { Change }) } end
 --: function Entries(T) return { value = Map(String, T), create_change = Function({ String, Optional(T) }, { Change }) } end
 --: function NamedTables(T) return { names = List(String), get_table = Function({ String }, { T }), create_add_change = Function({ String }, { Change }), create_remove_change = Function({ String }, { Change }) } end
@@ -211,6 +214,14 @@ local function text_of(value)
 	return json.serialize(value)
 end
 
+-- layer_position: in at.layers.
+local function note_value_origin(at, name, layer_position, line_name)
+	--: is(at, TableContext); is(name, String); is(layer_position, Number); is(line_name, String)
+	--: returns()
+	local value_origins, layer_index = at.value_origins, at.layer_indexes[layer_position]
+	if value_origins and layer_index then value_origins[M.path(inner_names(at, name))] = { layer_index = layer_index, line_names = inner_names(at, line_name) } end
+end
+
 -- The value that is set, from the highest layer that has one.
 local function found(at, name, kind, more)
 	--: is(at, TableContext); is(name, String); is(kind, ValueType(T)); is(more, Optional(More(T)))
@@ -230,10 +241,14 @@ local function found(at, name, kind, more)
 		local layer = at.layers[i]
 		if not layer then break end
 		local own = line(layer, name, kind)
-		if own ~= nil then return own end
+		if own ~= nil then
+			note_value_origin(at, name, i, name)
+			return own
+		end
 		for _, other in ipairs(follows) do
 			local value = line(layer, other, kind)
 			if value ~= nil then
+				note_value_origin(at, name, i, other)
 				if adjusted then return adjusted(value, other) end
 				return value
 			end
@@ -287,21 +302,22 @@ end
 local function inside(at, name, is_one, falls_back)
 	--: is(at, TableContext); is(name, String); is(is_one, Boolean); is(falls_back, Boolean)
 	--: returns(TableContext)
-	local names, layers, wrong, rules = inner_names(at, name), {}, at.wrong, at.rules --: is(layers, List(Fields))
+	local names, layers, layer_indexes, wrong, rules = inner_names(at, name), {}, {}, at.wrong, at.rules --: is(layers, List(Fields)); is(layer_indexes, List(Number))
 	local is_wrong = false
-	for _, layer in ipairs(at.layers) do
+	for i, layer in ipairs(at.layers) do
 		local value = layer[name]
 		local fields = fields_of(value)
 		if fields then
-			if is_one then layers = {} end
+			if is_one then layers, layer_indexes = {}, {} end
 			layers[#layers + 1] = fields
+			layer_indexes[#layer_indexes + 1] = at.layer_indexes[i]
 		elseif value ~= nil then
 			is_wrong = true
 			if wrong then wrong(shown(names) .. " must be a table") end
 		end
 	end
 	if rules then rules[M.path(names)] = { is_one = is_one, gone_with = {} } end
-	return { names = names, layers = layers, is_wrong = is_wrong, falls_back = falls_back, name_suggestions_by_list_name = at.name_suggestions_by_list_name, declared = {}, inner = {}, fields = at.fields and {} or nil, wrong = wrong, said = at.said, rules = rules }
+	return { names = names, layers = layers, is_wrong = is_wrong, falls_back = falls_back, name_suggestions_by_list_name = at.name_suggestions_by_list_name, declared = {}, inner = {}, fields = at.fields and {} or nil, wrong = wrong, said = at.said, rules = rules, layer_indexes = layer_indexes, value_origins = at.value_origins }
 end
 
 local function tell_unknown(at)
@@ -350,11 +366,15 @@ function M.entries(at, name, kind, known, about, more)
 	local value, wrong, gone_with, rules = {}, at.wrong, more and more.hidden_by_name, at.rules --: is(value, Map(String, T))
 	local rule = rules and rules[M.path(at.names)]
 	if rule and gone_with then rule.gone_with[name] = { gone_with } end
-	for _, layer in ipairs(at.layers) do
+	for i, layer in ipairs(at.layers) do
 		if gone_with and layer[gone_with] ~= nil then value = {} end
 		for key, one in pairs(fields_of(layer[name]) or {}) do
 			local own = kind.read(one, function(why) if wrong then wrong(shown(inner_names(inner, key)) .. " " .. why) end end)
-			if own ~= nil then value[key] = own end
+			if own ~= nil then
+				value[key] = own
+				local value_origins, layer_index = at.value_origins, at.layer_indexes[i]
+				if value_origins and layer_index then value_origins[M.path(inner_names(inner, key))] = { layer_index = layer_index, line_names = inner_names(inner, key) } end
+			end
 		end
 	end
 	if at.said then for key, one in pairs(value) do say(inner, key, kind.write(one), nil) end end
@@ -398,10 +418,12 @@ end
 
 -- Whole declarations ---------------------------------------------------------------------------------------------
 
-function M.read(read, layers, names, wrong, said)
-	--: is(read, Function({ TableContext }, { T })); is(layers, List(Fields)); is(names, List(String)); is(wrong, Optional(Function({ String }, {}))); is(said, Optional(Map(String, String)))
+function M.read(read, layers, names, wrong, said, value_origins)
+	--: is(read, Function({ TableContext }, { T })); is(layers, List(Fields)); is(names, List(String)); is(wrong, Optional(Function({ String }, {}))); is(said, Optional(Map(String, String))); is(value_origins, Optional(Map(String, ValueOrigin)))
 	--: returns(T)
-	local at = { names = names, layers = layers, is_wrong = false, falls_back = false, name_suggestions_by_list_name = {}, declared = {}, inner = {}, fields = nil, wrong = wrong, said = said, rules = nil } --: is(at, TableContext)
+	local layer_indexes = {} --: is(layer_indexes, List(Number))
+	for i in ipairs(layers) do layer_indexes[i] = i end
+	local at = { names = names, layers = layers, is_wrong = false, falls_back = false, name_suggestions_by_list_name = {}, declared = {}, inner = {}, fields = nil, wrong = wrong, said = said, rules = nil, layer_indexes = layer_indexes, value_origins = value_origins } --: is(at, TableContext)
 	local out = read(at)
 	tell_unknown(at)
 	return out
@@ -411,7 +433,7 @@ function M.data_type_from_declaration(read, known)
 	--: is(read, Function({ TableContext }, { T })); is(known, Map(String, List(NameSuggestion)))
 	--: returns(types.DataType)
 	local fields = {} --: is(fields, List(types.Field))
-	read({ names = {}, layers = {}, is_wrong = false, falls_back = false, name_suggestions_by_list_name = known, declared = {}, inner = {}, fields = fields, wrong = nil, said = nil, rules = nil })
+	read({ names = {}, layers = {}, is_wrong = false, falls_back = false, name_suggestions_by_list_name = known, declared = {}, inner = {}, fields = fields, wrong = nil, said = nil, rules = nil, layer_indexes = {}, value_origins = nil })
 	return { discriminator = "record", fields = fields }
 end
 
@@ -419,7 +441,7 @@ function M.rules(read)
 	--: is(read, Function({ TableContext }, { T }))
 	--: returns(Rules)
 	local rules = { [""] = { is_one = false, gone_with = {} } } --: is(rules, Rules)
-	read({ names = {}, layers = {}, is_wrong = false, falls_back = false, name_suggestions_by_list_name = {}, declared = {}, inner = {}, fields = nil, wrong = nil, said = nil, rules = rules })
+	read({ names = {}, layers = {}, is_wrong = false, falls_back = false, name_suggestions_by_list_name = {}, declared = {}, inner = {}, fields = nil, wrong = nil, said = nil, rules = rules, layer_indexes = {}, value_origins = nil })
 	return rules
 end
 

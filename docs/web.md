@@ -102,10 +102,11 @@ bin/pdog change=~/Pictures    # the same, and the browser can change it
 
 ### What a device can reach
 
-What is shared is one thing, such as a file or a folder. The page gets it and whatever can be reached from it (`web.resource_server`); there is no separate list of allowed folders. Each link is "View" or "View and change".
+What is shared is one thing, such as a file or a folder. The page gets it and whatever can be reached from it (`web.resource_server`); there is no separate list of allowed folders. Each link is "View", "View and change" or "View and change files and settings".
 
 - **View:** the server offers only functions that read, so this doesn't depend on hidden buttons.
-- **View and change:** only within what is shared (`lua/pdog/shared_folder.lua`). Never: deleting permanently, creating links, making files executable, changing the app's settings. For a single file, only saving.
+- **View and change:** only within what is shared (`lua/pdog/shared_folder.lua`). Never: deleting permanently, creating links, making files executable. For a single file, only saving.
+- **Settings:** see "Settings in the page" below.
 - A page doesn't get the computer's trash, only what was removed from that device, so that it can undo.
 - Links that lead out of the shared folder can't be followed, and the page isn't told where they lead.
 - Whoever can change scripts or settings files can run programs on the computer.
@@ -119,7 +120,20 @@ The boundary between the two implementations is `windows:open(options)` of `lua/
 
 `lua/window/window_stack.lua` has no DOM and no drawing, because a compositor needs the same logic. Windows in a page aren't `iframe`s: menus would be cut off at the window's edge, and every window would load the program again.
 
-Today, appearance changed in the page is kept only in that browser (`localStorage`), on top of the computer's settings. That isn't how it should be: a device is to be one layer of the common settings cascade, and can also write to the other layers that it was handed ([changeable_ui.md](changeable_ui.md), "One settings cascade").
+A window in a page knows the states `unfocused` and `over_window` ([settings.md](settings.md), "Windows in a state") from `window_stack.lua`. Where only one window is shown at a time, such as on a phone, it's in neither.
+
+### Settings in the page
+
+The page gets the layers ([settings.md](settings.md), "Layers") and composes them with the same code as the windows: the settings for everything with the presets, those of its own device, and those of the tab, which it keeps itself.
+
+- **Each browser has its own layer,** which the computer keeps (`lua/pdog/startup/device_settings.lua`). It can always change that one, also with a "View" link. It's deleted when the device is removed, and carried over when a new link replaces the browser's earlier access.
+- **The settings for everything** can only be changed with a link "View and change files and settings". Like changes to files, this needs an encrypted connection unless the sharing settings allow others.
+- **Only settings that the page uses are sent or changed** (`IS_USED_BY_PAGE` in `lua/pdog/serving_settings_documents.lua`). None of them lets the computer run a program, connect to another one or give out more files. Adding one to that list has to keep this true.
+- **Other settings can't be changed indirectly either.** The computer refuses to turn a preset with other settings on or off for a browser, to put it into another preset, or to remove it. It also refuses an order of the layers that would change which value of another setting counts. The page gets the names of such presets, but not the other settings in them.
+- **Paths** are the addresses that the page has for shared files. Settings for files that aren't shared aren't sent, and changes never touch what wasn't sent.
+- **A background image** is a name in the page. A browser can choose one that the computer's settings already have, but no other, because it could otherwise get any image of the computer.
+- **Changes** are shown immediately and sent in order. Changes from the computer or from other devices appear in open pages.
+- **What earlier versions kept in the browser** (`localStorage`) is copied to the device's layer once, and not deleted.
 
 ### HTML
 

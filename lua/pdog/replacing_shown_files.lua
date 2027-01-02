@@ -40,7 +40,7 @@ local M = {}
 --: local ShownFileReplacer = undoable_actions_for_drafts.ShownFileReplacer
 
 -- Of a window's state, what belongs to the window and not to the file that it shows.
-local WINDOW_FIELDS = { "session", "place", "w", "h", "preview_grew", "visits", "steps" } --: is(WINDOW_FIELDS, List(String))
+local WINDOW_FIELDS = { "session", "place", "w", "h", "preview_grew", "visits", "steps", "tab_settings" } --: is(WINDOW_FIELDS, List(String))
 -- Steps for Undo are about the file that they were done with.
 local FILE_HISTORY_FIELDS = { "done", "undone" } --: is(FILE_HISTORY_FIELDS, List(String))
 

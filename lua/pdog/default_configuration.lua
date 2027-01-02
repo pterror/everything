@@ -242,6 +242,7 @@ M.people = {
 	copy_value = { label = "Copy value", is_here = true },
 	save_without_metadata = { label = "Save a copy without metadata", is_here = true },
 	show_metadata = { label = "Show metadata", sign = "info" },
+	show_settings_of_item = { label = "Settings for this file or folder…" },
 	compare = { label = "Compare" },
 	run_script = { label = "Run…", words = "execute start script program shebang" },
 	run_again = { label = "Run again", is_here = true },
@@ -529,6 +530,7 @@ local WORDS = {
 	save_without_metadata = "remove strip clean exif location camera prompt privacy",
 	compare = "diff difference two files side",
 	show_metadata = "exif xmp iptc properties information camera location prompt generation parameters workflow character card",
+	show_settings_of_item = "appearance preferences options layers presets order device tab override where does this come from default reset",
 	as_card = "character card description scenario greeting first message sillytavern tavern chub",
 	as_chat = "chat log conversation messages swipes sillytavern tavern jsonl",
 	as_extension = "vsix vscode addon plugin page readme",
@@ -1177,6 +1179,7 @@ M.groups = {
 		behind_picture
 		click_through
 		not_click_through
+		show_settings_of_item
 		look_for_type
 		look_for_all
 		look_usual

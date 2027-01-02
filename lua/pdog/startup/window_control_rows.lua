@@ -21,6 +21,7 @@ local values = require("web.json_validation")
 --: local control_arrangement_stores = require("controls.control_arrangement_store")
 --: local json = require("web.json")
 --: local program_settings = require("pdog.settings")
+--: local settings_editors = require("pdog.settings_editor")
 --: local window_control_rows = require("pdog.window_control_rows")
 
 -- Those in the main row aren't suggested, so more are remembered than are suggested.
@@ -30,15 +31,17 @@ local MAX_REMEMBERED_FOLDER_COUNT = 200
 local MAX_SHOWN_SUGGESTED_ACTION_COUNT = 6
 
 -- default_suggested_action_ids_by_view_id: our own selection (pdog.default_configuration). find_action_label(id): the action's label.
-return function(settings, default_main_row_control_ids_by_view_id, default_suggested_action_ids_by_view_id, find_action_label)
-	--: is(settings, program_settings.Settings); is(default_main_row_control_ids_by_view_id, Map(String, List(String)))
-	--: is(default_suggested_action_ids_by_view_id, Map(String, List(String))); is(find_action_label, Function({ String }, { String }))
+-- show_changed_layer(layer_description): tells the person that their change went to a preset.
+return function(settings, settings_editor, default_main_row_control_ids_by_view_id, default_suggested_action_ids_by_view_id, find_action_label, show_changed_layer)
+	--: is(settings, program_settings.Settings); is(settings_editor, settings_editors.SettingsEditor); is(default_main_row_control_ids_by_view_id, Map(String, List(String)))
+	--: is(default_suggested_action_ids_by_view_id, Map(String, List(String))); is(find_action_label, Function({ String }, { String })); is(show_changed_layer, Function({ String }, {}))
 	--: returns(window_control_rows.CreateWindowControlRows)
 	return function(saved_action_use)
 		local view_id = saved_action_use.view_id_of_shown_type
 		local default_arranged_control_ids = default_main_row_control_ids_by_view_id[view_id]
 		if not default_arranged_control_ids then return nil end
 		local create_condition_variable = coroutine_condition_variable.create_condition_variable
+		local setting_change = create_condition_variable()
 		local function create_access()
 			--: returns(revocable_access.RevocableAccess)
 			return revocable_access.create_revocable_access(failures.access_revoked)
@@ -48,17 +51,28 @@ return function(settings, default_main_row_control_ids_by_view_id, default_sugge
 			--: returns(Function({ D }, { T }))
 			return revocable_access.wrap_constructor_with_revocable_proxy(create_access(), create_implementation)
 		end
-		local control_arrangement_store, signal_setting_change = settings_control_arrangement_stores.create_settings_control_arrangement_store({ create_condition_variable = create_condition_variable, control_arrangement_setting = {
-			read_arranged_control_ids_setting = function() return settings.now().window_main_row_controls.value[view_id] end,
-			change_arranged_control_ids_setting = function(new_arranged_control_ids) return settings.change({ settings.now().window_main_row_controls.create_change(view_id, new_arranged_control_ids) }) end,
-		} })
 		settings.follow(function()
-			signal_setting_change()
+			setting_change.resume_waiting_tasks()
 			return {}
 		end)
-		local control_arrangement = { control_arrangement_store = control_arrangement_store, default_arranged_control_ids = default_arranged_control_ids } --: is(control_arrangement, control_arrangement_stores.ControlArrangementDependency)
-		local function create_arranged_control_source()
-			return wrap_with_new_revocable_access(arranged_control_sources.create_arranged_control_source)(control_arrangement)
+		-- read_settings_subject(): what the window shows now.
+		local function create_control_arrangement(read_settings_subject)
+			--: is(read_settings_subject, Function({}, { settings_editors.SettingsSubject }))
+			--: returns(control_arrangement_stores.ControlArrangementDependency)
+			local control_arrangement_store = settings_control_arrangement_stores.create_settings_control_arrangement_store({ create_condition_variable = function() return setting_change end, control_arrangement_setting = {
+				read_arranged_control_ids_setting = function() return settings_editor.read_settings_of_thing(read_settings_subject()).window_main_row_controls.value[view_id] end,
+				change_arranged_control_ids_setting = function(new_arranged_control_ids)
+					local settings_subject, names, new_items = read_settings_subject(), { "window_main_row_controls", view_id }, {} --: is(names, List(String)); is(new_items, List(json.Json))
+					for i, control_id in ipairs(new_arranged_control_ids or {}) do new_items[i] = control_id end
+					local layer_table, rejection_message = settings_editor.choose_layer_table_to_change({ names }, { settings_subject = settings_subject, settings_group = "thing", usual_thing_kind = nil, is_kept_to_thing = false, is_dark_appearance = false })
+					if not layer_table then return rejection_message end
+					local step, error_message = settings_editor.change_layer_table(layer_table, { { names = names, value = new_arranged_control_ids and { discriminator = "list", items = new_items } or nil } }, settings_subject, nil)
+					if not step then return error_message end
+					if step.changed_layer_description then show_changed_layer(step.changed_layer_description) end
+					return nil
+				end,
+			} })
+			return { control_arrangement_store = control_arrangement_store, default_arranged_control_ids = default_arranged_control_ids }
 		end
 
 		-- What the suggestions are learned from ---------------------------------------------------------------
@@ -119,8 +133,14 @@ return function(settings, default_main_row_control_ids_by_view_id, default_sugge
 		local function create_change_tracked_control_source(followed_control_source)
 			return wrap_with_new_revocable_access(change_tracked_control_sources.create_change_tracked_control_source)({ followed_control_source = followed_control_source })
 		end
-		local main_row_action_id_source = create_arranged_control_source()
-		return {
+		return { action_use_history_eraser = wrap_with_new_revocable_access(combined_action_use_history_erasers.create_combined_action_use_history_eraser)({ action_use_history_erasers = all_action_use_history_erasers,
+			report_action_use_history_erased = report_action_use_history_change }), report_tab_settings_change = setting_change.resume_waiting_tasks, create_rows_of_window = function(read_settings_subject)
+			local control_arrangement = create_control_arrangement(read_settings_subject)
+			local function create_arranged_control_source()
+				return wrap_with_new_revocable_access(arranged_control_sources.create_arranged_control_source)(control_arrangement)
+			end
+			local main_row_action_id_source = create_arranged_control_source()
+			return {
 			main_row_control_source = create_change_tracked_control_source(create_arranged_control_source()),
 			main_row_arrangement_editor = wrap_with_new_revocable_access(stored_control_arrangement_editors.create_stored_control_arrangement_editor)(control_arrangement),
 			create_suggested_action_row = function(window_for_suggestions)
@@ -150,8 +170,7 @@ return function(settings, default_main_row_control_ids_by_view_id, default_sugge
 				return wrap_with_new_revocable_access(combined_action_use_recorders.create_combined_action_use_recorder)({ action_use_recorders = { follow_up_recorder, folder_recorder, recently_used_action_recorder },
 					report_action_use_recorded = report_action_use_history_change })
 			end,
-			action_use_history_eraser = wrap_with_new_revocable_access(combined_action_use_history_erasers.create_combined_action_use_history_eraser)({ action_use_history_erasers = all_action_use_history_erasers,
-				report_action_use_history_erased = report_action_use_history_change }),
-		}
+			}
+		end }
 	end
 end

@@ -77,6 +77,17 @@ local function reject_object() error("this holds a thing that isn't data", 0) en
 -- For types that only contain data, such as to save them as JSON. Raises an error if the value contains an object with functions.
 M.DATA_ONLY_ENDPOINT = { register_object = reject_object, find_object = function() return nil end, create_item_path = function(path, key) return path .. "/" .. (key or "") end, send_request = reject_object, subscribe_to_events = nil } --: is(M.DATA_ONLY_ENDPOINT, Endpoint)
 
+-- Like the endpoint, but the objects that are registered with it have only the methods that read. With it, a device can be handed some objects that it can change and others that it can't.
+function M.create_read_only_endpoint(endpoint)
+	--: is(endpoint, Endpoint)
+	--: returns(Endpoint)
+	return { register_object = function(object_path, type_name, object_fields, remote_methods)
+		local reading_methods = {} --: is(reading_methods, Map(String, RemoteMethod))
+		for name, remote_method in pairs(remote_methods) do if remote_method.side_effects == "reads" then reading_methods[name] = remote_method end end
+		return endpoint.register_object(object_path, type_name, object_fields, reading_methods)
+	end, find_object = endpoint.find_object, create_item_path = endpoint.create_item_path, send_request = endpoint.send_request, subscribe_to_events = endpoint.subscribe_to_events }
+end
+
 -- The highest sensitivity since reset_sensitivity(). One variable is enough, because nothing else is written before a result is complete.
 local current_sensitivity = "nothing private" --: is(current_sensitivity, Sensitivity)
 function M.reset_sensitivity()

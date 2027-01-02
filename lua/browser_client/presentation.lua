@@ -30,6 +30,7 @@ local things = require("ui.page_description")
 local tiled = require("browser_client.image_tiles")
 local transfer = require("browser_client.data_transfer")
 local ways = require("pdog.viewer")
+--: local window_states = require("pdog.window_states")
 
 local M = {}
 
@@ -89,7 +90,24 @@ function M.new(browser, bridge, shared)
 	local own_sheet = browser.CSSStyleSheet.new()
 	own_sheet.replaceSync(styles.CSS)
 	document.adoptedStyleSheets.push(own_sheet)
-	local desk = desks.new(browser, shared.activated)
+	-- The states for which the settings can have another appearance. In a page, a window takes nothing away from the ones below it.
+	local window_state_changes, window_state_by_window_id = changes.create_change_log(), {} --: is(window_state_by_window_id, Map(String, window_states.State))
+	local desk = desks.new(browser, shared.activated, function(window_overlap)
+		--: is(window_overlap, desks.WindowOverlap)
+		local id, names = window_overlap.window_id, {} --: is(names, List(String))
+		if window_overlap.is_inactive then names[#names + 1] = "unfocused" end
+		if window_overlap.is_over_another_window then names[#names + 1] = "over_window" end
+		local key, known_state = table.concat(names, " "), window_state_by_window_id[id]
+		if (known_state and known_state.key or "") == key then return end
+		window_state_by_window_id[id] = { names = names, is_unfocused = window_overlap.is_inactive, is_over = window_overlap.is_over_another_window, holes = {}, key = key }
+		window_state_changes:record_change(id)
+	end)
+	local function get_window_state(id)
+		--: is(id, String)
+		--: returns(window_states.State)
+		window_state_changes:record_read(id)
+		return window_state_by_window_id[id] or { names = {}, is_unfocused = false, is_over = false, holes = {}, key = "" }
+	end
 	local bar, put_backdrop = bars.new(bridge.picture_of), backdrops.new(browser)
 	-- copied: what was copied here last, as long as nothing else was. Browsers only tell what is on the clipboard when somebody pastes with their own keys or menu. pasted: what is being pasted right now.
 	local copied = nil --: is(copied, Optional(selections.DataSource))
@@ -605,7 +623,7 @@ function M.new(browser, bridge, shared)
 			local x, y = inside(e.clientX, e.clientY)
 			if options.press("item:middle", false, { pointer_x = x, pointer_y = y, is_button_pressed = false }) then e.preventDefault() end
 		end, { signal = signal })
-		return { replace = replace, open_tab = not docked and open_beside or nil, come = not docked and come or nil, is_active_tab = function() return docked ~= nil or entry.root == root end, close = docked and docked.close or close_it, forget = function() end, switch_to_window = function() desk.activate(id) end, request_activation = function() desk.activate(id) end, set_title = function(now)
+		return { state = function() return get_window_state(id) end, replace = replace, open_tab = not docked and open_beside or nil, come = not docked and come or nil, is_active_tab = function() return docked ~= nil or entry.root == root end, close = docked and docked.close or close_it, forget = function() end, switch_to_window = function() desk.activate(id) end, request_activation = function() desk.activate(id) end, set_title = function(now)
 			title = now
 			root.setAttribute("aria-label", title)
 		end, size = function()

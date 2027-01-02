@@ -47,6 +47,8 @@ local listing = require("search.item_list")
 local kept_json = require("ui.persistent_state_json")
 local pdog_look = require("pdog.appearance")
 local look_changes = require("pdog.appearance_changes")
+local settings_editors = require("pdog.settings_editor")
+--: local settings_subjects = require("pdog.settings_subjects_of_windows")
 local markings = require("ui.marking_menu")
 local planes = require("ui.zoomable_plane")
 local palettes = require("ui.palette")
@@ -168,6 +170,7 @@ end
 --:   view = Function({}, { Optional(Json) }),
 --:   close = Function({}, {}),
 --:   show_message = Function({ String }, {}),
+--:   show_changed_layer = Function({ String }, {}),
 --:   say_until = Function({ String }, { Function({}, {}) }),
 --:   on_action_finished = doing.Done,
 --:   take_over_finished_step = Function({ way.Change, Boolean, Boolean }, {}),
@@ -225,12 +228,13 @@ function Look.get_theme(viewer_id, resource_type_name, sensitivity_level)
 	--: is(viewer_id, Optional(String)); is(resource_type_name, Optional(String)); is(sensitivity_level, Optional(Number))
 	--: returns(seens.Theme)
 end
-Look.seen_in = {} --: is_interface_field(Look.seen_in, Optional(Function({ Optional(String), Optional(String), Optional(Number), List(String), Boolean }, { seens.Theme })))
+Look.seen_in = {} --: is_interface_field(Look.seen_in, Optional(Function({ Optional(String), Optional(String), Optional(Number), List(String), Boolean, Optional(Map(String, Json)) }, { seens.Theme })))
 function Look.is_dark()
 	--: returns(Boolean)
 end
-Look.changes = {} --: is_interface_field(Look.changes, look_changes.AppearanceEditor)
---: extends(pdog_look.Looks, Look)
+Look.appearance_editor = {} --: is_interface_field(Look.appearance_editor, look_changes.AppearanceEditor)
+Look.settings_editor = {} --: is_interface_field(Look.settings_editor, settings_editors.SettingsEditor)
+--: extends(Look, settings_editors.SettingsEditorDependency); extends(pdog_look.Looks, Look)
 --: extends(Program, Place); extends(Program, WindowReplacementsDependency)
 --: WindowReplacementsDependency = { window_replacements = WindowReplacements }
 --: is_data_type(WindowReplacementsDependency)
@@ -383,7 +387,9 @@ end
 --: }
 --: is_data_type(ViewRequest)
 --: Program = {
---:   find_window_control_rows = Optional(Function({ String }, { Optional(window_control_rows.WindowControlRows) })),
+--:   create_window_control_rows = Optional(Function({ String, Function({}, { settings_editors.SettingsSubject }) }, { Optional(window_control_rows.WindowControlRows) })),
+--:   on_tab_settings_changed = Function({}, {}),
+--:   settings_subjects_of_windows = settings_subjects.SettingsSubjectsOfWindows,
 --:   travel = Optional(Travel),
 --:   steps_in = Optional(Function({ String, Map(String, String), Map(String, String) }, { neighbors.Stepping })),
 --:   tabs = Optional(Tabbing),
@@ -495,7 +501,7 @@ end
 --:   on_workspace_restored = Function({ ResourceWindow, String }, {}),
 --:   on_window_focused = Function({ ResourceWindow }, {}),
 --: }
---: is_data_type(Program)
+--: is_data_type(Program); extends(Program, settings_subjects.SettingsSubjectsOfWindowsDependency)
 
 --: Offered = { id = String, what = List(Thing) }
 
@@ -551,12 +557,35 @@ local USUAL, NOT_USUAL = { symbol_text = "✓" }, {} --: is(USUAL, palettes.Item
 local STILL = 8
 local count = 0
 
+-- saved_tab_settings: as the window's state has them.
+local function create_tab_settings_store(saved_tab_settings, change_log, program)
+	--: is(saved_tab_settings, Optional(Json)); is(change_log, changes.ChangeLog); is(program, Program)
+	--: returns(settings_editors.TabSettingsStore)
+	local tab_settings = {} --: is(tab_settings, Map(String, Json))
+	pcall(function() if saved_tab_settings ~= nil then tab_settings = values.expect_fields(saved_tab_settings) end end)
+	return { read_tab_settings = function()
+		change_log:record_read("tab settings")
+		return tab_settings
+	end, write_tab_settings = function(new_tab_settings)
+		tab_settings = new_tab_settings
+		change_log:record_change("tab settings")
+		program.on_tab_settings_changed()
+		program.save()
+	end }
+end
+
 -- The end of a long path says more than its beginning.
 local function end_of(path)
 	--: is(path, String)
 	--: returns(String)
 	local last = texts.last_code_points(path, PATH)
 	return last == path and path or "…" .. last
+end
+
+function M.create_changed_layer_message(layer_description)
+	--: is(layer_description, String)
+	--: returns(String)
+	return "Changed in: " .. layer_description
 end
 
 -- into: shows it instead of the program's own presentation (Own.again_here).
@@ -633,6 +662,14 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 		--: returns(String)
 		return program.display_path_from_address(at) or at
 	end
+	-- The settings of this tab. They stay with it when it shows something else (pdog.navigation).
+	local tab_settings_store = create_tab_settings_store(own_fields.tab_settings, noted, program)
+	-- type_name: that the settings of the window's thing are asked by.
+	local function get_settings_subject(type_name)
+		--: is(type_name, String)
+		--: returns(settings_editors.SettingsSubject)
+		return { subject_type_name = type_name, address_key = look_key(mine.address), tab_settings_store = tab_settings_store }
+	end
 	-- How opaque this window is at least, because it's over another one of ours and couldn't be read otherwise.
 	local least_opacity = nil --: is(least_opacity, Optional(Number))
 	-- The look of the window's own thing as a thing of that type, with what the settings say for the states the window is in. Another thing, such as one in a folder, is in no state.
@@ -642,11 +679,10 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 		local in_window = program.appearance.seen_in
 		if at ~= mine.address then return program.appearance.get_theme(id, look_key(at)) end
 		noted:record_read("over")
-		-- A web page's windows have no states.
 		if not in_window then return program.appearance.get_theme(id, look_key(at), least) end
 		local window, shown = opened, view
 		local state = window and window.state
-		return in_window(id, look_key(at), least, state and state().names or {}, shown ~= nil and shown.is_paper == true)
+		return in_window(id, look_key(at), least, state and state().names or {}, shown ~= nil and shown.is_paper == true, tab_settings_store.read_tab_settings())
 	end
 	local function seen_now()
 		--: returns(seens.Theme)
@@ -660,6 +696,8 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 	local person_here = program.person_of(seen_now)
 	-- What ends with the window.
 	local stops = {} --: is(stops, List(Function({}, {})))
+	-- A view that somebody asked for beside the usual one, such as that of the settings, isn't what the settings are for.
+	if not as and not inside then stops[1] = program.settings_subjects_of_windows.add_window(function() return mine.address end, function() return view_way and get_settings_subject(view_way.id) or nil end) end
 
 	-- What was done here --------------------------------------------------------------------------------
 
@@ -684,6 +722,29 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 			said = ""
 			noted:record_change("said")
 		end)
+	end
+	-- Beside what is said otherwise, so that neither hides the other.
+	local changed_layer_message, changed_layer_timer = "", nil --: is(changed_layer_timer, Optional(timers.Timer))
+	local function show_changed_layer(layer_description)
+		--: is(layer_description, String)
+		--: returns()
+		local previous_timer = changed_layer_timer
+		changed_layer_message = M.create_changed_layer_message(layer_description)
+		noted:record_change("said")
+		if previous_timer then kept:get_timer_queue():cancel_timer(previous_timer) end
+		changed_layer_timer = kept:get_timer_queue():schedule_after(SAID_MS, function()
+			changed_layer_message = ""
+			noted:record_change("said")
+		end)
+	end
+	local message_functions = { say_until = function(text)
+		--: is(text, String)
+		say(text)
+		return function() if said == text then say("") end end
+	end, show_changed_layer = show_changed_layer }
+	local function get_shown_message()
+		--: returns(String)
+		return said .. (said ~= "" and changed_layer_message ~= "" and " · " or "") .. changed_layer_message
 	end
 	local is_saving = false
 	local is_copied, copied_timer = false, nil --: is(copied_timer, Optional(timers.Timer))
@@ -1075,9 +1136,10 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 
 	-- What was changed of the look, which is another one for all windows.
 	local function look_change(text, step)
-		--: is(text, String); is(step, look_changes.Step)
+		--: is(text, String); is(step, settings_editors.SettingsChangeStep)
 		--: returns(Change)
-		return { text = text, kept = function() return step.kept(text) end, back = function(told) told(step.back()) end, forth = function(told) told(step.forth()) end }
+		if step.changed_layer_description then text = text .. " (" .. step.changed_layer_description .. ")" end
+		return { text = text, kept = function() return step.serialize_settings_change(text) end, back = function(told) told(step.undo_settings_change()) end, forth = function(told) told(step.redo_settings_change()) end }
 	end
 	-- What is behind the transparent parts of the thing; nil: it has none, or something else is there instead of a color.
 	local function background_chooser()
@@ -1089,7 +1151,7 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 			--: is(says, String); is(mode, String); is(color, Optional(Number))
 			--: returns()
 			try(nil)
-			local step, why = look.changes.change(look_key(mine.address), function(layer)
+			local step, why = look.appearance_editor.change_appearance_of_thing(get_settings_subject(view_way and view_way.id or "interface"), function(layer)
 				local all, own = { layer.transparent_picture_background.create_change(mode) }, layer.colors.picture_background --: is(all, List(declared.Change))
 				if mode == "color" and (color ~= nil or own.explicit_value ~= nil) then all[2] = own.create_change(color) end
 				return all
@@ -1119,14 +1181,14 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 		local now_view, by = view, view_way
 		if not now_view or not by then return end
 		local look, key, id = program.appearance, look_key(mine.address), by.id
-		local changes = look.changes
+		local appearance_editor, subject = look.appearance_editor, get_settings_subject(id)
 		local function plain_label(name)
 			--: is(name, String)
 			--: returns(String)
 			return ((people[name] and people[name].label or name):gsub("…$", ""))
 		end
 		local function offer(name, change)
-			--: is(name, String); is(change, Function({}, { Optional(look_changes.Step), String }))
+			--: is(name, String); is(change, Function({}, { Optional(settings_editors.SettingsChangeStep), String }))
 			--: returns()
 			add(name, function(context)
 				local step, why = change()
@@ -1146,31 +1208,31 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 				return value
 			end
 			local function shows(name, is_on, change)
-				--: is(name, String); is(is_on, Boolean); is(change, Function({ declared_settings.TextEditor }, { Boolean, declared.Change }))
+				--: is(name, String); is(is_on, Boolean); is(change, Function({ declared_settings.TextEditor }, { declared.Change }))
 				--: returns()
-				offer((is_on and "hide_" or "show_") .. name, function() return changes.set_editor("text", key, change) end)
+				offer((is_on and "hide_" or "show_") .. name, function() return appearance_editor.change_text_editor_setting(get_settings_subject("text"), change) end)
 			end
 			local numbers, wraps, marks, guides = not in_code(editor.line_numbers.value), not editor.wrap_lines.value, not editor.change_markers.value, not in_code(editor.indent_guides.value)
 			local spaces, same, place, stays = not editor.visible_whitespace.value, not editor.selection_match_highlights.value, not in_code(editor.cursor_position.value), not editor.cursor_position_always_visible.value
-			shows("line_numbers", not numbers, function(own) return own.line_numbers.explicit_value ~= nil, own.line_numbers.create_change(numbers) end)
-			shows("wrap", not wraps, function(own) return own.wrap_lines.explicit_value ~= nil, own.wrap_lines.create_change(wraps) end)
-			shows("changed_lines", not marks, function(own) return own.change_markers.explicit_value ~= nil, own.change_markers.create_change(marks) end)
-			shows("indent_guides", not guides, function(own) return own.indent_guides.explicit_value ~= nil, own.indent_guides.create_change(guides) end)
-			shows("whitespace", not spaces, function(own) return own.visible_whitespace.explicit_value ~= nil, own.visible_whitespace.create_change(spaces) end)
-			shows("same_word", not same, function(own) return own.selection_match_highlights.explicit_value ~= nil, own.selection_match_highlights.create_change(same) end)
-			shows("position", not place, function(own) return own.cursor_position.explicit_value ~= nil, own.cursor_position.create_change(place) end)
-			if not place then shows("position_always", not stays, function(own) return own.cursor_position_always_visible.explicit_value ~= nil, own.cursor_position_always_visible.create_change(stays) end) end
+			shows("line_numbers", not numbers, function(own) return own.line_numbers.create_change(numbers) end)
+			shows("wrap", not wraps, function(own) return own.wrap_lines.create_change(wraps) end)
+			shows("changed_lines", not marks, function(own) return own.change_markers.create_change(marks) end)
+			shows("indent_guides", not guides, function(own) return own.indent_guides.create_change(guides) end)
+			shows("whitespace", not spaces, function(own) return own.visible_whitespace.create_change(spaces) end)
+			shows("same_word", not same, function(own) return own.selection_match_highlights.create_change(same) end)
+			shows("position", not place, function(own) return own.cursor_position.create_change(place) end)
+			if not place then shows("position_always", not stays, function(own) return own.cursor_position_always_visible.create_change(stays) end) end
 		end
 		-- Also for a picture, as what is beside it and the menus are as clear as all else.
 		if seen_now().window > 0 then
-			offer("more_clear", function() return changes.clearer(id, key, CLEARER) end)
-			offer("all_clear", function() return changes.clearer(id, key, 1) end)
+			offer("more_clear", function() return appearance_editor.increase_window_transparency(subject, CLEARER) end)
+			offer("all_clear", function() return appearance_editor.increase_window_transparency(subject, 1) end)
 		end
-		if seen_now().window < 1 then offer("less_clear", function() return changes.clearer(id, key, -CLEARER) end) end
+		if seen_now().window < 1 then offer("less_clear", function() return appearance_editor.increase_window_transparency(subject, -CLEARER) end) end
 		local now_behind = now_view.behind and now_view.behind()
 		if now_behind then
 			for _, one in ipairs({ "nothing", "color", "checkerboard" }) do
-				if one ~= now_behind then offer("behind_" .. one, function() return changes.change(key, function(layer) return { layer.transparent_picture_background.create_change(one) } end) end) end
+				if one ~= now_behind then offer("behind_" .. one, function() return appearance_editor.change_appearance_of_thing(subject, function(layer) return { layer.transparent_picture_background.create_change(one) } end) end) end
 			end
 		end
 		if now_behind then add("behind_picture", function(context)
@@ -1178,7 +1240,7 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 			ask_line(people.behind_picture and people.behind_picture.asks or "", before and before.file or "", function(text)
 				local file = text:match("^%s*(.-)%s*$") or ""
 				if not texts.starts_with(file, "/") and not texts.starts_with(file, "~/") then return say("Enter a path that starts with / or ~/") end
-				local step, why = changes.change(key, function(layer) return { layer.transparent_picture_background.create_change("picture"), layer.background_picture.path.create_change(file) } end)
+				local step, why = appearance_editor.change_appearance_of_thing(subject, function(layer) return { layer.transparent_picture_background.create_change("picture"), layer.background_picture.path.create_change(file) } end)
 				did(step and look_change("“" .. plain_label("behind_picture") .. "”", step) or nil, why)
 			end)
 			context.finish()
@@ -1187,17 +1249,17 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 		local wide, high = 0, 0
 		if now_window then wide, high = now_window.size() end
 		if way.get_input_region(now_view, seen_now(), wide, high) then
-			offer(clicks_through and "not_click_through" or "click_through", function() return changes.change(key, function(layer) return { layer.click_through_empty_space.create_change(not clicks_through) } end) end)
+			offer(clicks_through and "not_click_through" or "click_through", function() return appearance_editor.change_appearance_of_thing(subject, function(layer) return { layer.click_through_empty_space.create_change(not clicks_through) } end) end)
 		end
 		local now_mode = now_view.mode and now_view.mode()
 		if now_mode then
 			local next_mode = filling.FIT_MODES[1] or now_mode
 			for i, one in ipairs(filling.FIT_MODES) do
 				if one == now_mode then next_mode = filling.FIT_MODES[i + 1] or next_mode
-				else offer("mode_" .. one, function() return changes.change(key, function(layer) return { layer.picture.scaling_mode.create_change(one) } end) end) end
+				else offer("mode_" .. one, function() return appearance_editor.change_appearance_of_thing(subject, function(layer) return { layer.picture.scaling_mode.create_change(one) } end) end) end
 			end
 			add("next_mode", function(context)
-				local step, why = changes.change(key, function(layer) return { layer.picture.scaling_mode.create_change(next_mode) } end)
+				local step, why = appearance_editor.change_appearance_of_thing(subject, function(layer) return { layer.picture.scaling_mode.create_change(next_mode) } end)
 				local label = plain_label("mode_" .. next_mode)
 				did(step and look_change("“" .. label .. "”", step) or nil, why)
 				context.finish()
@@ -1212,22 +1274,22 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 					if not items or #all ~= #items or #all ~= 0 and #all ~= 1 and #all ~= 4 then return say("Enter 1 or 4 whole numbers: top, right, bottom, left") end
 					local one = all[1]
 					if #all == 1 and one then all = { one, one, one, one } end
-					local step, why = changes.change(key, function(layer) return { layer.picture.nine_patch_edges_pixels.create_change(#all == 4 and all or nil) } end)
+					local step, why = appearance_editor.change_appearance_of_thing(subject, function(layer) return { layer.picture.nine_patch_edges_pixels.create_change(#all == 4 and all or nil) } end)
 					did(step and look_change("“" .. plain_label("nine_patch_edges") .. "”", step) or nil, why)
 				end)
 				context.finish()
 			end) end
 		end
-		if changes.has_own(key) then
-			offer("look_for_type", function() return changes.for_type(id, key) end)
-			offer("look_for_all", function() return changes.for_all(key) end)
-			offer("look_usual", function() return changes.usual(key) end)
+		if appearance_editor.has_appearance_of_thing(subject) then
+			offer("look_for_type", function() return appearance_editor.move_appearance_to_type(subject) end)
+			offer("look_for_all", function() return appearance_editor.move_appearance_to_all(subject) end)
+			offer("look_usual", function() return appearance_editor.remove_appearance_of_thing(subject) end)
 		end
-		if look.is_dark() then offer("look_light", function() return changes.by("light") end) else offer("look_dark", function() return changes.by("dark") end) end
-		if changes.said() then offer("look_desktop", function() return changes.by(nil) end) end
+		if look.is_dark() then offer("look_light", function() return appearance_editor.change_color_scheme(subject, "light") end) else offer("look_dark", function() return appearance_editor.change_color_scheme(subject, "dark") end) end
+		if appearance_editor.find_chosen_color_scheme() then offer("look_desktop", function() return appearance_editor.change_color_scheme(subject, nil) end) end
 		local has_buttons = not seen_now().hides("actions") or not seen_now().hides("more")
 		offer(has_buttons and "hide_buttons" or "show_buttons", function()
-			return changes.change_all(function(layer)
+			return appearance_editor.change_appearance_everywhere(subject, function(layer)
 				local to, so = layer.window_controls, not has_buttons
 				return { to.action_buttons.create_change(so), to.menu_button.create_change(so), to.editing_tools.create_change(so), to.unsaved_changes_buttons.create_change(so) }
 			end)
@@ -1236,7 +1298,7 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 			ask_line(people.marking_opacity and people.marking_opacity.asks or "", tostring(math.floor(seen_now().marking_opacity * 1000 + 0.5) / 10), function(text)
 				local part = json.parse_surrogateescape((text:gsub("[%s%%]+$", "")))
 				if type(part) == "number" and part >= 0 and part <= 100 then
-					local step, why = changes.change_all(function(layer) return { layer.opacity.marking_menu.create_change(part / 100) } end)
+					local step, why = appearance_editor.change_appearance_everywhere(subject, function(layer) return { layer.opacity.marking_menu.create_change(part / 100) } end)
 					did(step and look_change("“" .. (people.marking_opacity and people.marking_opacity.label or ""):gsub("…$", "") .. "”", step) or nil, why)
 				else say("Enter a number from 0 to 100") end
 			end)
@@ -1871,10 +1933,14 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 		local person = people[id]
 		return person ~= nil and person.slot_group == "view"
 	end
+	-- Of the view that is shown.
+	local own_control_rows, own_control_rows_view_id = nil, nil --: is(own_control_rows, Optional(window_control_rows.WindowControlRows)); is(own_control_rows_view_id, Optional(String))
 	local function find_own_control_rows()
 		--: returns(Optional(window_control_rows.WindowControlRows))
-		local find_window_control_rows = program.find_window_control_rows
-		return not inside and find_window_control_rows and view_way and find_window_control_rows(view_way.id) or nil
+		local create_window_control_rows, now_way = program.create_window_control_rows, view_way
+		if inside or not create_window_control_rows or not now_way then return nil end
+		if own_control_rows_view_id ~= now_way.id then own_control_rows, own_control_rows_view_id = create_window_control_rows(now_way.id, function() return get_settings_subject(now_way.id) end), now_way.id end
+		return own_control_rows
 	end
 	-- Of the folder that what is shown is in. A draft is in no folder of the person's.
 	local function find_open_folder_address()
@@ -2423,7 +2489,7 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 		if save_prompt_control then
 			out[#out + 1] = save_prompt_control
 		elseif now then
-			if now.is_offered and said ~= "" then out[#out + 1] = { id = "said", label = said, lines = {}, is_kept = true } end
+			if now.is_offered and get_shown_message() ~= "" then out[#out + 1] = { id = "said", label = get_shown_message(), lines = {}, is_kept = true } end
 			out[#out + 1] = { id = "typed", offer_ends = now.is_offered and end_offer or nil, label = now.label, lines = {}, is_kept = true, at = now.at, is_wide = now.is_wide, field = now.field, on_editing_finished = function(text)
 				--: is(text, Optional(String))
 				typed = nil
@@ -2431,7 +2497,7 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 				now.got(text)
 			end }
 		elseif dropping ~= "" then out[#out + 1] = { id = "said", label = dropping, lines = {}, is_kept = true }
-		elseif said ~= "" then out[#out + 1] = { id = "said", label = said, lines = {}, is_kept = true }
+		elseif get_shown_message() ~= "" then out[#out + 1] = { id = "said", label = get_shown_message(), lines = {}, is_kept = true }
 		elseif mine.name ~= "" then
 			local says, path = says_now(), program.display_path_from_address(mine.address)
 			local lines = {} --: is(lines, List(String))
@@ -2612,32 +2678,28 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 		end
 		return options
 	end
+	-- Adds the changes that the window's state has under this name. One after the other, as each only makes sense after those before it.
+	local function add_saved_changes(name, list, new, by)
+		--: is(name, String); is(list, List(Change)); is(new, way.View); is(by, way.Viewer)
+		--: returns()
+		pcall(function()
+			for _, one in ipairs(values.expect_items(own_fields[name])) do
+				local step = program.appearance.appearance_editor.change_from_saved(one, get_settings_subject(by.id))
+				local change = step and look_change(values.expect_text(values.expect_fields(one).text), step) or program.undoable_actions.again(one) or new.again and new.again(one)
+				if not change then return false end
+				list[#list + 1] = change
+			end
+			return true
+		end)
+	end
 	local function show(new, by)
 		--: is(new, way.View)
 		--: is(by, way.Viewer)
 		--: returns()
 		view, view_way = new, by
-		-- One after the other, as each only makes sense after those before it.
-		local function text_of(one)
-			--: is(one, Json)
-			--: returns(String)
-			return values.expect_text(values.expect_fields(one).text)
-		end
-		local function again(name, list)
-			--: is(name, String); is(list, List(Change))
-			--: returns()
-			pcall(function()
-				for _, one in ipairs(values.expect_items(own_fields[name])) do
-					local step = program.appearance.changes.again_from(one)
-				local change = step and look_change(text_of(one), step) or program.undoable_actions.again(one) or new.again and new.again(one)
-					if not change then return false end
-					list[#list + 1] = change
-				end
-				return true
-			end)
-		end
-		again("done", done)
-		again("undone", undone)
+		program.settings_subjects_of_windows.report_change()
+		add_saved_changes("done", done, new, by)
+		add_saved_changes("undone", undone, new, by)
 		local remembered = {} --: is(remembered, Map(String, Json))
 		for _, name in ipairs(program.windows.REMEMBERED) do remembered[name] = own_fields[name] end
 		count = count + 1
@@ -2680,6 +2742,7 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 			if context_of_latest_viewer then context_of_latest_viewer.resource = mine end
 			see_again()
 			noted:record_change("name")
+			program.settings_subjects_of_windows.report_change()
 			if opened then opened.set_title(title_of(name)) end
 			follow()
 		end, renamed = function(from, to) if new.things then new.things.renamed(from, to) end end, check_for_changes = looked, go_to = function()
@@ -2695,6 +2758,9 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 			local fields_out = { at = mine.address, kept = kept_json.write(spots) } --: is(fields_out, Map(String, Json))
 			if out ~= nil then fields_out.view = out end
 			if as then fields_out.as = as end
+			local own_tab_settings_store = get_settings_subject(by.id).tab_settings_store
+			local tab_settings = own_tab_settings_store and own_tab_settings_store.read_tab_settings() or {} --: is(tab_settings, Map(String, Json))
+			if next(tab_settings) ~= nil then fields_out.tab_settings = { discriminator = "object", fields = tab_settings } end
 			if against_at then fields_out.against = own_fields.against end
 			if editing then fields_out.editing = editing.id end
 			if own and own.through then fields_out.through = own.through end
@@ -2736,10 +2802,7 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 			if not save or #save.required_parameters > 0 then return told("save or discard the changes first", false) end
 			run("save", { mine }, { input_surface = "key", position_px = nil }, nil)
 			told(nil, false)
-		end, show_message = say, say_until = function(text)
-			say(text)
-			return function() if said == text then say("") end end
-		end, on_action_finished = did, take_over_finished_step = function(change, is_redone, has_same_undo_history)
+		end, show_message = say, show_changed_layer = message_functions.show_changed_layer, say_until = message_functions.say_until, on_action_finished = did, take_over_finished_step = function(change, is_redone, has_same_undo_history)
 			local from, to = is_redone and undone or done, is_redone and done or undone
 			-- What it was opened with still has the step where it was before.
 			if has_same_undo_history then table.remove(from) end
@@ -3211,13 +3274,15 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 		local function arrange(kind, arranged)
 			--: is(kind, String); is(arranged, arranging.Arranged)
 			--: returns()
-			local _, why = program.appearance.changes.arrange(look_key(mine.address), kind, arranged)
+			local step, why = program.appearance.appearance_editor.arrange_list(get_settings_subject(kind), kind, arranged)
+			if step and step.changed_layer_description then show_changed_layer(step.changed_layer_description) end
 			if why ~= "" then say(why) end
 		end
 		local function change_model(f)
 			--: is(f, Function({ declared_settings.Model }, { declared.Change }))
 			--: returns()
-			local _, why = program.appearance.changes.change(look_key(mine.address), function(layer) return { f(layer.model) } end)
+			local step, why = program.appearance.appearance_editor.change_appearance_of_thing(get_settings_subject("model"), function(layer) return { f(layer.model) } end)
+			if step and step.changed_layer_description then show_changed_layer(step.changed_layer_description) end
 			if why ~= "" then say(why) end
 		end
 		-- A click waits to see whether it becomes a double click, but only if that does something else.
@@ -3255,7 +3320,7 @@ function M.open(expected_content_size_json_codec, file_byte_range_codec, program
 			end
 			return nil
 		end, files = program.files_at(mine.address, say), arrange = arrange, change_model = change_model, arrange_all = function(kind, what)
-			local step, why = program.appearance.changes.arrange_all(look_key(mine.address), kind, what)
+			local step, why = program.appearance.appearance_editor.arrange_all_lists(get_settings_subject(kind), kind, what)
 			did(step and look_change("“" .. label_of(what .. "_for_all") .. "”", step) or nil, why)
 		end, is_missing = program.is_broken_link, empty_text = program.empty_text_of and program.empty_text_of(mine.address) or nil, confirm = program.confirm, choose_among = function(title, items) if own then program.choose(own, finders.searchable_list_from_items(title, items)) end end, kept_view = program.kept_view, keep_view = program.keep_view, change_files = program.change_files, starts_still = inside ~= nil or wanted ~= nil and (wanted.views ~= nil or wanted.on_view_opened_without_window ~= nil), goes_on = own_fields.goes_on == true, nest = not inside and program.open_inside ~= nil and place.windows.nest_in ~= nil and function(one, hear)
 			local now = nester

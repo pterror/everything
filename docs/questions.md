@@ -132,7 +132,9 @@ Design: [launcher.md](launcher.md).
 
 - ("shouldn't it have a tray item": it's on from the start.) Tray menu: search, Shelf, screenshot, hide/show all windows, then "Hide tray icon" and Quit. A press toggles the search window.
 - `appearance` has `default`, `light`, `dark`, `by_type`, `by_path` (names in [settings.md](settings.md)).
-- ("cascade? hierarchy? general settings should maybe still exist") `default` in a later settings layer beats a specific line in an earlier one. Is that the order you expect, and is the name `default` right?
+- ("cascade? hierarchy? general settings should maybe still exist") `default` in a settings layer that counts more beats a specific line in one that counts less. Is that the order you expect, and is the name `default` right?
+- The order of the layers, by default: this tab, this device, this file or folder, this type of file, everywhere. So a device's general text size counts more than one that `settings.toml` sets for a single file. Is that
+  the order you expect?
 - "Make window more transparent" changes `window`, `search_window` and `menu`, not `default`.
 - Clipboard rules aren't written to the file until you add `rules`, which replace all built-in ones.
 - A setting changed in the app is saved after 3 s; the settings file edited as text is saved with Ctrl+S.

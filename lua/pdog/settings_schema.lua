@@ -5,6 +5,7 @@
 --   MOST_EDGE: the widest edge of a nine-patch, in pixels. READABLE: the least opacity of the marking menu and similar panels, unless it's set for them: they're over the text of the window
 -- at.known has the names that only the running app knows: "commands", "types" (of files) and "graphics_cards".
 local arranging = require("pdog.list_sorting")
+local cascades = require("pdog.settings_cascade")
 local cameras = require("model_3d.camera")
 local clipboard_kind = require("clipboard.rule_kind")
 local clipboard_rules = require("clipboard.rules")
@@ -709,11 +710,35 @@ function ExtensionSettings.read(at)
 	}, ExtensionSettings)
 end
 
+local LAYER_KIND = declared.text({ discriminator = "text", choices = cascades.DEFAULT_SETTINGS_LAYER_ORDER }, function(text)
+	for _, layer_kind in ipairs(cascades.DEFAULT_SETTINGS_LAYER_ORDER) do if text == layer_kind then return true end end
+	return cascades.preset_name_from_layer_kind(text) ~= nil
+end, "one of " .. table.concat(cascades.DEFAULT_SETTINGS_LAYER_ORDER, ", ") .. ", or preset: and the name of a preset")
+local LAYER_KINDS = list(LAYER_KIND) --: is(LAYER_KINDS, declared.ValueType(List(String)))
+local NO_TEXTS = {} --: is(NO_TEXTS, List(String))
+
+-- The settings outside of `appearance` that can be different for a type of file, a file or a folder.
+local SettingsOfThing = {}
+SettingsOfThing.__index = SettingsOfThing
+function SettingsOfThing.read(at)
+	--: is(at, At)
+	--: returns(SettingsOfThing)
+	return setmetatable({
+		enabled_presets = setting(at, "enabled_presets", TEXTS, NO_TEXTS, "Names of presets that are on here, the one that counts most first. Lists in other layers add to it."),
+		disabled_presets = setting(at, "disabled_presets", TEXTS, NO_TEXTS, "Names of presets that are off here, even if a layer that counts less turns them on."),
+		window_main_row_controls = entries(at, "window_main_row_controls", TEXTS, at.name_suggestions_by_list_name.types or {}, "Controls in the main row of a window, in order, by type of file, such as picture = [\"previous_item\", \"next_item\", \"edit\"]. An empty list leaves the row empty. Default: the built-in controls."),
+	}, SettingsOfThing)
+end
+M.read_settings_of_thing = SettingsOfThing.read
+
 local Settings = {}
 Settings.__index = Settings
-function Settings.read(at)
-	--: is(at, At)
+-- is_preset: it's the table of a preset, which has no presets itself.
+local function read_settings(at, is_preset)
+	--: is(at, At); is(is_preset, Boolean)
 	--: returns(Settings)
+	if not is_preset then named(at, "presets", function(preset_at) return read_settings(preset_at, true) end, {}, "Settings to turn on and off together, by the name of the preset. Each can have all settings. enabled_presets turns them on.") end
+	local of_thing, types = SettingsOfThing.read(at), at.name_suggestions_by_list_name.types or {}
 	local cards = { "none", "auto" } --: is(cards, List(String))
 	for _, one in ipairs(at.name_suggestions_by_list_name.graphics_cards or {}) do cards[#cards + 1] = one.name end
 	local card = declared.text({ discriminator = "text", choices = cards }, function(text) return text == "none" or text == "auto" or text:find("^%x%x%x%x:%x%x%x%x$") ~= nil end, "\"none\", \"auto\" or a PCI ID such as \"1002:744c\"")
@@ -747,10 +772,20 @@ function Settings.read(at)
 		desktop = Desktop.read(section(at, "desktop", "The desktop around the windows.")),
 		notifications = Notifications.read(section(at, "notifications", "Where notifications are shown.")),
 		tabs = Tabs.read(section(at, "tabs", "Tabs: several files and folders in one window.")),
-		window_main_row_controls = entries(at, "window_main_row_controls", TEXTS, at.name_suggestions_by_list_name.types or {}, "Controls in the main row of a window, in order, by type of file, such as picture = [\"previous_item\", \"next_item\", \"edit\"]. An empty list leaves the row empty. Default: the built-in controls."),
+		layer_order = setting(at, "layer_order", LAYER_KINDS, cascades.DEFAULT_SETTINGS_LAYER_ORDER, "Which settings count more, the first most: those of a tab, of this device, for a file or folder (path), for its type, or for everything. preset:NAME places a preset; without that, it's right above where it was turned on. What isn't named counts less, in the usual order."),
+		enabled_presets = of_thing.enabled_presets,
+		disabled_presets = of_thing.disabled_presets,
+		window_main_row_controls = of_thing.window_main_row_controls,
+		by_type = named(at, "by_type", SettingsOfThing.read, types, "Presets and the main row of windows by type of file. The appearance by type is in appearance.by_type."),
+		by_path = named(at, "by_path", SettingsOfThing.read, {}, "Presets and the main row of windows by file or folder. Their appearance is in appearance.by_path."),
 		key_bindings = entries(at, "key_bindings", TEXTS, commands, "Keys by command, such as [\"ctrl+shift+z\"]. An empty list removes them. Default: the built-in keys. A command can have arguments: \"set_property name=rating value=5\"."),
 		pointer_bindings = entries(at, "pointer_bindings", TEXTS, commands, "The same for pointer inputs, such as [\"right:down\"]."),
 	}, Settings)
+end
+function Settings.read(at)
+	--: is(at, At)
+	--: returns(Settings)
+	return read_settings(at, false)
 end
 M.read = Settings.read
 M.NONE = declared.read(Settings.read, {}, {}, nil, nil) --: is(M.NONE, Settings)

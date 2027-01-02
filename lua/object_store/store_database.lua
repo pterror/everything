@@ -153,6 +153,8 @@ local SQL = {
 	maker = "select doing, undoes from changes where n = ?",
 	undone_by = "select undone_by from changes where n = ?",
 	wrote_since = "select n, wrote from changes where n > ? and n <= ? order by n limit ?",
+	number_and_program_of_change_from = "select n, program from changes where n >= ? order by n limit 1",
+	written_addresses_of_change = "select wrote from changes where n = ?",
 	until_time = "select n from changes where time <= ? order by n desc limit 1",
 	back = "select n from changes where doing = ? and undone = 0 order by n desc limit 1",
 	forth = "select n from changes where doing = ? and undone = 1 order by n limit 1",
@@ -1774,6 +1776,46 @@ function StoreDatabase:for_each_changed_object(after_change, last_change, max_co
 		return false
 	end)
 	return reached_change
+end
+
+-- Reads some of what changes wrote, from a position on: the change, how many bytes of it have been read, and the object of the last address
+-- read. Returns nil if there's nothing at or after the position. Otherwise the numbers of the objects, which can repeat, and the position
+-- after them. A change of the program skipped_program_name is passed over.
+-- already_loaded_addresses_written_by_change: All of what the change at change_number wrote, if an earlier call returned it as following_loaded_addresses_written_by_change, which it
+-- does until the change has been read to its end. SQLite reads a whole value to return a part of it, so reading it from the database for each part
+-- would take time that grows with the square of its size.
+--: ChangeHistoryObjectNumbers = { changed_object_numbers = List(Number), following_change_number = Number, following_byte_offset = Number, following_context_object_number = Number, following_loaded_addresses_written_by_change = Optional(String) }
+local MAX_CHANGE_ADDRESS_PART_BYTES = 16384
+function StoreDatabase:read_object_numbers_written_by_changes(change_number, byte_offset, context_object_number, already_loaded_addresses_written_by_change, skipped_program_name)
+	--: is(change_number, Number); is(byte_offset, Number); is(context_object_number, Number); is(already_loaded_addresses_written_by_change, Optional(String)); is(skipped_program_name, String)
+	--: returns(Optional(ChangeHistoryObjectNumbers))
+	local found_change_number, addresses_written_by_change, is_skipped = change_number, already_loaded_addresses_written_by_change, false
+	if not addresses_written_by_change then
+		local author_query = self:get_prepared_statement("number_and_program_of_change_from")
+		if not author_query:read_first_row({ change_number }) then return nil end
+		found_change_number = author_query:get_number(1) or 0
+		is_skipped = self:get_program_name(author_query:get_number(2) or 0) == skipped_program_name
+	end
+	local object_numbers = {}
+	--: is(object_numbers, List(Number))
+	local written_objects_part = { changed_object_numbers = object_numbers, following_change_number = found_change_number + 1, following_byte_offset = 0, following_context_object_number = 0, following_loaded_addresses_written_by_change = nil }
+	--: is(written_objects_part, ChangeHistoryObjectNumbers)
+	if is_skipped then return written_objects_part end
+	if not addresses_written_by_change then
+		local query = self:get_prepared_statement("written_addresses_of_change")
+		query:read_first_row({ found_change_number })
+		addresses_written_by_change = query:get_text_or_blob(1) or ""
+	end
+	local part = addresses_written_by_change:sub(byte_offset + 1, byte_offset + MAX_CHANGE_ADDRESS_PART_BYTES + record_encoding.MAX_ADDRESS_ENTRY_BYTES)
+	local read_bytes, last_object_number = record_encoding.for_each_object_in_address_part(part, MAX_CHANGE_ADDRESS_PART_BYTES, context_object_number, function(object_number)
+		--: is(object_number, Number)
+		object_numbers[#object_numbers + 1] = object_number
+	end)
+	if byte_offset + read_bytes < #addresses_written_by_change then
+		written_objects_part.following_change_number, written_objects_part.following_byte_offset, written_objects_part.following_context_object_number = found_change_number, byte_offset + read_bytes, last_object_number
+		written_objects_part.following_loaded_addresses_written_by_change = addresses_written_by_change
+	end
+	return written_objects_part
 end
 
 -- Returns 0 if there is none.

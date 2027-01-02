@@ -1,17 +1,20 @@
 -- The composition root of the web page, as lua/pdog/startup/ is the one of the desktop: it chooses what implements each thing that browser_client.program
 -- gets. page/pdog/start.js starts it.
 --
---   main(browser, program_parts). program_parts: its colorer, new_pdf_viewer, font_specimen, window_replacements, find_item_containing_folder, dragged_items and create_archive_viewer are set here;
+--   main(browser, program_parts). program_parts: its create_page_settings, create_settings_viewers, colorer, new_pdf_viewer, font_specimen, window_replacements, find_item_containing_folder, dragged_items and create_archive_viewer are set here;
 -- page/pdog/start.js still makes all the others
 local browser_types = require("web.browser")
 local browser_font_specimen = require("browser_client.browser_font_specimen")
 local archive_viewer = require("pdog.viewers.archive")
 local disk = require("pdog.disk")
 local resource_opener_codec = require("pdog.resource_opener_codec")
+local device_settings_access_codec = require("pdog.settings_documents_for_device_codec")
 local create_find_item_containing_folder = require("pdog.find_item_containing_folder")
 local dragged_items = require("pdog.dragged_items")
 local full_bar_value_trackers_by_rounded_maximum = require("pdog.full_bar_value_tracker_by_rounded_maximum")
 local program_part_types = require("browser_client.javascript_modules")
+local page_settings_module = require("browser_client.browser_appearance")
+local settings_viewers = require("pdog.viewers.settings")
 local remote_syntax_highlighter = require("browser_client.remote_syntax_highlighter")
 local pdf_viewers = require("browser_client.pdf")
 local pdf_frames = require("browser_client.pdf_frame")
@@ -41,6 +44,8 @@ return function(browser, program_parts)
 	program_parts.window_replacements = window_replacements.create_window_replacements()
 	-- A page can't look up where a link leads. The computer refuses what would go wrong because of that (pdog.shared_folder).
 	local find_item_containing_folder = create_find_item_containing_folder({ get_item_location = resource.strip_version, get_folder_location = resource.strip_version }, function() return nil end)
+	program_parts.create_settings_viewers = settings_viewers.create_settings_viewers
+	program_parts.create_page_settings = page_settings_module.create_page_settings
 	program_parts.find_item_containing_folder = find_item_containing_folder
 	program_parts.create_full_bar_value_tracker = full_bar_value_trackers_by_rounded_maximum.create_full_bar_value_tracker
 	program_parts.dragged_items = dragged_items.create_dragged_items({ find_item_containing_folder = find_item_containing_folder, item_list_formats = {} })
@@ -56,6 +61,6 @@ return function(browser, program_parts)
 	local remote_files_json_codecs = { move_to_trash_request_json_codec = remote_files_codec.What(endpoint), move_to_trash_result_json_codec = remote_files_codec.Put(endpoint), remote_copy_request_json_codec = remote_files_codec.ToCopy(endpoint),
 		remote_copy_result_json_codec = remote_files_codec.Copied(endpoint), data_loss_json_codec = codec.data_loss } --: is(remote_files_json_codecs, json_codec_types.RemoteFilesJsonCodecs)
 	local json_codecs = { folder_change_json_codecs = folder_change_json_codecs, remote_files_json_codecs = remote_files_json_codecs, file_byte_range_codec = file_codec.Range(endpoint),
-		expected_content_size_json_codec = file_codec.ExpectedContentSize(endpoint) } --: is(json_codecs, json_codec_types.PageProgramJsonCodecs)
+		expected_content_size_json_codec = file_codec.ExpectedContentSize(endpoint), create_device_settings_access_json_codec = device_settings_access_codec.DeviceSettingsAccess } --: is(json_codecs, json_codec_types.PageProgramJsonCodecs)
 	start_program(json_codecs, browser, program_parts)
 end

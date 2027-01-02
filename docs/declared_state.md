@@ -129,6 +129,8 @@ What this changed in the interface:
 
 ## Open
 
+- Whether the layers should be composed by `lua/pdog/settings_cascade.lua`, as settings are. They aren't yet: here a layer decides about a whole entry and not about single values, and one that can't be read blocks
+  what it could decide.
 - Which program overwrites its file, and how to find out whether it runs. The target is told both.
 - This computer's records grow with each change and are never thinned out.
 - How the engine orders changes in several targets that need each other, such as a theme and its font.

@@ -20,9 +20,12 @@ local function add_check_job(words)
 end
 add_check_job({ "check.lua", "--workers", ("%d"):format(tonumber(programs.find_environment_variable("CHECK_WORKERS")) or 1), "--all" })
 add_check_job({ "check_names.lua" })
+-- The reading and writing of stored types have to be what their declarations give now, also where only a hash differs, which the checker doesn't see.
+jobs[#jobs + 1] = { name = "write_stored_types.lua", command = programs.create_luajit_command({ programs.root .. "/lua/stored_values/types_from_annotations/write_stored_types.lua", "--check" }),
+	options = { working_directory = programs.root, input = "", output = "text", stderr = "output" } }
 add_check_job({ "to_js.lua", "--page", "--check", "entry=lua/vscode_extension/extension.lua:activate" })
 -- The written test cases. Where a test also generates random programs, "1", "0" asks for none: those run only on GitHub (tests/all.lua).
-for name in ("runner facts rename change vocabulary_check file_moves code_lookup duplicated_code_finder attack filled known signatures patterns messages document hostile growth syntax conventions undeclared_functions interfaces readonly readonly_growth"):gmatch("%S+") do
+for name in ("runner facts rename change vocabulary_check file_moves code_lookup duplicated_code_finder attack filled known signatures patterns messages document hostile growth syntax conventions undeclared_functions interfaces readonly readonly_growth stored_value_types"):gmatch("%S+") do
 	add_check_job({ "tests/" .. name .. "_test.lua" })
 end
 for name in ("kept readonly_kept library language_server formatting"):gmatch("%S+") do add_check_job({ "tests/" .. name .. "_test.lua", "1", "0" }) end

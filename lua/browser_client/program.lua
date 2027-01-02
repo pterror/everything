@@ -36,8 +36,13 @@ local in_page = require("browser_client.javascript_modules")
 local json = require("web.json")
 local links = require("pdog.link_targets")
 local link_files = require("files.internet_shortcuts")
-local look_here = require("browser_client.browser_appearance")
+--: local page_settings_module = require("browser_client.browser_appearance")
+local look_changes = require("pdog.appearance_changes")
+local settings_editors = require("pdog.settings_editor")
+local settings_subjects = require("pdog.settings_subjects_of_windows")
+--: local settings_documents_for_device = require("pdog.settings_documents_for_device")
 local looking = require("pdog.appearance_layers")
+--: local viewing_settings = require("pdog.viewers.settings")
 local looks = require("ui.style_sheets")
 local offering = require("browser_client.drag_and_copy")
 local offered = require("pdog.available_actions")
@@ -84,9 +89,9 @@ local MOST_LINKS = 10
 -- Where the computer gives out the folder that is shared, what does things with its files, and what was moved to the trash from here (pdog.web_page).
 local SHARED, REMOTE_FILES, REMOVED = "shared", "files", "removed"
 
--- What the computer says in the page. look: the appearance settings of the computer, as JSON (pdog.web_page). begins: the address of what the page shows if its own says nothing. name: what the outermost folder is called.
+-- What the computer says in the page. settings_documents: of the computer and of this device (pdog.web_page). begins: the address of what the page shows if its own says nothing. name: what the outermost folder is called.
 -- can_change: this device can change files; can_arrange: also add, move and remove them. has_models: the computer draws 3D models.
---: First = { look = Optional(String), begins = String, name = String, can_change = Boolean, can_arrange = Boolean, has_models = Boolean }
+--: First = { settings_documents_of_page = settings_documents_for_device.SettingsDocumentsForDevice, begins = String, name = String, can_change = Boolean, can_arrange = Boolean, has_models = Boolean }
 
 --: Open = { id = String, own = Own }
 --: local How = going.How
@@ -121,7 +126,11 @@ local function first_of(browser)
 	--: returns(First)
 	local node = browser.document.querySelector('head > script[type="application/json"]')
 	local said = json.parse(node and node.textContent or "{}")
-	return { look = text_in(said, "look"), begins = text_in(said, "begins") or SHARED, name = text_in(said, "name") or "", can_change = field_of(said, "can_change") == true, can_arrange = field_of(said, "can_arrange") == true,
+	local settings_documents, saved_documents = {}, field_of(said, "settings_documents") --: is(settings_documents, List(settings_documents_for_device.SettingsDocumentForDevice))
+	for i, document in ipairs(type(saved_documents) == "table" and saved_documents.discriminator == "list" and saved_documents.items or {}) do
+		settings_documents[i] = { settings_document_id = text_in(document, "settings_document_id") or "", fields_json = text_in(document, "fields_json") or "{}", can_device_change = field_of(document, "can_device_change") == true }
+	end
+	return { settings_documents_of_page = { settings_documents = settings_documents }, begins = text_in(said, "begins") or SHARED, name = text_in(said, "name") or "", can_change = field_of(said, "can_change") == true, can_arrange = field_of(said, "can_arrange") == true,
 		has_models = field_of(said, "has_models") == true }
 end
 
@@ -202,6 +211,15 @@ local function create_page_new_item_saving(page)
 	return new_item_saving, save_prompt_host, prompts.create_status_line_prompt_view
 end
 
+local function create_settings_editors(settings_document_store, appearance_layers, create_settings_viewers)
+	--: is(settings_document_store, settings_editors.SettingsDocumentStore); is(appearance_layers, looking.AppearanceLayers); is(create_settings_viewers, Function({ viewing_settings.SettingsViewerDependencies }, { List(way.Viewer) }))
+	--: returns(settings_editors.SettingsEditor, look_changes.AppearanceEditor, settings_subjects.SettingsSubjectsOfWindows, List(way.Viewer))
+	local settings_editor = settings_editors.create_settings_editor({ settings_document_store = settings_document_store })
+	local settings_subjects_of_windows = settings_subjects.create_settings_subjects_of_windows()
+	local viewers_of_settings = create_settings_viewers({ settings_subjects_of_windows = settings_subjects_of_windows, settings_editor = settings_editor, are_dark_colors_shown = appearance_layers.is_dark })
+	return settings_editor, look_changes.new({ appearance_layers = appearance_layers, settings_editor = settings_editor }), settings_subjects_of_windows, viewers_of_settings
+end
+
 return function(json_codecs, browser, parts)
 	--: is(json_codecs, json_codec_types.PageProgramJsonCodecs); is(browser, browsers.Window); is(parts, Parts)
 	local document, location, history, storage = browser.document, browser.location, browser.history, browser.sessionStorage
@@ -246,11 +264,7 @@ return function(json_codecs, browser, parts)
 	-- On a desktop, whether anything is blurred is also up to the desktop, which a page doesn't know. So it only blurs if the settings say so.
 	local no_effects = {} --: is(no_effects, List(json.Json))
 	local look = looking.new(declared.apply_changes(shipped.default_appearance, { { names = { "default", "backdrop_effects", "default" }, value = { discriminator = "list", items = no_effects } } }))
-	local own_look = first.look
-	local worked, read = pcall(function() return own_look and values.expect_fields(json.parse(own_look)) or {} end)
-	if not worked then log("Can't read the settings, so the usual appearance is shown. " .. read) end
-	local computer = worked and read or {} --: is(computer, declared.Fields)
-	local settings = declared.read(declared_settings.read, { computer }, {}, nil, nil) --: is(settings, declared_settings.Settings)
+	local settings = declared_settings.NONE
 	-- All browsers can.
 	look.blurs(true)
 	local seen = look.get_theme
@@ -266,7 +280,22 @@ return function(json_codecs, browser, parts)
 		look.by_desktop(is_dark.matches)
 		dress()
 	end)
-	local here = look_here.new({ browser = browser, log = log, look = look, computer = declared.fields_at(computer, { "appearance" }), share = first.name, changed = dress })
+	local show_error_in_active_window = nil --: is(show_error_in_active_window, Optional(Function({ String }, {})))
+	local page_settings = nil --: is(page_settings, Optional(page_settings_module.PageSettings))
+	local function use_settings()
+		--: returns()
+		local documents = page_settings and page_settings.settings_document_store.list_settings_documents() or {}
+		look.set(documents)
+		settings = (settings_editors.read_effective_settings(documents))
+		dress()
+	end
+	local here = parts.create_page_settings({ page_window = browser, first_settings_documents = first.settings_documents_of_page, share_name = first.name, on_settings_changed = use_settings, show_settings_error = function(message)
+		log(message)
+		if show_error_in_active_window then show_error_in_active_window(message) end
+	end, log_settings_message = log })
+	page_settings = here
+	use_settings()
+	local settings_editor, appearance_editor, settings_subjects_of_windows, viewers_of_settings = create_settings_editors(here.settings_document_store, look, parts.create_settings_viewers)
 
 	-- These keys are the browser's: its zoom also enlarges the menus, it reloads the page, and Ctrl+N, Ctrl+Tab and Ctrl+Page Down are for its own windows and tabs, which a page never hears of.
 	local bound = bindings.create_binding_index(shipped.bindings, { larger = {}, smaller = {}, reset_zoom = {}, reload = {}, reopen_closed = {}, new_tab = {}, next_tab = {}, previous_tab = {} })
@@ -517,7 +546,7 @@ return function(json_codecs, browser, parts)
 			end
 		end
 		order = new_order
-		here.changes.update_moved_addresses(after)
+		appearance_editor.update_moved_addresses(after)
 		closed.list.update_moved_addresses(function(at) return after(at), at == from and name or nil end)
 		local from_folder, old = thing.split_entry_address(from)
 		local to_folder = thing.split_entry_address(to)
@@ -676,7 +705,7 @@ return function(json_codecs, browser, parts)
 
 	local groups = {} --: is(groups, List(offered.Group))
 	for _, one in ipairs(shipped.groups) do groups[#groups + 1] = { label = one.label, ids = one.ids } end
-	local program = { window_replacements = parts.window_replacements, find_window_control_rows = nil --[[ pages can't change the settings that a row is arranged in, so they have the most used actions ]], trash = nil --[[ a device isn't handed the computer's trash ]], revisit_text = nil --[[ no LanguageAssistant here tells places ]], travel = nil --[[ set below, once things can be opened ]], steps_in = nil --[[ nothing goes to a thing's neighbors in its window ]], tabs = nil --[[ set below as well ]], is_read_only = nil --[[ only what is shown in another window ]], change_files = nil, go_to_location = nil --[[ what a page shows has no path on a disk here ]], place_actions = nil --[[ a page reaches no other machines ]], measure = nil --[[ a page measures through the folders' lists ]], is_draft = function() return false end, create_files_with_shown_content = function(_, _, on_created) on_created({}) end, resource_client = reach, types = types, viewers = ways, people = people, bindings = bound, follow = follow,
+	local program = { window_replacements = parts.window_replacements, on_tab_settings_changed = function() end, settings_subjects_of_windows = settings_subjects_of_windows, create_window_control_rows = nil --[[ the page doesn't have the row that a person arranges yet, but the most used actions ]], trash = nil --[[ a device isn't handed the computer's trash ]], revisit_text = nil --[[ no LanguageAssistant here tells places ]], travel = nil --[[ set below, once things can be opened ]], steps_in = nil --[[ nothing goes to a thing's neighbors in its window ]], tabs = nil --[[ set below as well ]], is_read_only = nil --[[ only what is shown in another window ]], change_files = nil, go_to_location = nil --[[ what a page shows has no path on a disk here ]], place_actions = nil --[[ a page reaches no other machines ]], measure = nil --[[ a page measures through the folders' lists ]], is_draft = function() return false end, create_files_with_shown_content = function(_, _, on_created) on_created({}) end, resource_client = reach, types = types, viewers = ways, people = people, bindings = bound, follow = follow,
 		-- What windows on the desktop can do besides. Of this computer only, or not possible in a browser: the shelf, another version of the program, being the one that opens files, sharing, what is dragged from other programs (only read when it's dropped).
 		can_cut = nil, is_broken_link = nil, empty_text_of = nil, restart = nil, reopen_closed = closed.last, continue_window_with_saved_file = continue_window_with_saved_file, open_with = nil, switches = {}, share = nil, drop_preview = nil, file_with = nil,
 		-- Other programs ask through the program on the desktop (docs/asking.md).
@@ -711,7 +740,7 @@ return function(json_codecs, browser, parts)
 		unpack = nil, pack = nil, pack_formats = nil,
 		new_item_saving = new_item_saving, save_prompt_host = save_prompt_host, create_save_prompt_view = create_save_prompt_view, finish_adding_saved_file = nil,
 		palette = shipped.palette, color_dialog = shown.colors.dialog, pick_color = shown.colors.pick_color,
-		appearance = { get_theme = seen, is_dark = look.is_dark, changes = here.changes },
+		appearance = { get_theme = seen, seen_in = look.seen_in, is_dark = look.is_dark, appearance_editor = appearance_editor, settings_editor = settings_editor },
 		follow_link = function(from, address, say)
 			if links.is_web(address) then
 				browser.open(address, "_blank", "noopener,noreferrer")
@@ -865,6 +894,10 @@ return function(json_codecs, browser, parts)
 
 	-- From place to place in one window ----------------------------------------------------------------------------------
 
+	show_error_in_active_window = function(message)
+		local active_window = find_window(shown.active())
+		if active_window then active_window.show_message(message) end
+	end
 	local moves = going.new({ window_replacements = parts.window_replacements, browser = browser, reach = reach, types = types, open = function(at, told, how) if open_at then open_at(at, nil, told, 0, how) else told(nil, "") end end, go = go, kept = function(at) return kept[at] end,
 		quietly = function(own, is_quiet) closed.is_passing[own] = is_quiet or nil end, is_removed = is_removed, name_of = name_of, link_to = link_to, wanted = wanted, shows = function(at) return window_at(at, nil) ~= nil end,
 		is_open = function(own) return id_of(own) ~= nil end, own_of = function(id)
@@ -891,7 +924,8 @@ return function(json_codecs, browser, parts)
 	-- What the computer does for the views -------------------------------------------------------------------------------
 
 	carried.call_remote_method(side, "search", "", "reads", nil, search_codec.Search(side), function(found) if found.discriminator == "done" then searching.set_there(found.value) else log(results.error_message_from_result(found)) end end)
-	views.new({ browser = browser, shared_folder_address = SHARED, parts = parts, side = side, buffers = asker.buffers, reach = reach, file_of = file_of, seen = seen, blank = blank, can_change = first.can_change, has_models = first.has_models, linked = linked, sound = { first_volume = function() return settings.sound.default_volume_percent.value / 100 end, after = function() return settings.sound.after_playing.value end,
+	carried.call_remote_method(side, "settings", "", "reads", nil, json_codecs.create_device_settings_access_json_codec(side), function(found) if found.discriminator == "done" then here.connect_to_computer(found.value) else log(results.error_message_from_result(found)) end end)
+	views.new({ settings_viewers = viewers_of_settings, browser = browser, shared_folder_address = SHARED, parts = parts, side = side, buffers = asker.buffers, reach = reach, file_of = file_of, seen = seen, blank = blank, can_change = first.can_change, has_models = first.has_models, linked = linked, sound = { first_volume = function() return settings.sound.default_volume_percent.value / 100 end, after = function() return settings.sound.after_playing.value end,
 		master = function() return settings.sound.master_volume_percent.value / 100 end, display = function()
 			local now = settings.sound
 			return { visualization_type = now.visualization.value, shape = now.spectrum_shape.value, bars = now.spectrum_bars.value, scale = now.spectrum_scale.value, fall_ms = now.spectrum_fall_ms.value, hold_ms = now.spectrum_hold_ms.value }

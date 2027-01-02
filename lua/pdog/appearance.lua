@@ -1,9 +1,9 @@
 -- How things look, by the settings (pdog.settings), and the actions that change it. docs/settings.md describes them; pdog.settings_schema has them all.
 --
---   look.new({ first, settings, usual_font }) -> Looks
---     first: as pdog.appearance_layers has it. settings: pdog.settings'
+--   look.new({ first, settings, settings_document_store, usual_font }) -> Looks
+--     first: as pdog.appearance_layers has it. settings, settings_document_store: pdog.layered_settings'
 --     usual_font(is_code) -> the name of the font that text has without a setting
---   Looks: changes: a Changing of pdog.appearance_changes, and
+--   Looks: appearance_editor: of pdog.appearance_changes. settings_editor: of pdog.settings_editor, for all settings. And
 --     seen(type, key, least) -> pdog.theme's Seen for a thing of that type at that path; nil: for things that don't belong to one. least: how opaque the window is at least; nil: as set. Whoever calls it while drawing is notified when it changes
 --     blurs(whether), by_desktop(is_dark): the desktop's capabilities and theme. redress(): something else that the looks depend on has changed, such as the setting `still`. is_dark() -> whether the dark colors are used
 --     follow(f) -> stop: calls f() after any change of the settings
@@ -14,15 +14,17 @@ local effects = require("backdrop.effects")
 local layered = require("pdog.appearance_layers")
 local look_changes = require("pdog.appearance_changes")
 local own_settings = require("pdog.settings")
+local settings_editors = require("pdog.settings_editor")
 local seens = require("pdog.theme")
 
 local M = {}
 
---: Options = { first = declared.Fields, settings = own_settings.Settings, usual_font = Optional(Function({ Boolean }, { Optional(String) })) }
+--: Options = { first = declared.Fields, settings = own_settings.Settings, settings_document_store = settings_editors.SettingsDocumentStore, usual_font = Optional(Function({ Boolean }, { Optional(String) })) }
 --: is_data_type(Options)
+--: extends(Options, settings_editors.SettingsEditorDependencies)
 --: Looks = {
 --:     get_theme = Function({ Optional(String), Optional(String), Optional(Number) }, { seens.Theme }),
---:     seen_in = Optional(Function({ Optional(String), Optional(String), Optional(Number), List(String), Boolean }, { seens.Theme })),
+--:     seen_in = Optional(Function({ Optional(String), Optional(String), Optional(Number), List(String), Boolean, Optional(declared.Fields) }, { seens.Theme })),
 --:     is_dark = Function({}, { Boolean }),
 --:     blurs = Function({ Boolean }, {}),
 --:     by_desktop = Function({ Boolean }, {}),
@@ -30,7 +32,8 @@ local M = {}
 --:     follow = Function({ Function({}, {}) }, { Function({}, {}) }),
 --:     holds = Function({ List(String) }, { Optional(String) }),
 --:     note = Function({ List(String), String }, { Optional(String) }),
---:     changes = look_changes.AppearanceEditor,
+--:     appearance_editor = look_changes.AppearanceEditor,
+--:     settings_editor = settings_editors.SettingsEditor,
 --: }
 
 function M.new(o)
@@ -42,7 +45,7 @@ function M.new(o)
 	local usual = {} --: is(usual, Map(String, String))
 	settings.follow(function()
 		usual = {}
-		look.set({ declared.fields_at(settings.fields(), { "appearance" }) })
+		look.set(o.settings_document_store.list_settings_documents())
 		for f in pairs(followers) do f() end
 		return {}
 	end)
@@ -75,11 +78,12 @@ function M.new(o)
 		if last == "radius" then return "Only used in web pages when " .. where .. ": the desktop decides how strong the blur is." end
 		return (last == "method" or last == "passes") and "Not used " .. where .. "." or nil
 	end
+	local settings_editor = settings_editors.create_settings_editor({ settings_document_store = o.settings_document_store })
 	return { get_theme = look.get_theme, seen_in = look.seen_in, is_dark = look.is_dark, blurs = look.blurs, by_desktop = look.by_desktop, redress = look.redress, holds = holds, note = note, follow = function(f)
 		--: is(f, Function({}, {}))
 		followers[f] = true
 		return function() followers[f] = nil end
-	end, changes = look_changes.new({ appearance_layers = look, refresh_settings = settings.again, fields = settings.fields, write = settings.change }) }
+	end, settings_editor = settings_editor, appearance_editor = look_changes.new({ appearance_layers = look, settings_editor = settings_editor }) }
 end
 
 return M

@@ -200,7 +200,7 @@ lua/pdog/local_folder_snapshot.lua: Disk Options
 lua/pdog/sound_stream_list.lua: Options Known
 lua/pdog/listing_source.lua: Options Fitting
 lua/pdog/appearance.lua: Options
-lua/pdog/appearance_changes.lua: Options Step Part
+lua/pdog/appearance_changes.lua: Options
 lua/pdog/open_folder_search.lua: Root Found Walk Options Only Look Wanted
 lua/pdog/large_selection.lua: Last Tools
 lua/pdog/folder_size_measurement.lua: Options
@@ -384,7 +384,6 @@ lua/browser_client/window_layout.lua: Entry At Held Edge Desk
 lua/browser_client/canvas_document.lua: Surface Options One Held Pinch Told
 lua/browser_client/background_image.lua: Wanted Placed
 lua/browser_client/navigation.lua: How Options Going
-lua/browser_client/browser_appearance.lua: Options Look
 lua/browser_client/dom_update.lua: Origin Native Matcher
 lua/browser_client/menus.lua: Options Opened Way Hold
 lua/browser_client/opening_boards.lua: Options Embedded

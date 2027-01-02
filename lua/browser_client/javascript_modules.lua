@@ -11,6 +11,8 @@ local documents = require("ui.window_renderer")
 local markup = require("ui.markup")
 local document_way = require("pdog.viewers.document")
 local dragged_items = require("pdog.dragged_items")
+--: local page_settings_module = require("browser_client.browser_appearance")
+--: local settings_viewers = require("pdog.viewers.settings")
 local elements = require("ui.elements")
 local fields = require("ui.text_field")
 local files = require("files.file")
@@ -72,7 +74,7 @@ local described = require("web.type_descriptions")
 --: is_data_type(PdfFrame)
 --: NewPdfFrame = Function({ Function({}, { String }) }, { PdfFrame })
 --: extends(Parts, thing_windows.WindowReplacementsDependency); extends(Parts, containing_folders.FindItemContainingFolderDependency); extends(Parts, full_bar_value_trackers.FullBarValueTrackerConstructorDependency); extends(Parts, dragged_items.DraggedItemsDependency)
---: Parts = { create_archive_viewer = Function({ String, ways.Viewer }, { ways.Viewer }), person_of = Function({ Function({}, { seens.Theme }) }, { elements.UserPreferences }), colorer = Function({ Color }, { colorers.SyntaxHighlighter }), picture_of = Function({ String, Number, Number }, { pixel_images.PixelImage }), bytes = asking.Bytes, is_old_wanted = Function({}, { Boolean }), bridge = Bridge,
+--: Parts = { create_settings_viewers = Function({ settings_viewers.SettingsViewerDependencies }, { List(ways.Viewer) }), create_page_settings = Function({ page_settings_module.PageSettingsDependencies }, { page_settings_module.PageSettings }), create_archive_viewer = Function({ String, ways.Viewer }, { ways.Viewer }), person_of = Function({ Function({}, { seens.Theme }) }, { elements.UserPreferences }), colorer = Function({ Color }, { colorers.SyntaxHighlighter }), picture_of = Function({ String, Number, Number }, { pixel_images.PixelImage }), bytes = asking.Bytes, is_old_wanted = Function({}, { Boolean }), bridge = Bridge,
 --:   put_there = MakeElementDocumentView, canvas_shown = Function({ Function({}, { controls.ControlProperties }), Function({ Number, Number }, {}), Function({ browsers.HTMLCanvasElement }, {}) }, { documents.DocumentView }), picture_at = PictureAt, image_of = Function({ String, Function({ Optional(pixel_images.PixelImage) }, {}) }, {}), let_go = Function({ pixel_images.PixelImage }, {}), drawing_documents = Function({ DocumentOptions }, { document_way.Drawing }), new_pdf_viewer = Function({ described.TypeDescriptions }, { ways.Viewer }), window_replacements = thing_windows.WindowReplacements, find_item_containing_folder = containing_folders.FindItemContainingFolder, create_full_bar_value_tracker = Function({ Function({}, { List(String) }), Function({ String, String }, { Optional(OneOf(String, Number)) }) }, { full_bar_value_trackers.FullBarValueTracker }), dragged_items = dragged_items.DraggedItems, font_specimen = opening_fonts.NewSpecimen, help_with = Function({ fields.Field, Helping }, {}) }
 
 return {}

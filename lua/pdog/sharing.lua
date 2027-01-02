@@ -6,10 +6,11 @@
 --     prepare(told): gets ready what serve needs, which can take half a minute; told(why): why it can't, or nil
 --     serve(settings, bases, devices, keep) -> web.server's Handing, or nil and why. addresses(): linux.local_ip_addresses'
 --   Sharing: settings(): as they are now. change(f) -> nil, or why it doesn't work: saves and applies the Change that f(pdog.settings_schema' Sharing) gives
+--     show_changed_layer(layer_description): the layer that a change went to, until the next one. get_description_of_changed_layer(): that one, or nil
 --     handing(): while it's on, or nil. problem(): why it isn't on although it should be, or nil. is_preparing(): it's about to be on
 --     bases(settings) -> the addresses that a link can begin with, the best one first. stop(): until the next start
 --     changes: object_store.change_tracking, "sharing"
---   sharing.gives(path, can_change) -> what a device gets with a link to that. sharing.path_of(gives) -> the path, or nil
+--   sharing.serialize_share_grant(path, can_change, can_change_settings) -> what a device gets with a link to that. sharing.path_of(gives) -> the path, or nil
 --   sharing.may_change(settings, gives, is_private) -> whether such a device can change what it gets. is_private: as in web.device_registry. sharing.is_private(link): whether nobody on the way can read what is sent there
 local changes = require("object_store.change_tracking")
 local declared = require("data.declared")
@@ -19,6 +20,7 @@ local json = require("web.json")
 local own_settings = require("pdog.settings")
 local servers = require("web.server")
 local values = require("web.json_validation")
+--: local settings_editors = require("pdog.settings_editor")
 
 local M = {}
 
@@ -27,9 +29,9 @@ M.HERE, M.NETWORK = "localhost", "0.0.0.0"
 
 --: local Json = json.Json
 --: Settings = { is_on = Boolean, listen = List(String), port = Number, addresses = List(String), changes_without_encryption = Boolean, keeps_versions = Boolean }
---: Sharing = { settings = Function({}, { Settings }), change = Function({ Function({ declared_settings.Sharing }, { declared.Change }) }, { Optional(String) }), handing = Function({}, { Optional(servers.HostedSite) }), problem = Function({}, { Optional(String) }), is_preparing = Function({}, { Boolean }), bases = Function({ Settings }, { List(String) }), stop = Function({}, {}), changes = changes.ChangeLog }
+--: Sharing = { settings = Function({}, { Settings }), change = Function({ Function({ declared_settings.Sharing }, { declared.Change }) }, { Optional(String) }), show_changed_layer = Function({ String }, {}), get_description_of_changed_layer = Function({}, { Optional(String) }), handing = Function({}, { Optional(servers.HostedSite) }), problem = Function({}, { Optional(String) }), is_preparing = Function({}, { Boolean }), bases = Function({ Settings }, { List(String) }), stop = Function({}, {}), changes = changes.ChangeLog }
 --: Options = { settings = own_settings.Settings, read_devices = Function({}, { Optional(String) }), write_devices = Function({ String }, {}), prepare = Function({ Function({ Optional(String) }, {}) }, {}), serve = Function({ Settings, List(String), List(devices.Device), Function({ List(devices.Device) }, {}) }, { Optional(servers.HostedSite), Optional(String) }), addresses = Function({}, { List(String) }), log = Function({ String }, {}) }
---: is_data_type(Options)
+--: is_data_type(Options); extends(Sharing, settings_editors.ShowChangedLayerDependency)
 
 -- An error: they can't be used.
 local function read_settings(own)
@@ -42,10 +44,11 @@ local function read_settings(own)
 	return settings
 end
 
-function M.serialize_share_grant(path, can_change)
-	--: is(path, String); is(can_change, Boolean)
+-- can_change_settings: also those of this computer that the page uses. Each device can change its own.
+function M.serialize_share_grant(path, can_change, can_change_settings)
+	--: is(path, String); is(can_change, Boolean); is(can_change_settings, Boolean)
 	--: returns(String)
-	local fields = { path = path, can_change = can_change or nil } --: is(fields, Map(String, Json))
+	local fields = { path = path, can_change = can_change or nil, can_change_settings = can_change_settings or nil } --: is(fields, Map(String, Json))
 	return json.serialize_surrogateescape({ discriminator = "object", fields = fields })
 end
 function M.path_from_share_grant(gives)
@@ -68,6 +71,12 @@ function M.may_change(settings, gives, is_private)
 	--: is(settings, Settings); is(gives, String); is(is_private, Boolean)
 	--: returns(Boolean)
 	return wants_change(gives) and (is_private or settings.changes_without_encryption)
+end
+function M.may_change_settings(settings, gives, is_private)
+	--: is(settings, Settings); is(gives, String); is(is_private, Boolean)
+	--: returns(Boolean)
+	local is_valid, can_change_settings = pcall(function() return values.expect_fields(json.parse_surrogateescape(gives)).can_change_settings == true end)
+	return is_valid and can_change_settings and (is_private or settings.changes_without_encryption)
 end
 function M.is_private(link)
 	--: is(link, String)
@@ -178,7 +187,7 @@ function M.new(o)
 		end
 		noted:record_change("sharing")
 	end
-	local is_wrong = false
+	local is_wrong, changed_layer_description = false, nil --: is(changed_layer_description, Optional(String))
 	o.settings.follow(function(all)
 		local worked, now_or_why = pcall(function() return read_settings(all.sharing) end)
 		local was_wrong = is_wrong
@@ -206,7 +215,16 @@ function M.new(o)
 	end, is_preparing = function()
 		noted:record_read("sharing")
 		return is_preparing
-	end, change = function(f) return o.settings.change({ f(o.settings.now().sharing) }) or problem end, bases = bases }
+	end, change = function(f)
+		changed_layer_description = nil
+		return o.settings.change({ f(o.settings.now().sharing) }) or problem
+	end, show_changed_layer = function(layer_description)
+		changed_layer_description = layer_description
+		noted:record_change("sharing")
+	end, get_description_of_changed_layer = function()
+		noted:record_read("sharing")
+		return changed_layer_description
+	end, bases = bases }
 end
 
 return M

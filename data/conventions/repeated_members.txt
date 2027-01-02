@@ -357,7 +357,7 @@ lua/calendars/calendar.lua ByTheWall: discriminator
 lua/calendars/calendar.lua Guest: name address answer is_needed is_me
 lua/calendars/calendar.lua Invited: name address is_needed
 lua/calendars/calendar.lua EventChanges: title when place notes link labels is_busy is_canceled guests reminders
-lua/calendars/calendar.lua Series: repeats change_all remove_all
+lua/calendars/calendar.lua Series: repeats remove_all
 lua/calendars/calendar.lua Event: key title when place notes link labels is_busy is_canceled guests reminders change remove answer
 lua/calendars/calendar.lua NewEvent: title when place notes link labels is_busy guests reminders repeats
 lua/calendars/calendar.lua Period: from_unix_seconds before_unix_seconds
@@ -443,7 +443,7 @@ lua/collections/folder_collection.lua Options: tools folder name_new_file
 lua/collections/folder_collection.lua Seen: file before
 lua/collections/add_to_folder.lua Options: tools folder name_new_file describe
 lua/collections/tmsu.lua Options: tools program place folder name_new_file
-lua/collections/tmsu.lua Known: path placed
+lua/collections/tmsu.lua Known: path
 lua/collections/tmsu.lua Described: file properties is_shared
 lua/colors/notation.lua Notation: id label write
 lua/commands/text_blocks.lua Block: text
@@ -1094,11 +1094,8 @@ lua/pdog/listing_source.lua Options: id label scope said kind shows written list
 lua/pdog/listing_source.lua Fitting: row fit
 lua/pdog/appearance.lua Options: first settings
 lua/pdog/appearance.lua Looks: blurs by_desktop redress follow holds note
-lua/pdog/appearance_changes.lua Options: fields write
-lua/pdog/appearance_changes.lua Step: back forth kept
-lua/pdog/appearance_changes.lua Part: names before after
-lua/pdog/appearance_changes.lua AppearanceEditor: by said change change_all arrange arrange_all usual has_own update_moved_addresses
-lua/pdog/appearance_layers.lua AppearanceLayers: set own placed holds get_theme seen_in scheme is_dark blurs can_blur by_desktop redress
+lua/pdog/appearance_changes.lua AppearanceEditor: update_moved_addresses
+lua/pdog/appearance_layers.lua AppearanceLayers: set holds get_theme seen_in scheme is_dark blurs can_blur by_desktop redress
 lua/pdog/open_folder_search.lua Root: at name folder path
 lua/pdog/open_folder_search.lua Found: thing places line rank
 lua/pdog/open_folder_search.lua Walk: root list place known
@@ -1373,7 +1370,7 @@ lua/pdog/startup/persistent_references.lua Kept: on_disk keeping
 lua/pdog/startup/persistent_references.lua Options: state saving reach follow is_in_trash log
 lua/pdog/startup/lists.lua Options: sounds trash folder interval_ms open reach written say notify
 lua/pdog/startup/main.lua ComputerOptions: root app_id name log libraries index_keeping mixer_name
-lua/pdog/startup/main.lua Outside: root is_linux computer exit execute write
+lua/pdog/startup/main.lua Outside: root is_linux exit execute write
 lua/pdog/startup/media_controls.lua Options: stage path_of bus wake now_ms now_unix_seconds
 lua/pdog/startup/models.lua Models: opening files way limits
 lua/pdog/startup/models.lua Options: look settings path_of
@@ -1434,7 +1431,7 @@ lua/pdog/resource_window.lua ResourceWindow: visits steps hand select against wr
 lua/pdog/resource_window.lua OpenWith: is_on set
 lua/pdog/resource_window.lua Cutting: has begin stop
 lua/pdog/resource_window.lua Origin: address is_link is_converted
-lua/pdog/resource_window.lua Look: get_theme seen_in is_dark changes
+lua/pdog/resource_window.lua Look: get_theme seen_in is_dark
 lua/pdog/resource_window.lua Place: is_read_only windows
 lua/pdog/resource_window.lua TabAction: id run
 lua/pdog/resource_window.lua Tabbing: list show actions open opens_in takes joins let_go take
@@ -1463,7 +1460,7 @@ lua/pdog/versions.lua Versions: check restart finish
 lua/pdog/navigation_history.lua Entry: address name view kept steps w h place
 lua/pdog/navigation_history.lua Visits: left next went drop update_moved_addresses out
 lua/pdog/viewer.lua Brought: folder_at name
-lua/pdog/viewer.lua Change: text stop kept back forth
+lua/pdog/viewer.lua Change: text stop kept back
 lua/pdog/viewer.lua Drawing: person size height_px get_theme
 lua/pdog/viewer.lua Thumbnail: count table create_renderer picture text is_shaped way
 lua/pdog/viewer.lua ThumbnailRequest: at name reach types viewed_part
@@ -1479,7 +1476,7 @@ lua/pdog/viewer.lua Nest: element has_focus enter close
 lua/pdog/viewer.lua Against: name follow
 lua/pdog/viewer.lua ViewSetting: value set
 lua/pdog/viewer.lua Default: label is_now set
-lua/pdog/viewer.lua ViewerContext: against knows is_draft is_missing follow_link color_dialog pick_color kept_view keep_view confirm change_files version is_still press refuse is_derived format timers files list measure is_cut sample arrange steps_in arrange_all clock written opens link_to frame nest goes_on applied resource viewed_part saved_state resource_client types person kept now_ms log show_message begins read read_again replace note label key sign follow add put_in_trash get_theme small did on_state_changed copy copied edited run
+lua/pdog/viewer.lua ViewerContext: against knows is_draft is_missing follow_link color_dialog pick_color kept_view keep_view confirm change_files version is_still press refuse is_derived format timers files list measure is_cut sample arrange steps_in clock written opens link_to frame nest goes_on applied resource viewed_part saved_state resource_client types person kept now_ms log show_message begins read read_again replace note label key sign follow add put_in_trash get_theme small did on_state_changed copy copied edited run
 lua/pdog/viewer.lua IndexInfo: said is_done
 lua/pdog/viewer.lua Indexing: can_add add info open
 lua/pdog/viewer.lua Files: path texts open
@@ -1573,12 +1570,12 @@ lua/pdog/viewers/trash.lua Of: id shows kind labels shown origin
 lua/pdog/viewers/trash.lua Elsewhere: things where
 lua/pdog/viewers/trash.lua Item: thing folder name origin called trashed at mark
 lua/pdog/web_access.lua Entry: is_folder path device number allow block
-lua/pdog/web_access.lua Access: may allow has_own forget changes
+lua/pdog/web_access.lua Access: may allow forget changes
 lua/pdog/web_access.lua Options: settings allow files saving path log
 lua/pdog/web_loading.lua Options: network settings allow files saving now_unix_seconds log state cache path_of place_of read_picture
 lua/pdog/web_loading.lua Loading: access get way drawn
 lua/pdog/web_page.lua Beginning: folder documents name notebooks shows can_change files removed edits models fonts waveforms spectrograms
-lua/pdog/web_page.lua Options: web port places bases devices keep begin search tiles colors boards script look background
+lua/pdog/web_page.lua Options: web port places bases devices keep begin search tiles colors boards script background
 lua/pdog/web_rules.lua Settings: allow block
 lua/pdog/window_history.lua Options: record name at lists history failed saved step
 lua/pdog/window_history.lua Past: did changed close kept
@@ -2009,8 +2006,6 @@ lua/browser_client/background_image.lua Placed: image at
 lua/browser_client/navigation.lua How: state into from wanted is_back is_again
 lua/browser_client/navigation.lua Options: browser reach types open go kept quietly is_removed name_of link_to wanted shows is_open count find opens_in changed
 lua/browser_client/navigation.lua Going: travel tabs left state from restore
-lua/browser_client/browser_appearance.lua Options: browser look computer share changed log
-lua/browser_client/browser_appearance.lua Look: changes reset
 lua/browser_client/dom_update.lua Origin: node from
 lua/browser_client/dom_update.lua Native: write put
 lua/browser_client/dom_update.lua Matcher: match origin leave
@@ -2057,7 +2052,7 @@ lua/browser_client/playing.lua From: spectrograms file_of bytes
 lua/browser_client/audio_element_player.lua Sound: first_volume after master display
 lua/browser_client/audio_element_player.lua Files: waveforms file_of
 lua/browser_client/viewport.lua Port: node top bottom y to by
-lua/browser_client/program.lua First: look begins name can_change has_models
+lua/browser_client/program.lua First: begins name can_change has_models
 lua/browser_client/program.lua Open: id own
 lua/browser_client/program.lua -: list last
 lua/browser_client/table_rows.lua Line: id index is_unseen made look reader wanted
@@ -3392,7 +3387,7 @@ lua/settings/setting.lua AllowedTexts: discriminator choices
 lua/settings/setting.lua AllowedAnything: discriminator
 lua/settings/setting.lua Place: name value change forget
 lua/settings/setting.lua State: default places waits_for
-lua/settings/setting.lua Setting: name about find_state change reset follow
+lua/settings/setting.lua Setting: name about find_state change follow
 lua/settings/setting.lua Settings: list
 lua/settings/setting.lua Typed: setting change
 lua/settings/sysctl.lua Directory: name folder can_change
@@ -3461,7 +3456,7 @@ lua/audio_io/sound_output.lua SoundOutput: error_message play close
 lua/app_stores/itch.lua Options: tools connection
 lua/app_stores/schema_org_products.lua Options: tools web name
 lua/app_stores/steam.lua Options: tools connection read_html language country
-lua/app_stores/store.lua Price: amount usual
+lua/app_stores/store.lua Price: amount
 lua/app_stores/store.lua Details: text tags
 lua/app_stores/store.lua Offer: title text page_address look
 lua/app_stores/store.lua Store: name search
