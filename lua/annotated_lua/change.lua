@@ -1,6 +1,7 @@
 -- change.lua <change file> [--write] [--list changed|handed|open|uses|text|similar|others|errors] [--no-check] [--in <folder or file>]...: changes every place of the repository that a change is about.
 -- docs/changing_code.md says how a change is written. Shows briefly what it would change, what it can't decide, and what the checker finds in the result.
---   --write: saves all files, unless the checker finds new errors. Without it, nothing is written
+--   --write: saves all files, unless the checker finds new errors. Without it, nothing is written. Refuses if the standard input misses a Lua file, as the checker would
+--     remove that file's exceptions in data/conventions
 --   --list: prints all of one part, a line for each place, instead of a summary of everything
 --   --no-check: only shows the places, for trying out a pattern
 --   --in: only changes these files
@@ -23,6 +24,7 @@ require("annotated_lua.errors")
 require("annotated_lua.vocabulary_check")
 require("pdog.vocabulary")
 local typed = require("annotated_lua.typed")
+local list_files_on_disk = require("annotated_lua.listed")
 local loaded_by_check = {}
 for _, path in ipairs(outside.program_files()) do loaded_by_check[path] = true end
 
@@ -127,6 +129,27 @@ else
 	end
 	for path in outside.input():gmatch("[^%z]+") do all_paths[#all_paths + 1] = path end
 	change_text, change_label = outside.read(change_path), change_path
+end
+-- Nested repositories and worktrees don't count, as git doesn't list their files. Neither does the change file.
+if is_writing and not found_key then
+	local file_system, is_path_given = outside.programs().files, { [change_path:gsub("^%./", "")] = true }
+	for _, path in ipairs(all_paths) do is_path_given[path] = true end
+	local function is_in_nested_repository(path)
+		for separator_position in path:gmatch("()/") do
+			if file_system.status("./" .. path:sub(1, separator_position - 1) .. "/.git") then return true end
+		end
+		return false
+	end
+	local missing_lua_file_paths = {}
+	for path in list_files_on_disk(file_system, ".", function(path) return path:find("%.lua$") end):gmatch("[^%z]+") do
+		path = path:gsub("^%./", "")
+		if not is_path_given[path] and not is_in_nested_repository(path) then missing_lua_file_paths[#missing_lua_file_paths + 1] = path end
+	end
+	if missing_lua_file_paths[1] then
+		outside.print_error(("nothing written: --write needs every Lua file on the standard input, or the exceptions of the others would be removed. Missing: %d, such as %s. --in changes only some files.")
+			:format(#missing_lua_file_paths, table.concat(missing_lua_file_paths, ", ", 1, math.min(3, #missing_lua_file_paths))))
+		return false
+	end
 end
 for _, path in ipairs(all_paths) do
 	if not third_party_and_generated_files.is_third_party_path(repository, path) then

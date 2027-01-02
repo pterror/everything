@@ -28,7 +28,7 @@ local EVENT_TYPES = pointer_devices.XI_EVENT_TYPES
 -- find_target(window_id): Returns nil if it's neither the window nor an open popup.
 -- get_window_position_correction(): Returns how far the window will have moved once the server has processed what was requested.
 -- find_pinned_origin(x, y): Receives the window's position in the root window at the time of the event. Returns nil for an ordinary window.
--- is_input_grabbed(): Returns whether this program holds the pointer for menus or dragging.
+-- is_input_grabbed(): Returns whether this program holds the pointer, for menus, dragging or reporting presses outside of a window.
 -- before_press_event: Called before the event of each press. on_press_outside: Called for presses outside of the program while the input is grabbed.
 --: X11PointerInputOptions = {
 --:   input_devices = pointer_devices.X11PointerDevices, find_target = Function({ Number }, { Optional(X11PointerTarget) }),

@@ -80,6 +80,9 @@ end
 function M.recognized(bytes, language, most)
 	--: is(bytes, String); is(language, Optional(String)); is(most, Optional(Number))
 	--: returns(Optional(String), Boolean)
+	-- The header of a Ren'Py archive (game_engine_files.renpy_archives), of versions 2 and 3. It is a line of text, and what follows can be text
+	-- too, but the file opens as a folder.
+	if bytes:find("^RPA%-[23]%.0 %x+") then return nil, false end
 	local is_whole = not most or #bytes < most
 	local marked = encodings.detect_byte_order_mark(bytes)
 	local begins = is_whole and bytes or marked and marked ~= "utf-8" and bytes:sub(1, #bytes - #bytes % 2) or bytes:gsub("[\192-\255][\128-\191]*$", "")

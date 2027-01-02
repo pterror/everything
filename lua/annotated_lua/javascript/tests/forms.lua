@@ -360,7 +360,7 @@ local t = {} for i = 1, 3 do t[#t + 1] = { n = -i } end table.sort(t, function(a
 local grid = {} for y = 1, 2 do local row = {} for x = 1, 2 do row[x] = x * y end grid[y] = row end local row = grid[2] local v = row and row[2] if v then call(("%d"):format(v)) end]=] },
 	{ [=[
 local groups = {} --: is(groups, Map(String, List(String)))
-for _, w in ipairs({ "a", "b", "a" }) do local g = groups[w] or {} groups[w] = g g[#g + 1] = w end local g = groups.a call(tostring(g and #g or 0))]=] },
+for _, w in ipairs({ "a", "b", "a" }) do local g = groups[w] or {} g[#g + 1] = w groups[w] = g end local g = groups.a call(tostring(g and #g or 0))]=] },
 	{ [=[
 local h = { a = function() return "1" end } --: is(h, Map(String, Function({}, { String })))
 local k = "a" local f = h[k] if f then call(f()) end]=] },

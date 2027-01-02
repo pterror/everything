@@ -31,7 +31,7 @@ local EXTENSIONS_BY_CATEGORY_ID = {
 	document = "pdf doc docx docm odt rtf ppt pptx odp epub mobi azw3 djvu pages key",
 	table = "xls xlsx xlsm ods csv tsv sqlite db numbers parquet",
 	text = "txt md markdown log json jsonl yaml yml toml ini cfg conf env xml html htm css js mjs cjs ts tsx jsx lua luau c h cc cpp cxx hpp hh rs py rb go java kt swift cs php pl sh bash fish zsh ps1 bat nix sql tex bib rst org diff patch vue svelte zig hs ml ex exs erl clj scala dart r jl asm glsl hlsl wgsl cmake make mk lock srt vtt",
-	archive = "zip tar gz tgz bz2 xz txz zst 7z rar cab iso img dmg deb rpm jar apk vsix",
+	archive = "zip tar gz tgz bz2 xz txz zst 7z rar cab iso img dmg deb rpm jar apk vsix rpa",
 	model = "glb gltf obj stl fbx blend 3mf ply step stp usdz dae vrm",
 	font = "ttf otf woff woff2 ttc",
 }

@@ -64,6 +64,7 @@ local fields = require("ui.text_field")
 local file_search = require("pdog.file_search")
 local things_at = require("pdog.address_resolution")
 local way = require("pdog.viewer")
+--: local viewing_settings = require("pdog.viewers.settings")
 local vrm = require("model_3d.vrm")
 local weights = require("model_weights.model_weights")
 local web_loading = require("pdog.web_loading")
@@ -120,13 +121,14 @@ local full_bar_value_trackers_by_rounded_maximum = require("pdog.full_bar_value_
 --:   log = Function({ String }, {}),
 --:   shown_extensions = extension_ways.ExtensionsHere,
 --:   run_way = Optional(way.Viewer),
+--:   settings_viewers = List(way.Viewer),
 --:   text_help = Optional(Function({ way.ViewerContext, fields.Field }, {})),
 --:   repositories = Optional(repository_signs.Following),
 --:   above = Function({ String }, { Optional(String) }),
 --:   picture_of = Function({ display.DisplayList, Number, Number }, { pixel_images.PixelImage }),
 --:   pixel_row_blender = pixel_row_blenders.PixelRowBlender,
 --: }
---: is_data_type(Options)
+--: is_data_type(Options); extends(Options, viewing_settings.SettingsViewersDependency)
 --: extends(Options, pixel_row_blenders.PixelRowBlenderHolder); extends(Options, table_ways.DatabaseCopyWithEditsDependency); extends(Options, desktop_applications.ApplicationIconReaderHolder)
 
 -- The window renderer leaves it free beside the main table of a window. In units of a 16 px text, as the style rules have it.
@@ -268,7 +270,7 @@ return function(disk_addresses, o, file_system, event_loop, get_current_unix_sec
 		local grid = require("ui.grid").new({ event_loop = event_loop, table = first, is_thumbnail = true })
 		return require("ui.grid_view").new(grid, { user_preferences = small.person, ui_state = small.kept, accessible_name = small.key, thumbnail_options = { text_size_px = small.size, height_px = small.height_px, corner_radius_px = small.get_theme().corner_radii_px.control * 0.5 }, get_colors = function() return small.get_theme().cells end })
 	end }, sound_voices, stage, o.repositories, properties_set and require("pdog.property_columns").create_property_columns_provider({ names = properties_set.names, kind_of = properties_set.kind_of, of = properties_set.of, follow = properties_set.follow, key_of = properties_set.key_of, suggest = properties_set.suggest(false, nil).suggest }))
-	local archive_way = require("pdog.viewers.archive")({ disk_addresses = disk_addresses, folder = folder_way })
+	local archive_way = require("pdog.viewers.archive")({ find_archive_folder_address_from_file_address = disk_addresses.inside_at_of, folder = folder_way })
 	-- An image with layers is an archive as well, and opens as its flattened image.
 	local flattened = require("image.flattened")
 	local LAYERED = { id = "layered_image", value = "archive", label = "layered image" } --: is(LAYERED, also.Kind)
@@ -347,6 +349,7 @@ return function(disk_addresses, o, file_system, event_loop, get_current_unix_sec
 	-- After the Way for texts, so that a text isn't looked through for an archive each time it opens.
 	table.insert(ways, #ways, also.new(sound_packs.pack_file_viewer, { alternative_views = { archive_way.other(function() return true end, nil, nil) }, return_action_id = "as_sound_pack" }))
 	table.insert(ways, #ways, archive_way.way)
+	for _, settings_viewer in ipairs(o.settings_viewers) do table.insert(ways, #ways, settings_viewer) end
 	-- After the Way for archives: a program that unpacks itself opens as what is in it.
 	table.insert(ways, #ways, executable_ways.shown)
 	-- Before the Way for data, which would show them as JSON.

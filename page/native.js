@@ -47,7 +47,7 @@ export const native = {
 	write,
 	put(/** @type {Element} */ parent, /** @type {Element} */ node, /** @type {Element | undefined} */ before) {
 		// moveBefore keeps the state of the element, such as the focus and loaded content.
-		if (parent.isConnected && node.isConnected && "moveBefore" in parent) /** @type {any} */ (parent).moveBefore(node, before ?? null);
+		if (parent.isConnected && node.isConnected && "moveBefore" in parent) parent.moveBefore(node, before ?? null);
 		else parent.insertBefore(node, before ?? null);
 	},
 	when_idle: typeof requestIdleCallback === "function" ? (/** @type {() => void} */ work) => void requestIdleCallback(work) : (/** @type {() => void} */ work) => void setTimeout(work, 50),

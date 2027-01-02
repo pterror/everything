@@ -36,6 +36,9 @@ local text_input = require("window.text_input")
 -- should_report_touch_events: Otherwise some systems convert touches to pointer events.
 -- is_undecorated_and_transparent: The system draws no title bar and border, and transparent parts of the content show what is behind the
 --   window.
+-- should_request_close_on_press_outside_window: A press of a button or finger outside of the window is a request to close it (WindowCloseEvent).
+--   Where that takes it, the window is shown in front of all others and in the middle of the screen. Systems differ in which presses they
+--   can notice, and whether such a press also reaches what is there (docs/screens.md, "Presses outside of a window").
 -- prefers_floating: The window should float above others. Some tiling desktops only do that for windows that can't be resized, so it may
 --   not be resizable until it's shown.
 --: WindowOptions = {
@@ -43,7 +46,7 @@ local text_input = require("window.text_input")
 --:   compute_initial_size = Optional(Function({ Optional(Number), Optional(Number) }, { Number, Number })),
 --:   constrain_size = Optional(Function({ Number, Number }, { Number, Number })), session = Optional(WindowSession),
 --:   should_report_touch_events = Optional(Boolean), is_undecorated_and_transparent = Optional(Boolean),
---:   prefers_floating = Optional(Boolean),
+--:   prefers_floating = Optional(Boolean), should_request_close_on_press_outside_window = Optional(Boolean),
 --: }
 --: is_data_type(WindowOptions)
 --: TextFieldPurpose = OneOf("normal", "password")
@@ -84,6 +87,7 @@ local text_input = require("window.text_input")
 -- The user asked to close the window, or the connection has ended. In that case, disconnect_reason is set.
 -- If a Wayland compositor restarts, the window reconnects instead: it loses the focus, its popups are closed, and "decoration", "scale" and
 -- "resize" follow.
+-- The window is asked to close: by the user through the system, or by a press outside of it (should_request_close_on_press_outside_window).
 --: WindowCloseEvent = { discriminator = "close" }
 -- uses_client_side_decorations, is_size_determined_by_desktop or can_blur has changed.
 --: DecorationChangeEvent = { discriminator = "decoration", uses_client_side_decorations = Boolean }

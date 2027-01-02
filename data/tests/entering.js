@@ -98,6 +98,7 @@ try {
 	await browser.open(fs.readFileSync(dir + "/link2", "utf8"));
 	await until(IN, "a second link");
 	is(await browser.evaluate(PATH) !== path, true, "a second link leads to another path");
+	is(await browser.evaluate(`fetch(${JSON.stringify(path)}).then((r) => r.status)`), 403, "the earlier path after a second link");
 	path = await browser.evaluate(PATH);
 	is(await browser.evaluate(KEPT), path, "that one is kept");
 	await browser.evaluate("localStorage.clear()");

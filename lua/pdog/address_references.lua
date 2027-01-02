@@ -41,7 +41,7 @@ function M.wrap_edited_texts(raw, keeping, at_of, path_of)
 			return out
 		end, is_unsaved = function(at) return raw.is_unsaved(key(at)) end, texts = function(at) return raw.texts(key(at)) end, heard = function(at, name, how, edit, field) raw.heard(key(at), name, how, edit, field) end,
 		adopt = function(at, name, saved) raw.adopt(key(at), name, saved) end, before = function(at) return raw.before(key(at)) end, count_kept_view_states = function(at) return raw.count_kept_view_states(key(at)) end, closed = function(at, how, is_unsaved, is_wanted) raw.closed(key(at), how, is_unsaved, is_wanted) end,
-		settle = raw.settle, moved = function(after)
+		settle = raw.settle, rewrite_texts_typed_since_start = raw.rewrite_texts_typed_since_start, moved = function(after)
 			raw.moved(function(kept)
 				local now = after(place(kept))
 				return now and key(now) or nil

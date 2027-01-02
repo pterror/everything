@@ -5,6 +5,7 @@ local dbus = require("dbus.polled_connection")
 local unix_socket_polled_dbus_connection = require("dbus.unix_socket_polled_dbus_connection")
 local value = require("dbus.variant_values")
 local ibus_address = require("input.ibus_address")
+local input_bindings = require("ui.input_bindings")
 local input_method = require("input.dbus_input_method")
 local keysyms = require("input.keysyms")
 local support = ...
@@ -278,6 +279,23 @@ function T.values_from_the_bus()
 	received[1] = signal("y", "\8")
 	conn:read_and_dispatch(0)
 	eq(#got, 2)
+end
+
+-- A key that has both a held binding and a fallback binding: its repeats go to neither.
+function T.repeats_of_a_held_key_are_used_up()
+	local bound = input_bindings.create_binding_index({
+		{ id = "turn", scope = "thing", key_inputs = { "right" }, is_active_while_pressed = true },
+		{ id = "next", scope = "thing", key_inputs = { "right" }, is_fallback = true },
+	}, {})
+	local held_keys, turned = input_bindings.create_held_keys(), 0
+	local function press(is_repeat)
+		-- A window makes the commands anew for each press.
+		local commands = { turn = { run = function() turned = turned + 1 return true end } }
+		return input_bindings.run_bound_command(bound, commands, "thing", "right", false, { held_keys = held_keys, key_name = "right", is_repeat = is_repeat })
+	end
+	eq(press(false), true)
+	eq(press(true), true)
+	eq(turned, 1)
 end
 
 return T

@@ -121,6 +121,8 @@ end
 -- find_launch_token(): Returns the token from the program that started this one, which allows its window to come to the front
 --   (xdg_activation_v1), or nil.
 -- set_termination_deferred(is_deferred): While it's deferred, a request to end the program waits.
+-- lock_directory_exclusively(directory_path): Locks the directory for this process (flock(2)) until the returned function is called or the process ends, however
+--   it ends. Returns nil if another process has the lock, or the directory can't be opened.
 -- start_page_builder(output_path): Returns a stream to the process that writes the program of the web page to this file, or nil and the
 --   error. The protocol is in lua/annotated_lua/page_companion.lua.
 -- start_image_converter(jpeg_quality): Returns a stream to a new process that converts images (image.conversion_process), or nil and the
@@ -280,6 +282,7 @@ function Computer.find_launch_token()
 	--: returns(Optional(String))
 end
 Computer.set_termination_deferred = {} --: is_interface_field(Computer.set_termination_deferred, Optional(Function({ Boolean }, {})))
+Computer.lock_directory_exclusively = {} --: is_interface_field(Computer.lock_directory_exclusively, Optional(Function({ String }, { Optional(Function({}, {})) })))
 function Computer.start_page_builder(output_path)
 	--: is(output_path, String)
 	--: returns(Optional(streams.Stream), Optional(String))

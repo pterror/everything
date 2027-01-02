@@ -4,6 +4,7 @@ local handed = require("pdog_tests.handed")
 local coroutine_condition_variable = require("coroutine_condition_variable")
 local coroutine_tasks = require("coroutine_tasks")
 local appearances = require("pdog.appearance")
+local layered_settings = require("pdog.layered_settings")
 local own_settings = require("pdog.settings")
 local persons = require("ui.user_preferences")
 local shipped = require("pdog.default_configuration")
@@ -47,7 +48,8 @@ local function respond(urgency, display_duration, create_steps)
 	local function nothing() end
 	local settings = own_settings.new({ description = { names = {}, initially_expanded_paths = {}, has_all = true }, now_ms = function() return 0 end, wake = nothing, told = nothing, problem = nothing,
 		read = function() return "" end, write = nothing })
-	local look = appearances.new({ first = shipped.default_appearance, settings = settings, usual_font = support.style(16).fonts })
+	local layered, settings_document_store = layered_settings.create_layered_settings({ settings_for_everything = settings, settings_of_device = settings, show_changed_layer = function() end })
+	local look = appearances.new({ first = shipped.default_appearance, settings = layered, settings_document_store = settings_document_store, usual_font = support.style(16).fonts })
 	local function fail(message) error(message, 0) end
 	display = notification_window_display.create_notification_window_display({ create_notification_window = function(description)
 			return pinned_notification_window.create_pinned_notification_window({ app_windows = windows, notification_user_preferences = persons.new(support.style(16).fonts, 1, false), notification_key_bindings = {},

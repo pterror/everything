@@ -1,5 +1,5 @@
 -- Nodes of JavaScript that are made in many places. print.lua says what each has.
-local nodes = { UNDEFINED = { k = "undefined" }, FALSE = { k = "boolean", value = false } }
+local nodes = { UNDEFINED = { k = "undefined" }, NULL = { k = "null" }, FALSE = { k = "boolean", value = false } }
 local names = require("annotated_lua.javascript.names")
 
 function nodes.number(value)

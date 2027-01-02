@@ -19,7 +19,7 @@ function M.new(browser)
 	--: is(browser, browsers.Window)
 	--: returns(Dialogs)
 	local document, eye_dropper = browser.document, browser.EyeDropper
-	local last = nil --: is(last, Optional(browsers.Element))
+	local last = nil --: is(last, Optional(browsers.HTMLElement))
 	return { dialog = function(now, trying, got)
 		--: is(now, Number); is(trying, color_choosers.ColorPreviewCallback); is(got, Function({ Number }, {}))
 		if last then last.remove() end

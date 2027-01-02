@@ -97,6 +97,7 @@ local function joined(directory, file)
 		if text:find("import%.meta") then unknown("import.meta") end
 		if text:find("%$m%d") then unknown("names like its own, $m1") end
 		text = without_comments(text)
+		local has_map, map = pcall(outside.read, directory .. "/" .. path .. ".map")
 		local exports, body = {}, {}
 		local function export(name, as) exports[#exports + 1] = as == name and name or as .. ": " .. name end
 		for one in (text:gsub("%s*$", "") .. "\n"):gmatch("(.-)\n") do
@@ -128,7 +129,8 @@ local function joined(directory, file)
 					one = ""
 				elseif name then
 					export(name, default and "default" or name)
-					one = declared
+					-- Spaces where the words before it were, as the source map counts columns.
+					one = (has_map and (" "):rep(#one - #declared) or "") .. declared
 				elseif default and not default:find("^a?s?y?n?c? ?function%W") and not default:find("^class%W") then
 					export("$default", "default")
 					one = "const $default = " .. default
@@ -140,8 +142,7 @@ local function joined(directory, file)
 		names[path] = "$m" .. count
 		add("// " .. path)
 		add("const " .. names[path] .. " = (() => {")
-		local ok, map = pcall(outside.read, directory .. "/" .. path .. ".map")
-		if ok then
+		if has_map then
 			-- As they lie in one directory now.
 			map = map:gsub('"sources":%["[./]*', '"sources":["', 1):gsub("%s+$", "")
 			sections[#sections + 1] = ('{"offset":{"line":%d,"column":0},"map":%s}'):format(line, map)

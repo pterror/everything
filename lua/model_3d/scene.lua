@@ -12,6 +12,7 @@
 --     scene's. Don't change them: a node without a parent gets its own `matrix`, not a copy.
 --   scene.measure_component(kind) -> the bytes of one number of this kind, or nil if there's no such kind
 --   scene.measure_element(view) -> the bytes of one element of a View, or nil
+--   scene.read_numbers(view, memory, pause) -> all numbers of a View, calling pause() every few thousand elements
 --   scene.is_within(view, size) -> whether a View is sound and all it names lies within a buffer of `size` bytes. A reader
 --     has compared with the size that the file says; this is for whoever has the bytes of a skin or an animation.
 --   scene.check_primitive(primitive, bytes) -> Checking. For the process that hands the bytes to a drawer: see below.
@@ -102,6 +103,43 @@ local floor, huge, ldexp = math.floor, math.huge, math.ldexp
 -- part, which names it as the file does, for somebody who repairs the file.
 --: SceneWarning = { warning_category = String, text = String, count = Number, is_minor = Boolean, details = List(String) }
 
+-- What an avatar does besides being a model: what VRM adds to glTF, without VRM's names and versions, so that what moves it
+-- (model_3d.avatar_motion) doesn't depend on the format. Distances are meters and angles are degrees here.
+--
+-- An expression sets morph targets of nodes, and colors and texture coordinates of materials, each toward a value by the
+-- expression's weight. preset: its name among those that VRM 1 defines, such as "happy", "blink" or "lookLeft", or "".
+-- is_binary: its weight counts as 1 above 0.5 and as 0 otherwise. gaze_override: what it does to the expressions that turn
+-- the eyes while it's used: "none", "block" (they're off) or "blend" (they're weakened by its weight).
+--: AvatarMorphTargetBind = { morph_node = Number, morph_target = Number, morph_weight = Number }
+--: AvatarMaterialColorBind = { color_material = Number, bound_color = List(Number) }
+--: AvatarTextureTransformBind = { transform_material = Number, bound_uv_scale = List(Number), bound_uv_offset = List(Number) }
+--: AvatarExpression = { expression_name = String, preset = String, is_binary = Boolean, gaze_override = String,
+--:     morph_target_binds = List(AvatarMorphTargetBind), material_color_binds = List(AvatarMaterialColorBind), texture_transform_binds = List(AvatarTextureTransformBind) }
+--
+-- How far an eye turns, or how much of an expression is used, for an angle to what is looked at: the angle, at most
+-- input_max_degrees, as a part of it, then `curve` (keys of four numbers: time, value, tangent in, tangent out, as a cubic
+-- spline; none: a straight line), times output_max: degrees for eye bones, a weight for expressions.
+--: GazeRangeMap = { input_max_degrees = Number, output_max = Number, curve = List(Number) }
+-- moves_eye_bones: the eyes are nodes that turn; otherwise the expressions "lookLeft" and so on are used. offset_from_head:
+-- from the head node to between the eyes, in the head's coordinates. inner: toward the nose. outer: away from it.
+--: AvatarGaze = { moves_eye_bones = Boolean, head_node = Number, left_eye = Optional(Number), right_eye = Optional(Number), offset_from_head = List(Number),
+--:     horizontal_inner = GazeRangeMap, horizontal_outer = GazeRangeMap, vertical_down = GazeRangeMap, vertical_up = GazeRangeMap }
+--
+-- A spring bone: a node that swings, as hair does. Its end is at `tail_node`, or 7 cm beyond it if that is nil. gravity_direction
+-- is in the scene's coordinates. A chain's joints swing against its colliders. chain_center_node: the inertia is that of movement
+-- relative to this node instead of to the room.
+--: SpringBoneJoint = { swinging_node = Number, tail_node = Optional(Number), hit_radius = Number, stiffness = Number, gravity_power = Number, gravity_direction = List(Number), drag_force = Number }
+--: SpringBoneChain = { chain_joints = List(SpringBoneJoint), colliders = List(Number), chain_center_node = Optional(Number) }
+-- A sphere around `collider_offset` in the node's coordinates, or a capsule from there to capsule_tail.
+--: SpringBoneCollider = { collider_node = Number, collider_offset = List(Number), radius = Number, capsule_tail = Optional(List(Number)) }
+--
+-- `constrained_node` takes its rotation from `constraint_source_node`, by `constraint_weight` from 0 to 1. constraint_kind: "rotation", "roll" (only around
+-- `axis`, one of the constrained node's own) or "aim" (`axis` points at the source).
+--: NodeConstraint = { constrained_node = Number, constraint_source_node = Number, constraint_kind = String, axis = List(Number), constraint_weight = Number }
+--
+--: AvatarBehavior = { avatar_expressions = List(AvatarExpression), gaze = Optional(AvatarGaze), spring_bone_chains = List(SpringBoneChain),
+--:     spring_bone_colliders = List(SpringBoneCollider), node_constraints = List(NodeConstraint) }
+
 -- One of several sets of nodes to show, if the file has more than one.
 --: Place = { name = String, roots = List(Number) }
 
@@ -110,7 +148,7 @@ local floor, huge, ldexp = math.floor, math.huge, math.ldexp
 -- front: the angle around Y from +Z to where the model's front looks: 0 as glTF has it, pi for one that faces -Z.
 --: Scene = { nodes = List(Node), roots = List(Number), places = List(Place), meshes = List(Mesh), materials = List(Material),
 --:     images = List(Image), cameras = List(Camera), skins = List(Skin), animations = List(Animation), buffers = List(Buffer),
---:     lacks = List(SceneWarning), front = Number }
+--:     lacks = List(SceneWarning), front = Number, avatar = Optional(AvatarBehavior) }
 
 --: More = { discriminator = "more" }
 --: Sound = { discriminator = "sound", least = List(Number), most = List(Number), boxes = List(Number), sizes = List(Number) }
@@ -287,6 +325,32 @@ local LARGEST = { int8 = 127, uint8 = 255, int16 = 32767, uint16 = 65535 }
 local MORE = { discriminator = "more" }
 -- How many triangles a box of a primitive is around.
 M.BOX = 128
+
+local ELEMENTS_BETWEEN_PAUSES = 1024
+-- All numbers of a View, element after element, as the numbers they stand for (so after `is_normalized`). The View has to
+-- lie within `memory` (is_within). A float that is NaN or infinite counts as 0.
+function M.read_numbers(view, memory, pause)
+	--: is(view, View); is(memory, memories.View); is(pause, Function({}, {}))
+	--: returns(List(Number))
+	local read, component = READ[view.kind], SIZES[view.kind] or 1
+	local largest = view.is_normalized and LARGEST[view.kind] or nil
+	local numbers = {} --: is(numbers, List(Number))
+	if not read then return numbers end
+	local at = 0
+	for first = 0, view.count - 1, ELEMENTS_BETWEEN_PAUSES do
+		for element = first, math.min(view.count, first + ELEMENTS_BETWEEN_PAUSES) - 1 do
+			local start = view.at + element * view.stride
+			for part = 0, view.parts - 1 do
+				local number = read(memory, start + part * component) or 0
+				if largest then number = math.max(number / largest, -1) end
+				at = at + 1
+				numbers[at] = number
+			end
+		end
+		pause()
+	end
+	return numbers
+end
 
 -- How many vertices are drawn for a primitive: three for each triangle.
 function M.count_drawn(primitive)

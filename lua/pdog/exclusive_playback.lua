@@ -16,18 +16,21 @@
 --     pause_all() -> resume: pauses every announced one that plays. resume() plays those of them that are still there and don't play
 --   Holder: at: the address of what it plays. state(): where it is. stop(): also called when it's paused or over, and does nothing then. look(): as its voice's or player's; nil: it has none
 --   Remote: at, name: the file's. state(): as a Holder's. length(): seconds, 0: unknown. about(): what the file says of itself, by lower-case names such as "title" and "artist"
---     play(), pause(), go(seconds), set_volume(from 0 to 1), stop(). step(by) -> whether there was a file to go to, 1: the next, -1: the one before; nil: there are no others
+--     play(), pause(), go(seconds), set_volume(from 0 to 1). stop(): it stays announced, stopped, and play() then begins at its start
+--     step(by) -> whether there was a file to go to, 1: the next, -1: the one before; that one is playing, paused or stopped as this one was. has_file_to_step_to(by): whether there is one.
+--       Both nil: there are no others. Told.changed() when what has_file_to_step_to gives may be different
 local moving_levels = require("pdog.audio_level_animation")
 
 local M = {}
 
--- position: seconds. volume: from 0 to 1, as it is when not muted.
+-- position: seconds. volume: from 0 to 1, as it is when not muted. is_playback_stopped: it doesn't play and would play from its beginning (MPRIS's "Stopped"); nil: no.
 --: Handed = {
 --:   position = Number,
 --:   volume = Number,
 --:   is_muted = Boolean,
 --:   speed = Number,
 --:   is_playing = Boolean,
+--:   is_playback_stopped = Optional(Boolean),
 --: }
 local Holder = {} --: is_interface(Holder)
 Holder.at = {} --: is_interface_field(Holder.at, String)
@@ -68,6 +71,7 @@ function Remote.stop()
 	--: returns()
 end
 Remote.step = {} --: is_interface_field(Remote.step, Optional(Function({ Number }, { Boolean })))
+Remote.has_file_to_step_to = {} --: is_interface_field(Remote.has_file_to_step_to, Optional(Function({ Number }, { Boolean })))
 --: Told = {
 --:   changed = Function({ Boolean }, {}),
 --:   leave = Function({}, {}),

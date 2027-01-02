@@ -214,7 +214,8 @@ function M.run_bound_command(bound, commands, scope, press, is_in_text, event)
 					local running_commands = current_held_keys.commands_by_key[key] or {} --: is(running_commands, List(Command))
 					local is_held = false
 					for _, running_command in ipairs(running_commands) do is_held = is_held or running_command == command end
-					if is_held then return true end
+					-- A repeat of a held key is used up, even if `commands` were made anew since the press and hold other tables.
+					if is_held or event.is_repeat and #running_commands > 0 then return true end
 					if command and not event.is_repeat and (not is_available or is_available()) then
 						event.is_down = true
 						local took = command.run(event)

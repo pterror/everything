@@ -126,6 +126,20 @@ function WindowStack:shows_single_window()
 	return self.width < 2 * MIN_WIDTH + 3 * GAP
 end
 
+-- Returns whether some of a window covers some of a lower one. Where only one window is shown, it covers none.
+function WindowStack:is_window_over_another(id)
+	--: is(id, String)
+	--: returns(Boolean)
+	local geometry = self:get_window_geometry(id)
+	if not geometry or self:shows_single_window() then return false end
+	for i = 1, geometry.order - 1 do
+		local lower_window = self.windows[i]
+		local lower = lower_window and self:get_window_geometry(lower_window.id)
+		if lower and geometry.x < lower.x + lower.width and lower.x < geometry.x + geometry.width and geometry.y < lower.y + lower.height and lower.y < geometry.y + geometry.height then return true end
+	end
+	return false
+end
+
 function WindowStack:get_window_geometry(id)
 	--: is(id, String)
 	--: returns(Optional(WindowGeometry))

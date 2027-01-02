@@ -261,6 +261,8 @@ return function(outside, start)
 	-- Whether what people do is lost with the next start of the computer: by where it's kept, or as a file of the state can't be written at the moment. By the places alone, so what is saved elsewhere isn't meant, and nor is the cache.
 	local is_kept_for_good = state_place.is_persistent and place_for("data").is_persistent and place_for("settings").is_persistent
 	local unwritten, losing = {}, changes.create_change_log() --: is(unwritten, Set(String))
+	-- Stays true when the file that failed is removed, which takes it out of `unwritten`.
+	local has_state_file_write_failed = false
 	local function loses()
 		--: returns(Boolean)
 		losing:record_read("losing")
@@ -269,6 +271,7 @@ return function(outside, start)
 	-- What the program saves for itself. So much may wait in memory before long texts wait instead (bytes).
 	local saving, MOST_WAITING = sys.create_save_queue(function(path, is_failing)
 		if path:sub(1, #state + 1) ~= state .. "/" then return end
+		has_state_file_write_failed = has_state_file_write_failed or is_failing
 		unwritten[path] = is_failing or nil
 		losing:record_change("losing")
 	end), 8 * 2 ^ 20
@@ -297,7 +300,8 @@ return function(outside, start)
 	-- Folders on other machines: made once there are settings, which have the saved ones.
 	local remote_early = nil --: is(remote_early, Optional(starting_remote.Remote))
 	local tools_ = { now_ms = sys.now_ms, schedule = sys.schedule } --: is(tools_, results.EventLoop)
-	local opener = require("pdog.local_opener")({ place = function(address, told) return assert(remote_early, "no server can be reached yet").place(address, told) end, at = disk.get_folder, kind = function(path) return sys.files.find_file_type(path) end, home = home, tools = { now_ms = sys.now_ms, schedule = sys.schedule }, formats = require("pdog.startup.archive_readers")(tools_, sys.now_unix_seconds, sys.memory, sys.libarchive) })
+	local archive_formats = require("pdog.startup.archive_readers")(tools_, sys.now_unix_seconds, sys.memory, sys.libarchive)
+	local opener = require("pdog.local_opener")({ place = function(address, told) return assert(remote_early, "no server can be reached yet").place(address, told) end, at = disk.get_folder, kind = function(path) return sys.files.find_file_type(path) end, home = home, tools = { now_ms = sys.now_ms, schedule = sys.schedule }, formats = archive_formats })
 	local notations = require("colors.notation")
 	local json = require("web.json")
 	local clock = sys.read_time_zone_file()
@@ -408,10 +412,11 @@ return function(outside, start)
 		table.sort(known_commands, function(a, b) return a.name < b.name end)
 	end
 	local known_names = { commands = known_commands, types = known_types, graphics_cards = known_cards }
-	local settings = own_settings.new({ problem = function()
+	local settings_data_type = require("data.declared").data_type_from_declaration(declared_settings.read, known_names)
+	local settings_for_everything = own_settings.new({ problem = function()
 		local _, why = settings_target()
 		return why
-	end, description = { data_type = require("data.declared").data_type_from_declaration(declared_settings.read, known_names), names = {}, initially_expanded_paths = { "appearance", "appearance/default" }, has_all = true, find_default_text = function(names)
+	end, description = { data_type = settings_data_type, names = {}, initially_expanded_paths = { "appearance", "appearance/default" }, has_all = true, find_default_text = function(names)
 		return look_early and look_early.holds(names)
 	end, find_value_note = function(names, said) return look_early and look_early.note(names, said) end },
 		now_ms = sys.now_ms, wake = sys.schedule, told = tell, read = function() return saving.read(sys.files.realpath(settings_path) or settings_path) end, write = function(bytes, done)
@@ -423,6 +428,21 @@ return function(outside, start)
 				done(ok, trouble and "Can't save " .. own_settings.NAME .. ": " .. trouble or "")
 			end)
 		end })
+	local device_settings = require("pdog.startup.device_settings")({ read_state_file = function(name) return saving.read(state .. "/" .. name) end, replace_state_file = function(name, bytes, on_replaced) saving.replace(state .. "/" .. name, bytes, on_replaced) end,
+		remove_state_file = function(name)
+			saving.remove(state .. "/" .. name)
+			return nil
+		end, list_device_settings_file_names = function()
+			local file_names = {} --: is(file_names, List(String))
+			if sys.files.find_file_type(state .. "/device_settings") == "dir" then
+				for _, entry in ipairs(sys.files.list_directory(state .. "/device_settings") or {}) do file_names[#file_names + 1] = entry.name end
+			end
+			return file_names
+		end, create_device_settings_folder = function()
+			local is_there, error_message = sys.files.create_private_directories(state .. "/device_settings")
+			return not is_there and "Can't create " .. state .. "/device_settings: " .. tostring(error_message) or nil
+		end, settings_description = { data_type = settings_data_type, names = {}, initially_expanded_paths = {}, has_all = true, find_default_text = function() return nil end, find_value_note = function() return nil end }, settings_file_event_loop = { now_ms = sys.now_ms, schedule = sys.schedule }, log_settings_file_error = log, show_settings_of_this_device_error = tell })
+	local settings, settings_document_store = require("pdog.layered_settings").create_layered_settings({ settings_for_everything = settings_for_everything, settings_of_device = device_settings.get_settings_of_this_device(), show_changed_layer = function(layer_description) if program then app().show_changed_layer(layer_description) end end })
 	-- Its path without links; it's created if necessary. Or nil and why.
 	local function settings_file()
 		settings.flush()
@@ -438,8 +458,9 @@ return function(outside, start)
 		local path, why = settings_file()
 		if path then app().asked({ path }) else app().say(why) end
 	end
-	local look = require("pdog.appearance").new({ first = shipped.default_appearance, settings = settings, usual_font = fonts.usual })
+	local look = require("pdog.appearance").new({ first = shipped.default_appearance, settings = settings, settings_document_store = settings_document_store, usual_font = fonts.usual })
 	look_early = look
+	local settings_subjects_of_windows = require("pdog.settings_subjects_of_windows").create_settings_subjects_of_windows()
 	-- changed: told when a machine comes or goes, once the windows are there to say it.
 	local remote_places = starting_remote(disk_addresses, { root = root, state = state, log = log, confirm = function(asked) app().confirm(asked) end, changed = function(server) if program then app().remote_changed(server) end end,
 		settings = function() return settings end, again = function(server) if program then app().look_again(server) end end },
@@ -449,8 +470,8 @@ return function(outside, start)
 	sys.schedule(function()
 		local folder = sys.find_app_folder_path("cache")
 		if not folder or not sys.files.create_private_directories(folder) then return end
-		local path, type_ = folder .. "/settings.schema.json", require("data.declared").data_type_from_declaration(declared_settings.read, known_names)
-		local text = require("web.json").serialize_surrogateescape(require("data.schema_of")(type_, "Pandora's Glass settings"))
+		local path = folder .. "/settings.schema.json"
+		local text = require("web.json").serialize_surrogateescape(require("data.schema_of")(settings_data_type, "Pandora's Glass settings"))
 		if saving.read(path) ~= text then saving.replace(path, text, function(_, trouble) if trouble then log("Can't save " .. path .. ": " .. trouble) end end) end
 	end, sys.now_ms() + 3000)
 	local backgrounds = require("pdog.startup.checking_names")({ log = log, look = look, settings = settings, home = home, shipped_face = fonts.shipped_face, say = say }, sys.fonts, sys.read_image, tools_)
@@ -567,12 +588,12 @@ return function(outside, start)
 		sys.files, sys.memory, tools_, sys.now_unix_seconds, sys.find_app_folder_path,
 		screenshot_draft_storage.wrap_image_opener_for_screenshot_placeholders(function(image_source, on_image_opened) return sys.open_image_source(image_source, on_image_opened, nil) end))
 	local media_playback = require("pdog.startup.media_playback")(settings, disk_addresses.path_from_address, log,
-		sys.files, sys.memory, tools_, sys.now_unix_seconds, sys.find_app_folder_path, sys.get_storage_properties, sys.connect_dbus, sys.open_video, sys.play_video, sys.sound_output_device)
+		sys.files, sys.memory, tools_, sys.now_unix_seconds, sys.find_app_folder_path, sys.get_storage_properties, sys.connect_dbus, sys.open_video, sys.play_video, sys.sound_output_device, sys.getenv("XDG_RUNTIME_DIR"), sys.lock_directory_exclusively)
 	local desktop_applications = require("pdog.startup.desktop_applications").create_desktop_applications(sys.files, sys.getenv, sys.read_image)
 	local sound_connection_view_options = require("pdog.startup.sound_connections").create_viewer_options(desktop_applications.desktop_icon_files, sys.read_image, sys.list_desktop_windows)
 	local open_database = sys.open_database
 	local create_database_copy_with_edits = open_database and database_file_copier and require("pdog.startup.database_copy_with_edits")(tools_, open_database, database_file_copier, sys.files) or nil
-	local ways = require("pdog.startup.viewers")(disk_addresses, { screenshot_draft_storage = screenshot_draft_storage, create_database_copy_with_edits = create_database_copy_with_edits, pixel_row_blender = sys.pixel_row_blender, things = things, where_is = where_is, file_property_readers = file_property_readers, media_playback = media_playback, sound_connection_view_options = sound_connection_view_options, read_application_icon = desktop_applications.read_application_icon, shown_extensions = extensions.extensions_here, properties = set_properties, character_names = character_names, saving = saving, settings = settings, person = person, coloring = coloring, schemas = schemas.data, loading = schemas.loading, families = fonts.families, model_way = models.way, unreadable = backgrounds.check, home = home, path_of = disk_addresses.path_from_address, folder = function(path) return disk.get_folder(path) end,
+	local ways = require("pdog.startup.viewers")(disk_addresses, { settings_viewers = require("pdog.viewers.settings").create_settings_viewers({ settings_subjects_of_windows = settings_subjects_of_windows, settings_editor = look.settings_editor, are_dark_colors_shown = look.is_dark }), screenshot_draft_storage = screenshot_draft_storage, create_database_copy_with_edits = create_database_copy_with_edits, pixel_row_blender = sys.pixel_row_blender, things = things, where_is = where_is, file_property_readers = file_property_readers, media_playback = media_playback, sound_connection_view_options = sound_connection_view_options, read_application_icon = desktop_applications.read_application_icon, shown_extensions = extensions.extensions_here, properties = set_properties, character_names = character_names, saving = saving, settings = settings, person = person, coloring = coloring, schemas = schemas.data, loading = schemas.loading, families = fonts.families, model_way = models.way, unreadable = backgrounds.check, home = home, path_of = disk_addresses.path_from_address, folder = function(path) return disk.get_folder(path) end,
 		open = function(at, title) app().open(at, title) end, at_of_path = function(path) return disk_addresses.entry_address_from_path(reach, path) end,
 		index_of = find_index_of_path, wave_color = function() return look.get_theme(nil, nil).colors.secondary_text_color end, log = log,
 		run_way = require("pdog.startup.script_runner")(sys.create_terminal_process_starter, sys.installed_programs, sys.list_environment, sys.files, tools_, disk_addresses.path_from_address),
@@ -603,8 +624,8 @@ return function(outside, start)
 		sys.files, tools_, sys.now_unix_seconds, sys.find_app_folder_path, sys.create_disk_folders, sys.open_index, sys.get_storage_properties, sys.find_free_disk_bytes, sys.get_max_watched_folders, sys.find_power_supply, sys.set_frequent_garbage_collection)
 	indexes_early = indexes
 	local sources = require("pdog.startup.search_sources")(tools_, sys.now_unix_seconds, sys.random_bytes, zone)
-	local shares = require("pdog.startup.sharing")({ character_names = character_names, log = log, state = state, source = source, home = home, saving = saving, settings = settings, look = look, reach = reach, types = types, disk = disk, trash = trash, models = models, ways = ways, coloring = coloring, schemas = schemas, sources = sources,
-		notebook_folders = notebooks.folders, index_of = index_of,
+	local shares = require("pdog.startup.sharing")({ character_names = character_names, log = log, state = state, source = source, home = home, saving = saving, settings = settings, settings_for_everything = settings_for_everything, list_settings_documents_of_computer = settings_document_store.list_settings_documents, device_settings = device_settings, look = look, reach = reach, types = types, disk = disk, trash = trash, models = models, ways = ways, coloring = coloring, schemas = schemas, sources = sources,
+		notebook_folders = notebooks.folders, index_of = index_of, container_formats = archive_formats,
 		-- In the usual state folder even if `state=` names another one, because browsers don't know that one.
 		browser_origin_ports = require("pdog.browser_origin_ports").create_browser_origin_ports(sys.files, place_for("state").path .. "/browser_origin_ports", log) },
 		sys.files, sys.memory, tools_, sys.now_unix_seconds, sys.random_bytes, sys.create_app_folder, sys.open_image_source, sys.open_video, sys.font_reader, sys.start_page_builder, sys.web_server, sys.list_local_ip_addresses, sys.collect_garbage_for_ms)
@@ -733,6 +754,7 @@ return function(outside, start)
 		local remote_folders = remote_places.remote
 		return remote_folders and remote_folders.find_address_without_links(address_text)
 	end), require("pdog.large_selection").find_large_selection)
+	local thumbnail_disk_cache = require("pdog.startup.thumbnails")(sys.open_preview_cache, sys.memory, settings, log, disk_addresses.path_from_address, ways.list)
 	local made_program = require("pdog.program").new({ folder_json_codec = require("folders.folder_codec").Folder(codec.DATA_ONLY_ENDPOINT), folder_entry_destination_json_codec = require("folders.folder_codec").EntryDestination(codec.DATA_ONLY_ENDPOINT),
 		new_file_json_codec = require("folders.folder_codec").NewFile(codec.DATA_ONLY_ENDPOINT), new_file_metadata_json_codec = require("folders.folder_codec").NewFileMetadata(codec.DATA_ONLY_ENDPOINT), new_link_json_codec = require("folders.folder_codec").NewLink(codec.DATA_ONLY_ENDPOINT),
 		text_property_json_codec = require("search.property_codec").TextProperty(codec.DATA_ONLY_ENDPOINT) }, disk_addresses, file_codec.ExpectedContentSize(codec.DATA_ONLY_ENDPOINT), file_codec.Range(codec.DATA_ONLY_ENDPOINT), { loses_changes = loses, history = listings.history, versions = versions, stands = sys.get_desktop_window_service, hiding = { set = function(is_hidden, done)
@@ -755,7 +777,7 @@ return function(outside, start)
 			return require("pdog.sharing_window").open({ sharing = sharing, shown = sys.files.native_path_from_path, is_folder = function(which) return sys.files.find_file_type(which) == "dir" end, has_home = function(which) return which == "/" or (home .. "/"):sub(1, #which + 1) == which .. "/" end, open_settings = open_settings, memory = sys.memory, seen = function() return look.get_theme(nil, nil) end, bindings = bound, windows = windows, person = person, log = log }, path)
 		end,
 		find_item_containing_folder = find_item_containing_folder, create_random_name = function() return require("web.hash").hex_from_bytes(sys.random_bytes(8)) end, dragged_items = require("pdog.startup.dragged_items")(disk_addresses, reach, find_item_containing_folder, shelf.real_at),
-		list = lists.list, measure = require("pdog.startup.disk_usage")(disk_addresses, disk), mount_image = listings.mount_image, move_all = disk.move_entries, smalls = require("pdog.thumbnails")(file_codec.Range(codec.DATA_ONLY_ENDPOINT), { disk_cache = require("pdog.startup.thumbnails")(sys.open_preview_cache, sys.memory, settings, log, disk_addresses.path_from_address, ways.list), glance = lists.glance, resource_client = reach, types = types, viewers = ways.list, get_max_size_px = function() return SMALL end, most_bytes = MOST_FOR_SMALL, target_of = target_of, follow_look = function(hear) return look.follow(hear) end, get_preview_settings_key = require("pdog.startup.preview_settings_keys").create_preview_settings_key_getter(look.get_theme, disk_addresses.path_from_address, models.way ~= nil) }),
+		list = lists.list, measure = require("pdog.startup.disk_usage")(disk_addresses, disk), mount_image = listings.mount_image, move_all = disk.move_entries, smalls = require("pdog.thumbnails")(file_codec.Range(codec.DATA_ONLY_ENDPOINT), { disk_cache = thumbnail_disk_cache, glance = lists.glance, resource_client = reach, types = types, viewers = ways.list, get_max_size_px = function() return SMALL end, most_bytes = MOST_FOR_SMALL, target_of = target_of, follow_look = function(hear) return look.follow(hear) end, get_preview_settings_key = require("pdog.startup.preview_settings_keys").create_preview_settings_key_getter(look.get_theme, disk_addresses.path_from_address, models.way ~= nil) }),
 		notebooks = notebooks,
 		anywhere = require("pdog.startup.global_shortcuts")(sys.connect_global_shortcuts, sys.files, source, sys.getenv("HYPRLAND_INSTANCE_SIGNATURE") ~= nil, function() return entry ~= nil and not entry.is_turned_on() end),
 		sources = (function()
@@ -807,8 +829,8 @@ return function(outside, start)
 		create_external_question_source = function(question_access)
 			return app_external_question_source.create_app_external_question_source({ external_question_access = question_access, create_condition_variable = coroutine_condition_variable.create_condition_variable })
 		end,
-		create_window_control_rows = require("pdog.startup.window_control_rows")(settings, shipped.main_row_control_ids_by_view_id, shipped.default_suggested_action_ids_by_view_id,
-			function(action_id) return people[action_id] and people[action_id].label or action_id end),
+		create_control_rows_of_file_type = require("pdog.startup.window_control_rows")(settings, look.settings_editor, shipped.main_row_control_ids_by_view_id, shipped.default_suggested_action_ids_by_view_id,
+			function(action_id) return people[action_id] and people[action_id].label or action_id end, function(layer_description) app().show_changed_layer(layer_description) end),
 		shipped = {
 			anywhere = shipped.default_global_shortcuts,
 			sources = shipped.sources,
@@ -824,7 +846,7 @@ return function(outside, start)
 			blank = ways.blank,
 		},
 		remote = remote_places.places,
-		look = look, licenses = source .. "/licenses", settings = settings, settings_file = settings_file, applied = function(path) return (path == settings_path or path == sys.files.realpath(settings_path)) and settings.applied or nil end,
+		update_paths_in_settings_of_browsers = device_settings.update_moved_addresses_of_devices, settings_subjects_of_windows = settings_subjects_of_windows, look = look, licenses = source .. "/licenses", settings = settings, settings_file = settings_file, applied = function(path) return (path == settings_path or path == sys.files.realpath(settings_path)) and settings.applied or nil end,
 		file_system_of = function(path)
 			local there = sys.files.status(path)
 			return there and there.device_id
@@ -897,7 +919,7 @@ return function(outside, start)
 		shares.prepare(function(why)
 			if not why then page, why = shares.serve({ is_on = true, listen = { require("pdog.sharing").HERE }, port = 0, addresses = {}, changes_without_encryption = false, keeps_versions = true }, {}, {}, function() end) end
 			if not page then return log(tostring(why)) end
-			outside.write(page:create_invitation_link(require("pdog.sharing").serialize_share_grant(path, start.can_change)) .. "\n")
+			outside.write(page:create_invitation_link(require("pdog.sharing").serialize_share_grant(path, start.can_change, false)) .. "\n")
 		end)
 	end
 
@@ -948,16 +970,43 @@ return function(outside, start)
 		while not are_notifications_closed and sys.now_ms() < closing_deadline_ms do sys.wait_for_events(closing_deadline_ms - sys.now_ms()) end
 	end)
 	if closing_error then log(closing_error) end
+	device_settings.save_settings_of_devices()
 	saving.finish()
 	-- What failed until now is part of the session: a setting that couldn't be saved, for example.
 	made_program.finish()
+	media_playback.delete_cover_art_directory()
 	clipboard.close()
 	sharing.stop()
 	indexes.close()
+	-- Nobody can use this page again.
+	if page then device_settings.remove_settings_of_devices(page.device_registry:list_device_ids()) end
 	if page then page:stop() end
+	-- What was changed while the files were being written.
+	device_settings.save_settings_of_devices()
 	remote_places.close()
 	disk.close()
 	saving.finish()
+	-- What was typed may only be in memory now. All of it is written once more, into a folder in memory if the state folder can't be written
+	-- to. The databases in it are closed by now, so they can be copied.
+	if has_state_file_write_failed then
+		local session_rewrite_error = outside.guarded(function()
+			local currently_chosen_state_folder = place_named(state_place.preferred_path)
+			if currently_chosen_state_folder.is_fallback_folder and not state_place.is_fallback_folder then
+				currently_chosen_state_folder.initialize_fallback_folder()
+				require("pdog.startup.fallback_folder_merge").begun(sys.files, currently_chosen_state_folder.path)
+				state = currently_chosen_state_folder.path
+				log("The state is kept in memory: " .. (currently_chosen_state_folder.fallback_reason or ""))
+			end
+			made_program.rewrite_all_typed_texts()
+			-- The session names a new file of a text only once it is written.
+			saving.finish()
+			made_program.finish()
+			-- After the session, which can give more things a key.
+			saving.replace(state .. "/" .. starting_kept.NAME, kept.on_disk.serialize_persistent_reference_records(), function(is_kept_file_saved, save_error_message) if not is_kept_file_saved then log("Can't save " .. starting_kept.NAME .. ": " .. (save_error_message or "")) end end)
+		end)
+		if session_rewrite_error then log(session_rewrite_error) end
+		saving.finish()
+	end
 	if answers then answers.stop() end
 	-- What stands in for the state and the data stays for the next start. Where a start only put what it asked for, nothing is left now, and only an empty folder can be removed so.
 	for _, one in ipairs(state_place.list_other_existing_paths()) do
@@ -968,6 +1017,11 @@ return function(outside, start)
 	end
 	local own_folders = sys.app_folders
 	if own_folders then own_folders.remove_fallback_cache_folder() end
+	-- Thumbnails of deleted files mustn't stay because the program ended soon after. No window is open by now.
+	if thumbnail_disk_cache then
+		local thumbnail_deletion_error = outside.guarded(thumbnail_disk_cache.finish_forgetting_thumbnails)
+		if thumbnail_deletion_error then log(thumbnail_deletion_error) end
+	end
 	free()
 	if versions then versions.finish() end
 	if trouble and trouble:sub(1, #INTERRUPTED) ~= INTERRUPTED then error(trouble, 0) end

@@ -5,6 +5,7 @@
 --   browser_field(index) -> the same for a field that is read
 local nodes = require("annotated_lua.javascript.nodes")
 local provided = require("annotated_lua.javascript.provided")
+local null_parameter_positions = require("annotated_lua.javascript.typescript_browser_types").null_parameter_positions
 local shapes = require("annotated_lua.javascript.shapes")
 local tree = require("annotated_lua.javascript.tree")
 local strip = tree.strip
@@ -13,12 +14,16 @@ local strip = tree.strip
 local METHODS = { listen = "addEventListener", unlisten = "removeEventListener", on = "on" }
 
 return function(c)
-	local function is_browser(node)
+	-- The browser's type of what is at the node, or nil.
+	local function find_browser_type(node)
 		local list = shapes.members(c.type_of(node))
 		for _, one in ipairs(list) do
-			if provided[(one.bound or one).file] then return true end
+			if provided[(one.bound or one).file] then return one.bound or one end
 		end
-		return false
+		return nil
+	end
+	local function is_browser(node)
+		return find_browser_type(node) ~= nil
 	end
 	-- The object and the name of a field that is written with a dot.
 	local function parts_of(node)
@@ -51,8 +56,25 @@ return function(c)
 			table.insert(list, 1, c.value(object))
 			return { k = "call", f = c.helper("put"), args = list, at = node.from }
 		end
-		local js = { k = "call", f = nodes.field(c.value(object), name), args = args(), at = node.from }
+		local list = args()
+		local positions = null_parameter_positions[(find_browser_type(object).name or "") .. "." .. name]
+		for _, position in ipairs(positions or {}) do
+			local given, argument = node.args[position], list[position]
+			if given and argument and c.kinds_of(given)["nil"] then
+				-- Of without_null: what the browser gave goes back as it is. TypeScript rejects "?? undefined ?? null".
+				if argument.k == "logical" and argument.op == "??" and argument.right == nodes.UNDEFINED then argument = argument.left end
+				list[position] = argument.k == "undefined" and nodes.NULL or { k = "logical", op = "??", left = argument, right = nodes.NULL, at = given.from }
+			end
+		end
+		local js = { k = "call", f = nodes.field(c.value(object), name), args = list, at = node.from }
 		return (mode == "none" or c.result_count(node) == 0) and js or without_null(js, node)
+	end
+
+	-- Testing whether a browser object has a function loses no object, unlike using the function as a value.
+	function c.browser_function_presence_test(node)
+		local object, name = parts_of(node)
+		if not object or not is_browser(object) or not c.kinds_of(node)["function"] or name == "new" or name == "of" or name == "put" or METHODS[name] then return nil end
+		return nodes.field(c.value(object), name, node.from)
 	end
 
 	function c.browser_field(node)

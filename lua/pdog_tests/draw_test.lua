@@ -64,7 +64,7 @@ function T.a_break_alone_on_a_line_is_as_high_as_an_empty_one()
 	for i = 2, 3 do eq(text.lines[i].ascent, empty.ascent) eq(text.lines[i].height, empty.height) end
 end
 
--- Drawing the content again for each of them would double the work each time.
+-- Drawing the content again for each of the parts that they cut each other into would take quadratically longer.
 function T.forty_windows_over_one_take_away_from_it_together()
 	local w, h, holes = 60, 50, {}
 	for i = 1, 40 do holes[i] = { x = i, y = i, width = 10, height = 5, fade_amount = 0.5 } end

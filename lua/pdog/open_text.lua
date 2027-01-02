@@ -531,7 +531,8 @@ local function show(around, coloring, join, told, file, s, is_first, own, begins
 		if folding and #folding.folds > 0 then
 			local folds = {} --: is(folds, List(json.Json))
 			for i, at in ipairs(folding:list_folded_line_starts()) do folds[i] = at end
-			out.folds, out.shown = { discriminator = "list", items = folds }, text_files.digest_of(typed())
+			out.folds = { discriminator = "list", items = folds }
+			out.shown = text_files.digest_of(typed())
 		end
 		s.encoding.out(out)
 		local now = s.coming

@@ -118,10 +118,12 @@ function CpuPainter:draw_composited_group(options, draw_contents)
 	--: returns()
 	local surface, clip_coverage, opacity = self.surface, options.clip_coverage, options.opacity
 	local x0, y0, x1, y1 = self.x0, self.y0, self.x1, self.y1
+	local content_replaces_backdrop = options.content_replaces_backdrop
 	if options.blend_mode == "normal" and not options.is_isolated then
-		if not clip_coverage and opacity >= 1 then return draw_contents(self) end
+		if not clip_coverage and opacity >= 1 and not content_replaces_backdrop then return draw_contents(self) end
 		local backdrop = raster.get_group_surface(surface, options.nesting_depth)
 		raster.save_backdrop(surface, backdrop, clip_coverage, opacity, x0, y0, x1, y1)
+		if content_replaces_backdrop then raster.clear_rectangle(surface, x0, y0, x1, y1) end
 		draw_contents(self)
 		raster.apply_coverage_since_backdrop(surface, backdrop, clip_coverage, opacity, x0, y0, x1, y1)
 	else

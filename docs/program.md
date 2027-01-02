@@ -76,6 +76,8 @@ selected, also a hidden one.
 - The program doesn't wait for the disk when it writes typed text. After a crash the last word can be missing; after a power failure, more.
 - Where an app folder can't be written to, a folder in memory stands in for it and is merged back later (`lua/files/app_folders.lua`,
   `lua/files/fallback_folders.lua`). It is made of real files, as SQLite and sockets need paths. Not built for Windows.
+- If writing the state fails while the program runs, quitting writes the typed text and the session once more, into the folder in memory
+  if the state folder can't be written to by then.
 
 ## Undo
 

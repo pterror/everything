@@ -21,8 +21,8 @@ input 742e23507aab4a72 lua/bind/argument_checks.lua
 input 2b6ad1ddfa4b730b lua/bind/binding_cache.lua
 input bb5bb781510af67a lua/bind/binding_generator.lua
 input 134bbc89a6c5d693 lua/bind/c_platform.lua
-input 7d616f98e4c34c94 lua/bind/call_plan.lua
-input 9c1bbd6b29ad02e9 lua/bind/call_plan_builder.lua
+input d0a3f675b5643775 lua/bind/call_plan.lua
+input aaf84aedcf7bba7c lua/bind/call_plan_builder.lua
 input 578ff54b07e38fb4 lua/bind/claims.lua
 input e0970bc1e1194cac lua/bind/comments.lua
 input fb342238bfeb0e6f lua/bind/core.lua
@@ -35,13 +35,13 @@ input d3c02bd645ba1295 lua/bind/integers.lua
 input 96a8392ffa848cfb lua/bind/library.lua
 input c1ad5f7105e289a0 lua/bind/lifetimes.lua
 input e8cbea8bc933239b lua/bind/preprocess.lua
-input c5927e69c45d308b lua/bind/raw.lua
+input e05ab1f0c99c0ccf lua/bind/raw.lua
 input c90a6e62bbafdabf lua/bind/raw_linux.lua
 input ada7660794d933a6 lua/bind/raw_windows.lua
 input acb75d8b6ada93c6 lua/bind/records.lua
 input d372734d9f58ee27 lua/bind/struct_calling_convention.lua
 input e87c20981c98756c lua/bind/tokens.lua
-input 367fbc78cf390d5b lua/bind/wrappers.lua
+input 65701519851fa4e0 lua/bind/wrappers.lua
 needs Bytes	
 needs Doubles	
 needs FPDFAction_GetType	declare start_FPDF_InitLibrary;declare FPDFAction_GetType;kind FPDF_ACTION;start FPDF_InitLibrary;

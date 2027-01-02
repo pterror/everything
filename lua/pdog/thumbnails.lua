@@ -33,6 +33,9 @@ function Kept.forget(deleted_file_paths)
 	--: is(deleted_file_paths, List(String))
 	--: returns()
 end
+function Kept.finish_forgetting_thumbnails()
+	--: returns()
+end
 
 --: Options = { disk_cache = Optional(Kept), glance = Optional(Function({ String, Number, Function({ Optional(listed.Glance) }, {}) }, {})), resource_client = reaching.ResourceClient, types = described.TypeDescriptions, viewers = List(way.Viewer), get_max_size_px = Function({}, { Number }), most_bytes = Number, target_of = Function({ String }, { String }),
 --:     get_preview_settings_key = Function({ thing.Resource }, { String }), follow_look = Function({ Function({}, {}) }, { Function({}, {}) }) }

@@ -104,7 +104,8 @@ function M.create_slot_assigner(options)
 			end
 			for slot = 1, slot_count do
 				local id = context_slots.action_ids_by_slot[slot]
-				local group = id and not assigned_action_ids[slot] and options.find_group(id)
+				if not id or assigned_action_ids[slot] then continue end
+				local group = options.find_group(id)
 				if not group then continue end
 				for _, other_id in ipairs(available) do
 					if remaining_action_ids[other_id] and options.find_group(other_id) == group then

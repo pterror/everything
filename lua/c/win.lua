@@ -138,6 +138,7 @@ local memory = require("bind.memory")
 --: 	win_window_pointer = Function({ win_window, Number }, { Optional(Number), Optional(Number) }),
 --: 	win_window_present = Function({ win_window }, { Optional(Number), Optional(Number) }),
 --: 	win_window_put = Function({ win_window, Number, Number, Number, Number }, { Optional(Number), Optional(Number) }),
+--: 	win_window_set_hidden_by_program = Function({ win_window, Number }, { Optional(Number), Optional(Number) }),
 --: 	win_window_shape = Function({ win_window, Number }, { Optional(Number), Optional(Number) }),
 --: 	win_window_shift = Function({ win_window, Number, Number }, { Optional(Number), Optional(Number) }),
 --: 	win_window_take_keyboard = Function({ win_window }, { Optional(Number), Optional(Number) }),

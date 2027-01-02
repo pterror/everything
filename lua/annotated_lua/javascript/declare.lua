@@ -7,6 +7,7 @@ local paths = require("annotated_lua.javascript.paths")
 local names = require("annotated_lua.javascript.names")
 local shapes = require("annotated_lua.javascript.shapes")
 local new_types = require("annotated_lua.javascript.types")
+local browser_types = require("annotated_lua.javascript.typescript_browser_types")
 
 return function(facts_of, path, wanted)
 	local facts = facts_of(path)
@@ -40,14 +41,39 @@ return function(facts_of, path, wanted)
 			letters, type = writer.letters(type)
 		end
 		local whole = name .. (#letters > 0 and "<" .. table.concat(letters, ", ") .. ">" or "")
-		if not type then
+		local own_type = browser_types.type_texts_by_file[path] and browser_types.type_texts_by_file[path][name]
+		local function names_in(by_file)
+			local set = {}
+			for _, member in ipairs(by_file[path] and by_file[path][name] or {}) do
+				set[member] = true
+			end
+			return set
+		end
+		local function member_line(field)
+			local is_optional = writer.is_optional(field.text)
+			local key = names.is_word(field.name) and field.name or '"' .. field.name .. '"'
+			if field.is_constructor then return "\tnew " .. field.text .. ";" end
+			return "\t" .. key .. (is_optional and "?" or "") .. ": " .. field.text .. ";"
+		end
+		-- Whether the type is of a browser object.
+		local is_browser_type = browser_types.type_texts_by_file[path] ~= nil
+		if own_type then
+			local added, added_lines = names_in(browser_types.added_member_names_by_file), {}
+			if next(added) then
+				for _, field in ipairs(writer.fields(type, true)) do
+					if added[field.name] then added_lines[#added_lines + 1] = member_line(field) end
+				end
+			end
+			lines[#lines + 1] = "export type " .. whole .. " = " .. own_type .. (#letters > 0 and "<" .. table.concat(letters, ", ") .. ">" or "") .. (#added_lines > 0 and " & {\n" .. table.concat(added_lines, "\n") .. "\n}" or "") .. ";"
+		elseif not type then
 			lines[#lines + 1] = "export type " .. name .. " = unknown;"
 		elseif type.kind == "table" and (type.class or shapes.shape(type) == "record") then
 			lines[#lines + 1] = "export interface " .. whole .. " {"
-			for _, field in ipairs(writer.fields(type)) do
-				local text, is_optional = field.text, writer.is_optional(field.text)
-				local key = names.is_word(field.name) and field.name or '"' .. field.name .. '"'
-				lines[#lines + 1] = "\t" .. key .. (is_optional and "?" or "") .. ": " .. text .. ";"
+			local compiled_away = names_in(browser_types.compiled_away_member_names_by_file)
+			-- An object that takes `put` is indexed by numbers.
+			if compiled_away.put then lines[#lines + 1] = "\t[index: number]: number;" end
+			for _, field in ipairs(writer.fields(type, is_browser_type)) do
+				if not compiled_away[field.name] then lines[#lines + 1] = member_line(field) end
 			end
 			lines[#lines + 1] = "}"
 		else

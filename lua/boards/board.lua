@@ -169,12 +169,11 @@ local known = weak.create() --: is(known, weak.WeakTable(Board, Map(String, Numb
 function M.numbers(board)
 	--: is(board, Board)
 	--: returns(Map(String, Number))
-	local all = known.get(board)
-	if not all then
-		all = {}
-		for i, one in ipairs(board.items) do all[one.id] = i end
-		known.set(board, all)
-	end
+	local cached = known.get(board)
+	if cached then return cached end
+	local all = {} --: is(all, Map(String, Number))
+	for i, one in ipairs(board.items) do all[one.id] = i end
+	known.set(board, all)
 	return all
 end
 

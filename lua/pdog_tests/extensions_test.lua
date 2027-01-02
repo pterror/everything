@@ -192,6 +192,18 @@ function T.a_vs_code_gallery_only_offers_what_the_program_can_run()
 	eq(found.value.data_losses[1].lost_item_description, "a.gone")
 end
 
+function T.a_vs_code_gallery_that_breaks_off_can_be_asked_again()
+	local marketplace = vscode_gallery.create_vscode_gallery_marketplace({ gallery_display_name = "Made-up gallery", queried_gallery_url = assert(urls.parse_url("https://gallery.invalid/api")),
+		program_target_platform = "linux-x64", gallery_url_fetcher = { request_url = function(_, handlers)
+			-- As net.url_fetcher ends a POST whose connection broke.
+			handlers.on_ended({ discriminator = "unclear", error_message = "the connection broke" })
+			return { cancel = function() end }
+		end } })
+	local found
+	marketplace.find_newer_fitting_versions({ installed("a.b", "1.0.0") }, "1.70.0", function(result) found = result end)
+	eq(found.discriminator, "not now")
+end
+
 function T.the_gnome_website_only_offers_uploads_for_this_shell()
 	local marketplace = gnome_website.create_gnome_website_marketplace({ website_url = assert(urls.parse_url("https://site.invalid")), website_url_fetcher = made_up_url_fetcher(function(request)
 		if request.url.query:find("uuid=gone", 1, true) then return 404, "" end

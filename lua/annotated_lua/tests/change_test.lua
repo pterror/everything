@@ -12,6 +12,7 @@ require("annotated_lua.workers")
 require("annotated_lua.in_order")
 require("annotated_lua.errors")
 require("annotated_lua.typed")
+require("annotated_lua.listed")
 require("annotated_lua.declared")
 require("annotated_lua.signatures_below")
 require("annotated_lua.names")
@@ -38,12 +39,13 @@ local cache = outside.cache()
 
 local LISTS = { ["data/conventions/repeated_types.txt"] = "", ["data/conventions/repeated_members.txt"] = "", ["data/conventions/undeclared_functions.txt"] = "", ["data/conventions/undeclared_interfaces.txt"] = "", ["data/conventions/loaded_implementations.txt"] = "", ["data/conventions/paths_following_vocabulary.txt"] = "" }
 
--- Runs change.lua on these sources. how: { arguments, fails_at?, stops_at? }: the file that can't be written, or at which the program is stopped. Gives the sources afterwards, what was printed and whether it succeeded.
+-- Runs change.lua on these sources. how: { arguments, fails_at?, stops_at?, path_left_out_of_input? }: the file that can't be written, at which the program is stopped, or that
+-- is on the disk but not on the standard input. Gives the sources afterwards, what was printed and whether it succeeded.
 local function run(sources, change, how)
 	local paths, printed, disk_files = {}, {}, {}
 	for path, source in pairs(sources) do
 		disk_files[path] = source
-		if path ~= ".change-unfinished" then paths[#paths + 1] = path end
+		if path ~= ".change-unfinished" and path ~= (how and how.path_left_out_of_input) then paths[#paths + 1] = path end
 	end
 	for path, text in pairs(LISTS) do disk_files[path] = disk_files[path] or text end
 	table.sort(paths)
@@ -63,6 +65,19 @@ local function run(sources, change, how)
 		remove_file_or_link = function(path) disk_files[path] = nil end,
 		-- Folders are only there as far as files are in them.
 		create_directory = function() return true end, remove_empty_directory = function() return false end,
+		list_directory = function(folder_path)
+			local folder_prefix, entries, is_added = (folder_path .. "/"):gsub("^%./", ""), {}, {}
+			for path in pairs(disk_files) do
+				if path:sub(1, #folder_prefix) == folder_prefix then
+					local name, separator = path:sub(#folder_prefix + 1):match("^([^/]+)(/?)")
+					if name and not is_added[name] then
+						is_added[name] = true
+						entries[#entries + 1] = { name = name, file_type = separator == "/" and "dir" or "file" }
+					end
+				end
+			end
+			return entries
+		end,
 	}
 	-- A made-up disk that isn't like the real one would hide that nothing can be saved.
 	local real = outside.programs().files
@@ -142,6 +157,8 @@ one("a global is that and no local of its name", "local function run(tostring, a
 one("nothing is found without a condition", body("\treturn a"), 'find = "$x", write = "b"', nil, { "'where' has to say which" })
 one("a name that no fact has", body("\treturn a"), 'find = "f($x)", where = "knd($x) == Call", write = "$x"', nil, { "is called 'knd'" })
 one("an open question that decides nothing", body("\treturn a"), 'find = "$x", where = [[text($x) == "a" and (wants($x, Number) or not wants($x, Number)) and kind($x) == String]], write = "b"', nil, { "0 places in 0 files, 0 left to look at" })
+expect("nothing is written if a Lua file isn't on the standard input", { ["lua/a.lua"] = "local M = {}\nreturn M\n", ["lua/b.lua"] = "local M = {}\nreturn M\n" },
+	'return { steps = { { find = "local M = {}", write = "local Module = {}" } } }', {}, { "Missing: 1, such as lua/b.lua" }, { arguments = { "--write" }, path_left_out_of_input = "lua/b.lua" })
 -- What still has an old name. left: the texts of the places that are to be listed, each once
 local function leaves(name, sources, change, listed, left, how_many, more_arguments)
 	local printed = select(2, run(sources, change, { arguments = { "--list", listed, unpack(more_arguments or {}) } }))

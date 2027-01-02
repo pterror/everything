@@ -123,13 +123,18 @@ Design: [launcher.md](launcher.md).
 - It hides and restores every window; nothing closes. Ctrl+Alt+H, also the proposed global key (off until enabled).
 - Sound keeps playing (`sound.while_windows_hidden = "play"`). Right default, and should video differ from audio?
 - KDE: hidden windows stay in the task bar and switcher; remove them too?
-- A window opened meanwhile is shown. Quit shows the windows first.
+- A window opened meanwhile is shown. So is the window of something that is opened again while its window is hidden; the other windows
+  stay hidden. Quit shows the windows first.
+- labwc and COSMIC hide by minimizing: windows that were minimized before stay so, and notifications stay on screen. On labwc, showing can
+  switch to the workspace of a window that it brings back (from labwc's source, not tried).
 
 ## Tray, appearance and fonts
 
 - ("shouldn't it have a tray item": it's on from the start.) Tray menu: search, Shelf, screenshot, hide/show all windows, then "Hide tray icon" and Quit. A press toggles the search window.
 - `appearance` has `default`, `light`, `dark`, `by_type`, `by_path` (names in [settings.md](settings.md)).
-- ("cascade? hierarchy? general settings should maybe still exist") `default` in a later settings layer beats a specific line in an earlier one. Is that the order you expect, and is the name `default` right?
+- ("cascade? hierarchy? general settings should maybe still exist") `default` in a settings layer that counts more beats a specific line in one that counts less. Is that the order you expect, and is the name `default` right?
+- The order of the layers, by default: this tab, this device, this file or folder, this type of file, everywhere. So a device's general text size counts more than one that `settings.toml` sets for a single file. Is that
+  the order you expect?
 - "Make window more transparent" changes `window`, `search_window` and `menu`, not `default`.
 - Clipboard rules aren't written to the file until you add `rules`, which replace all built-in ones.
 - A setting changed in the app is saved after 3 s; the settings file edited as text is saved with Ctrl+S.
@@ -187,6 +192,9 @@ Details: [models.md](models.md).
 - The drawing card is the windows' card. A picture is given up after 10 s ("takes too long"); is 10 s right? Pieces take up to 50 ms, so a hostile file can slow the desktop to about 20 fps.
   Textures over 8192 px are left out. A scene too small or large for the card shows a message ("we can optionally pre-scale on cpu iff we think it makes sense": nodes are pre-scaled).
 - Ctrl+wheel and zoom keys zoom toward the pointer, Home resets, arrows turn.
+- A held arrow key turns 90 degrees per second; a tap turns 15 degrees smoothly.
+- VRM: a control beside the model picks one expression, and nothing blinks by itself. Turning the view left or right, by key or drag (not up or
+  down), turns the model, so hair swings. The eyes look at the viewer unless "Look ahead" is chosen.
 - Setting names under `model` (`directional_light_intensity`, `ambient_light_intensity`, `directional_light_azimuth_degrees`, `..._elevation_degrees`,
   `camera_vertical_field_of_view_degrees`, `open_at_first_file_camera`, `supersampling_per_axis`); old names are reported, not applied. (You asked for standard names: "idk standard".)
 - Lighting and camera actions step by 0.25 and 15 or 5 degrees, write for this model only, and have no keys.

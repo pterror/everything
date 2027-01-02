@@ -3,7 +3,7 @@ version musl 1.2.6
 entry libc musl 1.2.6 linux-aarch64 dirent.h errno.h fcntl.h limits.h netinet/in.h netinet/tcp.h poll.h signal.h spawn.h stdio.h stdlib.h string.h sys/epoll.h sys/inotify.h sys/mman.h sys/prctl.h sys/resource.h sys/file.h sys/ioctl.h sys/socket.h sys/stat.h sys/statvfs.h sys/syscall.h sys/wait.h sys/xattr.h termios.h time.h unistd.h linux/filter.h linux/input.h linux/landlock.h linux/netlink.h linux/seccomp.h ; data/c/LIBC/ data/c/linux/ARCH/ data/c/linux/ ; data/c/claims/libc/man-pages.claims data/c/claims/libc/syzkaller.claims data/c/claims/libc/llvm.claims data/c/claims/libc/vala.claims data/c/claims/libc/looked-up.claims ; _GNU_SOURCE=1 ;
 file a2407ccede8e47850e8ee6af52d0f8cc2effa2e0
 input 80d090d4fd1562d4 data/c/claims/libc/llvm.claims
-input 1ba41add981d322a data/c/claims/libc/looked-up.claims
+input 4089edf0ae84380d data/c/claims/libc/looked-up.claims
 input 6f456a5377228af2 data/c/claims/libc/man-pages.claims
 input 89b6cca9ad91bc9f data/c/claims/libc/syzkaller.claims
 input 19d0ad68d06d8f5d data/c/claims/libc/vala.claims
@@ -171,8 +171,8 @@ input 742e23507aab4a72 lua/bind/argument_checks.lua
 input 2b6ad1ddfa4b730b lua/bind/binding_cache.lua
 input bb5bb781510af67a lua/bind/binding_generator.lua
 input 134bbc89a6c5d693 lua/bind/c_platform.lua
-input 7d616f98e4c34c94 lua/bind/call_plan.lua
-input 9c1bbd6b29ad02e9 lua/bind/call_plan_builder.lua
+input d0a3f675b5643775 lua/bind/call_plan.lua
+input aaf84aedcf7bba7c lua/bind/call_plan_builder.lua
 input 578ff54b07e38fb4 lua/bind/claims.lua
 input e0970bc1e1194cac lua/bind/comments.lua
 input fb342238bfeb0e6f lua/bind/core.lua
@@ -185,13 +185,13 @@ input d3c02bd645ba1295 lua/bind/integers.lua
 input 96a8392ffa848cfb lua/bind/library.lua
 input c1ad5f7105e289a0 lua/bind/lifetimes.lua
 input e8cbea8bc933239b lua/bind/preprocess.lua
-input c5927e69c45d308b lua/bind/raw.lua
+input e05ab1f0c99c0ccf lua/bind/raw.lua
 input c90a6e62bbafdabf lua/bind/raw_linux.lua
 input ada7660794d933a6 lua/bind/raw_windows.lua
 input acb75d8b6ada93c6 lua/bind/records.lua
 input d372734d9f58ee27 lua/bind/struct_calling_convention.lua
 input e87c20981c98756c lua/bind/tokens.lua
-input 367fbc78cf390d5b lua/bind/wrappers.lua
+input 65701519851fa4e0 lua/bind/wrappers.lua
 needs Bytes	
 needs Doubles	
 needs Floats	

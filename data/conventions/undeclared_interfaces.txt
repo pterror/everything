@@ -16,7 +16,6 @@ lua/linux/socket_event_loop.lua: Socket
 lua/net/http.lua: ContentDecoder
 lua/net/streams.lua: Stream
 lua/pdog/listing_source.lua: Options
-lua/pdog/viewers/font.lua: FontPreview
 lua/pdog/viewers/pdf.lua: Shown
 lua/resource_annotations/mark.lua: Mark Shelf Kind
 lua/results.lua: ListPage ContentWriter EventListener

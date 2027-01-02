@@ -20,11 +20,12 @@ return function(memory)
 			if not is_decoded then error(error_message or "the compressed data is damaged", 0) end
 		end
 		return table.concat(parts)
-	end, decompress_zlib_data = function(data, max_byte_count, pause)
+	end, decompress_zlib_data = function(data, max_byte_count, pause, ignores_input_after_stream)
 		local first_byte, second_byte = data:byte(1, 2)
 		-- Section 2.2. `inflate` also accepts gzip.
 		if not first_byte or not second_byte or first_byte % 16 ~= 8 or (first_byte * 256 + second_byte) % 31 ~= 0 then error("it isn't compressed with zlib", 0) end
 		local decoder, parts, byte_count = inflate.create_decoder(), {}, 0
+		if ignores_input_after_stream then decoder:ignore_input_after_first_stream() end
 		--: is(parts, List(String))
 		-- One input byte can become up to about 1000 bytes.
 		for first_index = 1, #data, 4096 do

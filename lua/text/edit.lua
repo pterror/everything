@@ -120,7 +120,7 @@ local function create_text(options)
 	local view = nil
 	--: is(view, Optional(TextView))
 	local on_edit_history_changed = nil
-	--: is(on_edit_history_changed, Optional(Function({ String, Edit }, {})))
+	--: is(on_edit_history_changed, Optional(Function({ String, Optional(Edit) }, {})))
 	local on_history_step_failed = nil --: is(on_history_step_failed, Optional(Function({ Boolean }, {})))
 	local change_callbacks = {}
 	--: is(change_callbacks, List(TextChangeCallback))

@@ -85,6 +85,27 @@ function T.places_far_from_each_other_are_changed_apart()
 	eq(field:get_text() == before, true)
 end
 
+function T.texts_are_written_in_full_again_after_writing_failed()
+	local files, on_disk = disk()
+	local is_unwritable = false
+	local begin_journal_file = on_disk.begin
+	on_disk.begin = function(name, failed)
+		if not is_unwritable then return begin_journal_file(name, failed) end
+		return { append = function() end, call_when_written = function(done) done(false) end, close = function() end }
+	end
+	local reported_failure_count = 0
+	local written = writtens.new({ journal = journals.new(on_disk, error), now_unix_seconds = function() return 0 end, now_ms = function() return 0 end, wake = function() end, changed = function() end, trouble = function() reported_failure_count = reported_failure_count + 1 end })
+	is_unwritable = true
+	typed_in(written, "kept").edited_text:type_text("typed ")
+	-- As at quit, where the windows are closed before everything is written again.
+	written.closed("thing", { discriminator = "null" }, true, true)
+	eq(count(files), 0)
+	is_unwritable = false
+	written.rewrite_texts_typed_since_start()
+	local again = started(on_disk, written.out()).texts("thing").text
+	eq(pieces.get_text(again.content), "typed kept")
+end
+
 -- A field with the text "thing" that was read after a start, whose edits are written down.
 local function create_text_field_on_text_read_after_restart(restarted)
 	local field = fields.new({ is_multiline = true, now_ms = function() return 0 end }, restarted.texts("thing").text)

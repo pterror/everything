@@ -184,8 +184,7 @@ local function read_entries(value, name, read_entry)
 	pcall(function()
 		for key, entry_value in pairs(values.expect_fields(values.expect_fields(value)[name])) do
 			local is_valid, entry = pcall(function() return read_entry(values.expect_fields(entry_value)) end)
-			if not is_valid then entry = nil end
-			if entry ~= nil then entries[key] = entry end
+			if is_valid and entry ~= nil then entries[key] = entry end
 		end
 	end)
 	return entries

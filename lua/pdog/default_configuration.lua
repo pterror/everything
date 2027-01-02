@@ -242,6 +242,7 @@ M.people = {
 	copy_value = { label = "Copy value", is_here = true },
 	save_without_metadata = { label = "Save a copy without metadata", is_here = true },
 	show_metadata = { label = "Show metadata", sign = "info" },
+	show_settings_of_item = { label = "Settings for this file or folder…" },
 	compare = { label = "Compare" },
 	run_script = { label = "Run…", words = "execute start script program shebang" },
 	run_again = { label = "Run again", is_here = true },
@@ -420,6 +421,8 @@ M.people = {
 	go_to_page = { label = "Go to page…", words = "pdf number jump", is_here = true },
 	reset_view = { label = "Reset view", words = "model camera home frame all fit", is_here = true },
 	camera = { label = "Camera", words = "model view viewpoint", is_here = true },
+	model_expression = { label = "Expression", words = "model avatar vrm face morph", is_here = true },
+	model_gaze = { label = "Eyes", words = "model avatar vrm look at viewer ahead gaze", is_here = true },
 	font_face = { label = "Font", words = "face collection ttc", is_here = true },
 	font_style = { label = "Style", words = "font weight instance variable bold", is_here = true },
 	font_features = { label = "OpenType features", words = "font ligatures figures small capitals stylistic", is_here = true },
@@ -527,6 +530,7 @@ local WORDS = {
 	save_without_metadata = "remove strip clean exif location camera prompt privacy",
 	compare = "diff difference two files side",
 	show_metadata = "exif xmp iptc properties information camera location prompt generation parameters workflow character card",
+	show_settings_of_item = "appearance preferences options layers presets order device tab override where does this come from default reset",
 	as_card = "character card description scenario greeting first message sillytavern tavern chub",
 	as_chat = "chat log conversation messages swipes sillytavern tavern jsonl",
 	as_extension = "vsix vscode addon plugin page readme",
@@ -738,10 +742,10 @@ M.bindings = {
 	{ id = "usual_speed", scope = "thing", key_inputs = { "backspace" } },
 	{ id = "next_sound_track", scope = "thing", key_inputs = { "b" } },
 	{ id = "next_subtitles", scope = "thing", key_inputs = { "v" } },
-	{ id = "turn_left", scope = "thing", key_inputs = { "left" } },
-	{ id = "turn_right", scope = "thing", key_inputs = { "right" } },
-	{ id = "turn_up", scope = "thing", key_inputs = { "up" } },
-	{ id = "turn_down", scope = "thing", key_inputs = { "down" } },
+	{ id = "turn_left", scope = "thing", key_inputs = { "left" }, is_active_while_pressed = true },
+	{ id = "turn_right", scope = "thing", key_inputs = { "right" }, is_active_while_pressed = true },
+	{ id = "turn_up", scope = "thing", key_inputs = { "up" }, is_active_while_pressed = true },
+	{ id = "turn_down", scope = "thing", key_inputs = { "down" }, is_active_while_pressed = true },
 	-- Without keys, so that the user's own keys find them.
 	{ id = "model_light_stronger", scope = "thing" },
 	{ id = "model_light_weaker", scope = "thing" },
@@ -837,7 +841,7 @@ M.slots = {
 -- The controls for editing come after the main row ("actions" and "more"), so that opening them moves none of its buttons. "changes" comes first on its
 -- side: the others there come and go, and would move another button under the pointer. "ask" (what another app asks, docs/asking.md) is
 -- before it: it's there from the beginning, and its buttons are to be in reach where the window is narrow.
-M.side_controls = { { id = "player", side = "bottom" }, { id = "items", side = "bottom" }, { id = "handle", side = "top_right" }, { id = "speed", side = "top_left" }, { id = "sound_track", side = "top_left" }, { id = "subtitles", side = "top_left" }, { id = "filter", side = "top_left" }, { id = "filter_rows", side = "top_left" }, { id = "sort", side = "top_left" }, { id = "camera", side = "top_left" }, { id = "board_page", side = "top_left" }, { id = "font_face", side = "top_left" }, { id = "font_style", side = "top_left" }, { id = "font_features", side = "top_left" }, { id = "layout", side = "top_left" }, { id = "actions", side = "top_left" }, { id = "more", side = "top_left" }, { id = "tools", side = "top_left" }, { id = "stroke_color", side = "top_left" }, { id = "fill_color", side = "top_left" }, { id = "stroke_size", side = "top_left" }, { id = "ask", side = "bottom_left" }, { id = "changes", side = "bottom_left" }, { id = "loses", side = "bottom_left" }, { id = "copy_path", side = "bottom_left" }, { id = "info", side = "bottom_left" }, { id = "name", side = "bottom_left" } }
+M.side_controls = { { id = "player", side = "bottom" }, { id = "items", side = "bottom" }, { id = "handle", side = "top_right" }, { id = "speed", side = "top_left" }, { id = "sound_track", side = "top_left" }, { id = "subtitles", side = "top_left" }, { id = "filter", side = "top_left" }, { id = "filter_rows", side = "top_left" }, { id = "sort", side = "top_left" }, { id = "camera", side = "top_left" }, { id = "model_expression", side = "top_left" }, { id = "model_gaze", side = "top_left" }, { id = "board_page", side = "top_left" }, { id = "font_face", side = "top_left" }, { id = "font_style", side = "top_left" }, { id = "font_features", side = "top_left" }, { id = "layout", side = "top_left" }, { id = "actions", side = "top_left" }, { id = "more", side = "top_left" }, { id = "tools", side = "top_left" }, { id = "stroke_color", side = "top_left" }, { id = "fill_color", side = "top_left" }, { id = "stroke_size", side = "top_left" }, { id = "ask", side = "bottom_left" }, { id = "changes", side = "bottom_left" }, { id = "loses", side = "bottom_left" }, { id = "copy_path", side = "bottom_left" }, { id = "info", side = "bottom_left" }, { id = "name", side = "bottom_left" } }
 --: is(M.side_controls, List(Beside))
 
 -- What the main row of controls beside a window has while nobody has changed it, by the view that shows the file. Views without a line still have "actions" as described below.
@@ -1038,6 +1042,8 @@ M.groups = {
 		model_load_anyway
 		reset_view
 		camera
+		model_expression
+		model_gaze
 		board_page
 		font_face
 		font_style
@@ -1173,6 +1179,7 @@ M.groups = {
 		behind_picture
 		click_through
 		not_click_through
+		show_settings_of_item
 		look_for_type
 		look_for_all
 		look_usual

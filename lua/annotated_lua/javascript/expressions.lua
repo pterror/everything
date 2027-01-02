@@ -227,6 +227,10 @@ return function(c)
 		return js
 	end
 
+	local function make_lua_truthiness_call(js)
+		return { k = "call", f = c.helper("is_truthy_in_lua"), args = { js } }
+	end
+
 	-- Whether it holds, in Lua.
 	function c.test(node)
 		node = strip(node)
@@ -250,12 +254,18 @@ return function(c)
 			end
 		elseif node.type == "Index" and not c.library_name(node) and c.shape_of(node.object) == "set" then
 			return { k = "call", f = field(c.value(node.object), "has"), args = { c.value(node.key) }, at = node.from }
+		elseif node.type == "Index" and c.browser_function_presence_test(node) then
+			return c.browser_function_presence_test(node)
 		end
 		local kinds = c.kinds_of(node)
 		if not c.is_tricky(kinds) then
 			return c.value(node)
 		elseif not kinds["false"] and not kinds.any then
 			return differs(c.value(node), UNDEFINED)
+		elseif kinds.any then
+			-- TypeScript can know more of the type than is known here, and rejects a comparison with false where it can't be that. The helper is
+			-- right for every type.
+			return make_lua_truthiness_call(c.value(node))
 		end
 		local one, other = c.twice(node, "if")
 		return one and both(differs(one, UNDEFINED), differs(other, FALSE)) or UNDEFINED
@@ -395,7 +405,8 @@ return function(c)
 			return UNDEFINED
 		end
 		local holds = differs(one, FALSE)
-		return choose((kinds["nil"] or kinds.any) and both(differs(one, UNDEFINED), holds) or holds, other, c.maybe(c.one_of, parts, index + 1), node.from)
+		local condition = kinds.any and make_lua_truthiness_call(one) or kinds["nil"] and both(differs(one, UNDEFINED), holds) or holds
+		return choose(condition, other, c.maybe(c.one_of, parts, index + 1), node.from)
 	end
 
 	local function and_or(node)
@@ -421,13 +432,14 @@ return function(c)
 		elseif not c.is_tricky(kinds) then
 			return { k = "logical", op = "&&", left = c.value(left), right = c.maybe(c.value, right), at = node.from }
 		elseif not kinds["false"] and not kinds.any then
-			return choose(differs(c.value(left), UNDEFINED), c.maybe(c.value, right), UNDEFINED, node.from)
+			return choose(c.test(left), c.maybe(c.value, right), UNDEFINED, node.from)
 		end
 		local one, other = c.twice(left, "and")
 		if not one then
 			return UNDEFINED
 		end
-		return choose(both(differs(one, UNDEFINED), differs(one, FALSE)), c.maybe(c.value, right), other, node.from)
+		local condition = kinds.any and make_lua_truthiness_call(one) or both(differs(one, UNDEFINED), differs(one, FALSE))
+		return choose(condition, c.maybe(c.value, right), other, node.from)
 	end
 
 	-- How much is in a list, map or set.
@@ -437,6 +449,24 @@ return function(c)
 			return c.refuse(node, why or "unknown_table")
 		end
 		return field(c.value(node), shape == "list" and "length" or "size")
+	end
+
+	-- Whether the keys are literal strings that an object keeps in the order written, and the values aren't all of the same kinds.
+	local function has_values_of_several_kinds(items)
+		local kinds_of_first, is_mixed
+		for _, item in ipairs(items) do
+			local key = strip(item.key)
+			if key.type ~= "String" or key.value == "__proto__" or key.value:find("^%d+$") then return false end
+			local kinds = {}
+			for kind in pairs(c.kinds_of(item.value)) do
+				kinds[#kinds + 1] = kind
+			end
+			table.sort(kinds)
+			local joined = table.concat(kinds, " ")
+			kinds_of_first = kinds_of_first or joined
+			is_mixed = is_mixed or joined ~= kinds_of_first
+		end
+		return is_mixed
 	end
 
 	local function table_literal(node)
@@ -476,8 +506,18 @@ return function(c)
 					entries[index] = array({ c.value(item.key), c.value(item.value) })
 				end
 			end
+			local argument = { k = "array", items = entries }
+			-- TypeScript takes the type of a map's values from the first of a list of entries, and rejects entries of other types. From the
+			-- entries of an object, it takes all of them.
+			if shape == "map" and #entries == #node.items and has_values_of_several_kinds(node.items) then
+				local properties = {}
+				for index, item in ipairs(node.items) do
+					properties[index] = { name = strip(item.key).value, value = entries[index].items[2] }
+				end
+				argument = { k = "call", f = field({ k = "global", name = "Object" }, "entries"), args = { { k = "object", items = properties } } }
+			end
 			return { k = "new", f = { k = "global", name = shape == "set" and "Set" or "Map" },
-				args = #entries > 0 and { { k = "array", items = entries } } or {}, at = node.from }
+				args = #entries > 0 and { argument } or {}, at = node.from }
 		end
 		local list, last = {}, node.from
 		for index, item in ipairs(node.items) do

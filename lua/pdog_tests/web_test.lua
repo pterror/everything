@@ -782,6 +782,26 @@ function T.getting_in_and_being_ended()
 	house.handing:stop() eq((pcall(function() return connect(house.handing.port) end)), false) eq(#house.log, 0)
 end
 
+function T.a_new_link_replaces_the_earlier_access_of_a_browser()
+	--: returns()
+	local house = house_of()
+	local cookie, other = enter(house), enter(house)
+	local token = house.handing:create_invitation_link():match("#(.*)$") or ""
+	-- An expired or used link leaves the access as it is.
+	has(fetch(house, request("POST", at(cookie, "/enter"), ORIGIN .. cookie, ("0"):rep(32))), "HTTP/1.1 403 ")
+	eq(#house.handing.device_registry:list_devices(), 2)
+	local answer = fetch(house, request("POST", at(cookie, "/enter"), ORIGIN .. cookie .. "User-Agent: Telephone\r\n", token))
+	has(answer, "HTTP/1.1 200 ")
+	eq(#house.handing.device_registry:list_devices(), 2)
+	has(fetch(house, request("GET", at(cookie, "/"), cookie)), "HTTP/1.1 403 ")
+	has(fetch(house, request("GET", at(other, "/"), other)), "HTTP/1.1 200 ")
+	-- The path of another device without its key removes nothing.
+	token = house.handing:create_invitation_link():match("#(.*)$") or ""
+	has(fetch(house, request("POST", at(other, "/enter"), ORIGIN, token)), "HTTP/1.1 200 ")
+	eq(#house.handing.device_registry:list_devices(), 3)
+	house.handing:stop() eq(#house.log, 0)
+end
+
 -- A browser sends the key wherever that path is asked for, also to another port. So it is as secret as the key.
 function T.nobody_is_told_the_path_of_a_device()
 	--: returns()

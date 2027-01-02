@@ -470,6 +470,7 @@ lua/pdog/search_rows_codec.lua: lua/search/property_codec.lua lua/web/codec.lua
 lua/pdog/serving_spectrograms.lua: lua/image/encoded_image_cache.lua
 lua/pdog/set_properties.lua: lua/folders/folder.lua lua/pdog/command_palette.lua lua/pdog/condition_input.lua lua/pdog/palette_sources.lua lua/pdog/property_kinds.lua lua/pdog/undoable_actions.lua lua/search/editable_properties.lua lua/search/stored_editable_properties.lua lua/search/text_editable_properties.lua lua/ui/palette.lua
 lua/pdog/settings.lua: lua/data/languages.lua
+lua/pdog/settings_documents_for_device_codec.lua: lua/web/codec.lua
 lua/pdog/settings_schema.lua: lua/backdrop/effects.lua lua/pdog/list_sorting.lua
 lua/pdog/shared_folder.lua: lua/folders/folder.lua lua/pdog/image_editing.lua
 lua/pdog/shared_notebooks.lua: lua/folders/folder.lua lua/notes/note_folder.lua lua/pdog/note_files.lua lua/pdog/notes_source.lua lua/pdog/open_folder_search.lua

@@ -1246,6 +1246,13 @@
 --      Buffer must be freed by the caller when is no longer needed.
 --:     seen_in_code("ffmpeg 9.1", "libavutil/dict.c:299")
 --      buffer = av_strdup("");
+--:   is_new(buffer)
+--:     seen_in_code("ffmpeg 9.1", "libavutil/dict.c:299")
+--      *buffer = av_strdup("");
+--:     seen_in_code("ffmpeg 9.1", "libavutil/bprint.c:242")
+--      str = av_realloc(buf->str, real_size);
+--:     seen_in_code("ffmpeg 9.1", "libavutil/bprint.c:247")
+--      str = av_memdup(buf->str, real_size);
 --:   -- Two that are the same are an error.
 --:   is_between(key_val_sep, 1, 127)
 --:     documented("ffmpeg 9.1", "libavutil/dict.h:225")

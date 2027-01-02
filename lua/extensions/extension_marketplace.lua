@@ -40,6 +40,8 @@ local function request_marketplace_response(url_fetcher, marketplace_name, reque
 		end
 	end, on_ended = function(failure)
 		if is_too_large then return told(results.failed(marketplace_name .. " sent more than expected")) end
+		-- A marketplace is only read from, also where that takes a POST, which net.url_fetcher can't tell from a change.
+		if failure and failure.discriminator == "unclear" then return told({ discriminator = "not now", error_message = failure.error_message, retry_after_ms = nil }) end
 		if failure then return told(failure) end
 		local response = { marketplace_status = status, marketplace_body = table.concat(pieces) } --: is(response, MarketplaceResponse)
 		told(results.success(response))

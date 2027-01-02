@@ -308,7 +308,7 @@ local function read_json(text, bin, is_brief)
 	end
 	if #permissions > 0 then out[#out + 1] = entries.create_group_entry("Permissions", permissions) end
 
-	-- What an avatar has beyond a model. None of it moves here.
+	-- What an avatar has beyond a model. What of it moves is read by model_3d.vrm_avatar_behavior.
 	local avatar, names = {}, {} --: is(avatar, List(Entry)); is(names, List(String))
 	local humanoid = find(text, own, "humanoid")
 	entries.add_text(avatar, "Humanoid bones", tostring(count(text, find(text, humanoid, "humanBones"))))
@@ -341,9 +341,9 @@ local function read_json(text, bin, is_brief)
 		end)
 		look_at = text_of((value_at(text, find(text, find(text, own, "firstPerson"), "lookAtTypeName"))))
 	end
-	if expressions > 0 then entries.add_text(avatar, "Expressions", expressions .. ", not animated") end
-	if springs > 0 then entries.add_text(avatar, "Spring bones", plural(springs, "chain", "chains") .. ", not animated" .. (colliders > 0 and ", " .. plural(colliders, "collider", "colliders") or "")) end
-	if look_at then entries.add_text(avatar, "Look-at", look_at .. ", not animated") end
+	if expressions > 0 then entries.add_text(avatar, "Expressions", tostring(expressions)) end
+	if springs > 0 then entries.add_text(avatar, "Spring bones", plural(springs, "chain", "chains") .. (colliders > 0 and ", " .. plural(colliders, "collider", "colliders") or "")) end
+	if look_at then entries.add_text(avatar, "Look-at", look_at) end
 	local generator = text_of((value_at(text, find(text, find(text, top, "asset"), "generator"))))
 	local exporter = text_of((value_at(text, find(text, own, "exporterVersion"))))
 	entries.add_text(avatar, "Exporter", exporter or generator)

@@ -7,6 +7,8 @@
 --       trash: files.trash'. at(path) -> a folder.Folder. copy(entry, place, told): of folders.disk_folder
 --       keep(path, content, told): keeps the content that a file had before the device wrote to it; told(why): why it can't, or nil. nil: that isn't wanted
 --   Shared: originals: replaces what its files have, and reads what was moved to the trash then (pdog.image_editing); nil: the device can only read. path_of(file): where one of its files is, or nil
+--     wrap_folder_as_allowed_copy_source(folder): a folder that the device can read but that isn't in the shared one, such as what is in an archive, so that files.copy accepts it and its subfolders as
+--       the source of a copy. folder has to be read-only.
 --     folder. files: pdog.remote_files', removed: the folder with what it has moved to the trash; both nil if files can only be saved
 --
 -- A device that can change things saves, adds, renames and moves files and folders, all of it within the shared folder, and moves them to the trash. It can't delete anything, make a file
@@ -29,7 +31,7 @@ local M = {}
 --: Change = { copy = Copy, only_saves = Boolean, trash = trashes.Trash, at = Function({ String }, { folders.Folder }), keep = Optional(Function({ String, String, Function({ Optional(String) }, {}) }, {})) }
 --: is_data_type(Change)
 --: Options = { folder = folders.Folder, path = String, history = History, tools = results.EventLoop, change = Optional(Change) }
---: Shared = { folder = folders.Folder, files = Optional(remote_files.RemoteFiles), removed = Optional(folders.Folder), originals = Optional(editing_pictures.Originals), path_of = Function({ files.File }, { Optional(String) }) }
+--: Shared = { folder = folders.Folder, wrap_folder_as_allowed_copy_source = Function({ folders.Folder }, { folders.Folder }), files = Optional(remote_files.RemoteFiles), removed = Optional(folders.Folder), originals = Optional(editing_pictures.Originals), path_of = Function({ files.File }, { Optional(String) }) }
 --: Place = { folder = folders.Folder, path = String }
 -- Where something is again that was in the trash.
 --: Back = { path = String, name = String }
@@ -95,6 +97,40 @@ function M.new(o)
 	local entry_of = nil --: is(entry_of, Optional(Function({ folders.Entry, String }, { folders.Entry })))
 	local placed_of, subfolder_of = nil, nil
 	--: is(placed_of, Optional(Function({ folders.FileEntry, String }, { folders.FileEntry }))); is(subfolder_of, Optional(Function({ folders.Subfolder, String }, { folders.Subfolder })))
+
+	-- What is behind the folders outside the shared one that can be copied from.
+	local source_folders_by_copy_source_wrapper = weak_map() --: is(source_folders_by_copy_source_wrapper, Map(folders.Folder, folders.Folder))
+	local function wrap_folder_as_allowed_copy_source(source)
+		--: is(source, folders.Folder)
+		--: returns(folders.Folder)
+		local function given_entry(one)
+			--: is(one, folders.Entry)
+			--: returns(folders.Entry)
+			if one.discriminator ~= "folder" then return one end
+			local own_source = wrap_folder_as_allowed_copy_source(one)
+			local given = folders.subfolder_from_folder(one.name, own_source, { is_hidden = one.is_hidden, changed_at_unix_seconds = one.changed_at_unix_seconds, entity_tag = one.entity_tag, is_same_as = one.is_same_as, has_same_path = one.has_same_path })
+			source_folders_by_copy_source_wrapper[given] = one
+			return given
+		end
+		local function given_part(result, told)
+			--: is(result, results.Result(results.ListPage(folders.Entry))); is(told, results.ResultCallback(results.ListPage(folders.Entry)))
+			--: returns()
+			if result.discriminator ~= "done" then return told(result) end
+			local part, all = result.value, {} --: is(all, List(folders.Entry))
+			for i, one in ipairs(part.items) do all[i] = given_entry(one) end
+			local list_more = part.list_more
+			told(results.success_with_list_page(all, list_more and function(next_told) return list_more(function(more) given_part(more, next_told) end) end or nil, part.data_losses))
+		end
+		local given = { list = function(told) return source.list(function(result) given_part(result, told) end) end, find_entry_by_name = function(name, told)
+			return source.find_entry_by_name(name, function(result)
+				if result.discriminator ~= "done" then return told(result) end
+				local one = result.value
+				told(results.success(one and given_entry(one) or nil))
+			end)
+		end, subscribe_to_changes = source.subscribe_to_changes } --: is(given, folders.Folder)
+		source_folders_by_copy_source_wrapper[given] = source
+		return given
+	end
 
 	-- The functions of a folder.
 	local function folder_of(folder, path)
@@ -244,7 +280,7 @@ function M.new(o)
 		end))
 		return steps.operation
 	end
-	if not change then return { folder = folder, files = nil, removed = nil, originals = nil, path_of = path_of } end
+	if not change then return { folder = folder, wrap_folder_as_allowed_copy_source = wrap_folder_as_allowed_copy_source, files = nil, removed = nil, originals = nil, path_of = path_of } end
 	local originals = { put_over = put_over, read_trashed = function(path, told)
 		local gone, steps = results.failed("The original isn't in the trash anymore."), results.create_operation_sequence()
 		local place, name = path:match("^(.*)/([^/]+)$")
@@ -257,7 +293,7 @@ function M.new(o)
 		end))
 		return steps.operation
 	end } --: is(originals, editing_pictures.Originals)
-	if not arranges then return { folder = folder, files = nil, removed = nil, originals = originals, path_of = path_of } end
+	if not arranges then return { folder = folder, wrap_folder_as_allowed_copy_source = wrap_folder_as_allowed_copy_source, files = nil, removed = nil, originals = originals, path_of = path_of } end
 
 	-- Something in the trash, by the name that `put_in_trash` gave for it.
 	local function find_thrown(id, told)
@@ -315,17 +351,49 @@ function M.new(o)
 			told(results.success(nil))
 		end)
 	end
+	-- A copy of what is outside the shared folder. folders.disk_folder can't copy that, so its content is written through the folder that the
+	-- device has, which makes no links.
+	local function copy_from_folder_outside_shared_folder(one, destination, told)
+		--: is(one, OneOf(folders.FileEntry, folders.Subfolder)); is(destination, folders.EntryDestination); is(told, results.ResultCallback(remote_files.Copied))
+		--: returns(results.Operation)
+		local function ended(result)
+			--: is(result, results.Result(results.WithDataLosses(results.NoValue)))
+			--: returns()
+			if result.discriminator ~= "done" then return told(result) end
+			local copied = { losses = result.value.data_losses } --: is(copied, remote_files.Copied)
+			told(results.success(copied))
+		end
+		if one.discriminator == "folder" then
+			return folders.copy_folder(one, destination, nil, function(result)
+				if result.discriminator ~= "done" then return ended(result) end
+				local no_value = {} --: is(no_value, results.NoValue)
+				ended(results.success_with_data_losses(no_value, result.value.data_losses))
+			end, nil)
+		end
+		return folders.copy_file(one.file, destination, function(result)
+			if result.discriminator ~= "done" then return ended(result) end
+			local no_value = {} --: is(no_value, results.NoValue)
+			ended(results.success_with_data_losses(no_value, result.value.data_losses))
+		end)
+	end
 	local function copy(what, told)
 		--: is(what, remote_files.ToCopy); is(told, results.ResultCallback(remote_files.Copied))
 		--: returns(Running)
 		local from, to = places[what.folder], places[what.to]
-		if not from or not to then return results.deliver_later(o.tools, told, results.failed(NOT_HERE)) end
+		local from_folder = from and from.folder or source_folders_by_copy_source_wrapper[what.folder]
+		if not from_folder or not to then return results.deliver_later(o.tools, told, results.failed(NOT_HERE)) end
 		if folders.find_name_error(what.to_name) then return results.deliver_later(o.tools, told, results.failed("“" .. what.to_name .. "” isn't a valid name.")) end
 		local steps = results.create_operation_sequence_with_progress()
-		steps.set_current_operation(folders.get_entry_if_unchanged(from.folder, what.name, what.entity_tag ~= "" and what.entity_tag or nil, function(found)
+		steps.set_current_operation(folders.get_entry_if_unchanged(from_folder, what.name, what.entity_tag ~= "" and what.entity_tag or nil, function(found)
 			if found.discriminator ~= "done" then return told(found) end
 			local one, place = found.value, { folder = to.folder, name = what.to_name } --: is(place, folders.EntryDestination)
 			if one.discriminator ~= "folder" and one.discriminator ~= "file" then return told(results.failed("Only files and folders can be copied.")) end
+			if not from then
+				local writing = copy_from_folder_outside_shared_folder(one, { folder = what.to, name = what.to_name }, told)
+				local follow_writing = writing.subscribe_to_progress
+				if follow_writing then follow_writing(steps.report_progress) end
+				return steps.set_current_operation(writing)
+			end
 			local running = change.copy(one, place, function(result)
 				if result.discriminator ~= "done" then return told(result) end
 				local copied = { losses = result.value.data_losses } --: is(copied, remote_files.Copied)
@@ -345,7 +413,7 @@ function M.new(o)
 		end))
 		return steps.operation
 	end
-	return { folder = folder, removed = { list = function(told) return results.deliver_later(o.tools, told, results.success_with_list_page({})) end, find_entry_by_name = find_thrown }, files = { copy = copy, put_in_trash = function(what, told)
+	return { folder = folder, wrap_folder_as_allowed_copy_source = wrap_folder_as_allowed_copy_source, removed = { list = function(told) return results.deliver_later(o.tools, told, results.success_with_list_page({})) end, find_entry_by_name = find_thrown }, files = { copy = copy, put_in_trash = function(what, told)
 		local place = places[what.folder]
 		if not place then return results.deliver_later(o.tools, told, results.failed(NOT_HERE)) end
 		if what.entity_tag == "" or folders.find_name_error(what.name) then return results.deliver_later(o.tools, told, results.failed("It can't be moved to the trash.")) end

@@ -138,21 +138,8 @@ local QUIET = 0.004
 local METER_REDRAW_INTERVAL_MS = 1000
 -- How long a drawing may be outstanding before nobody sees this, and how long after a drawing the next one is requested to find that out while only silence is told (ms).
 local UNSEEN_MS, VISIBILITY_CHECK_INTERVAL_MS = 2500, 30000
--- How often the titles of windows are asked for (ms): nothing tells when they change.
-local TITLES_MS = 2000
 local POINTS = 24
 
-local function have_same_window_identities(window_identities, other_window_identities)
-	--: is(window_identities, List(other_windows.WindowIdentity)); is(other_window_identities, List(other_windows.WindowIdentity))
-	--: returns(Boolean)
-	if #window_identities ~= #other_window_identities then return false end
-	for i, window_identity in ipairs(window_identities) do
-		local other_window_identity = other_window_identities[i]
-		if not other_window_identity or window_identity.title ~= other_window_identity.title or window_identity.process_id ~= other_window_identity.process_id
-			or window_identity.application_id ~= other_window_identity.application_id then return false end
-	end
-	return true
-end
 -- Units of the plane, from a tile's top: where what it says small begins.
 local SMALL_AT = 25
 -- Units of the plane: the picture of a program above its places.
@@ -416,10 +403,10 @@ return function(o, of)
 		request_window_titles_repeatedly = function()
 			--: returns()
 			if is_closed then return end
-			around.timers:schedule_after(TITLES_MS, request_window_titles_repeatedly)
+			around.timers:schedule_after(other_windows.WINDOW_TITLE_POLLING_INTERVAL_MS, request_window_titles_repeatedly)
 			o.windows(function(all)
 				local now = graph
-				if is_closed or not all or not now or have_same_window_identities(all, windows) then return end
+				if is_closed or not all or not now or other_windows.have_same_window_identities(all, windows) then return end
 				windows = all
 				took(now)
 			end)

@@ -110,3 +110,13 @@ export function compare(a, b) {
 export function take_out(list, index) {
 	return index < 0 ? undefined : list.splice(index, 1)[0];
 }
+
+/**
+ * Whether Lua takes the value for true: it is neither nil nor false.
+ * @template T
+ * @param {T} value
+ * @returns {value is Exclude<T, undefined | null | false>}
+ */
+export function is_truthy_in_lua(value) {
+	return value !== undefined && value !== null && value !== false;
+}

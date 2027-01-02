@@ -1,6 +1,7 @@
 -- Shows a file that contains files, such as a ZIP, as the folder that is in it (docs/archives.md). What shows it is the Way for folders.
 --
---   archive({ folder }) -> { way, other }. folder: pdog.viewers.folder's Way
+--   archive({ find_archive_folder_address_from_file_address, folder }) -> { way, other }. folder: pdog.viewers.folder's Way
+--     find_archive_folder_address_from_file_address(resource_client, address): as disk.inside_at_of (pdog.disk)
 --     way: for what is opened as an archive
 --     other(fits, kind, first) -> the Other (pdog.viewers.alternative_views) of a file that opens as something else. fits(begins): whether it has this view, by its first way.BEGINS bytes. kind, first: as the Other has them
 local also = require("pdog.viewers.alternative_views")
@@ -8,10 +9,10 @@ local kinds = require("files.file_categories")
 local results = require("results")
 local thing = require("pdog.resource")
 local way = require("pdog.viewer")
---: local disk = require("pdog.disk")
+--: local reaching = require("pdog.resource_client")
 
---: Options = { disk_addresses = disk.DiskAddresses, folder = way.Viewer }
---: extends(Options, disk.DiskAddressesNeed)
+--: Options = { find_archive_folder_address_from_file_address = Function({ reaching.ResourceClient, String }, { Optional(String) }), folder = way.Viewer }
+--: is_data_type(Options)
 --: Archive = { way = way.Viewer, other = Function({ Function({ String }, { Boolean }), Optional(Function({ way.ViewerContext }, { Optional(also.Kind) })), Optional(Function({ way.ViewerContext }, { Boolean })) }, { also.AlternativeView }) }
 
 local KIND = "folders.folder.Folder"
@@ -22,7 +23,7 @@ return function(o)
 	local function look(around, hear)
 		--: is(around, way.ViewerContext); is(hear, Function({ Optional(thing.Resource), String }, {}))
 		--: returns()
-		local folder_at = o.disk_addresses.inside_at_of(around.resource_client, thing.strip_version(around.resource.address))
+		local folder_at = o.find_archive_folder_address_from_file_address(around.resource_client, thing.strip_version(around.resource.address))
 		if not folder_at then return hear(nil, "") end
 		around.resource_client.find_resource(folder_at, function(found)
 			if found.discriminator ~= "done" then

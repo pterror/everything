@@ -118,10 +118,23 @@ return function(outside)
 		return text_or_error
 	end
 
+	-- Frees what C allocated after pcall has copied it, and returns the copy or raises what the copying raised.
+	function tools.release_address_after_copy(release, address, is_copied, copy_or_error)
+		release.call(tools.unconst(address))
+		if not is_copied then
+			error(copy_or_error, 0)
+		end
+		return copy_or_error
+	end
+
 	-- `count` bytes from C as a String.
 	function tools.string_of(address, count)
 		if count < 0 then error("C returned a negative length", 3) end
 		return C_string(address, count)
+	end
+	-- The address in a String, which has to stay alive as long as the address is used. offset: from 0 to its length
+	function tools.address_at_offset_in_string(text, offset)
+		return cast("const char *", text) + offset
 	end
 	-- How many bytes after `base` an address from C is. base: a String, or the address of a memory. size: of it
 	function tools.offset_in(label, address, base, size)

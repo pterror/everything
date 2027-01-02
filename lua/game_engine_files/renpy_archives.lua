@@ -126,7 +126,7 @@ return function(dependencies)
 				if index_result.discriminator ~= "done" then return fail(index_result) end
 				local compressed_index, listing = index_result.value, { items = {}, problems = {}, data_losses_on_archive_change = {} } --: is(listing, archives.ArchiveListing)
 				operation_sequence.set_current_operation(dependencies.run_computation_in_slices(function(pause)
-					local pickle, error_message = dependencies.parse_pickle(dependencies.zlib_data_codec.decompress_zlib_data(compressed_index, MAX_INDEX_BYTES, pause), pause)
+					local pickle, error_message = dependencies.parse_pickle(dependencies.zlib_data_codec.decompress_zlib_data(compressed_index, MAX_INDEX_BYTES, pause, true), pause)
 					if not pickle then error("the archive is damaged: " .. (error_message or "its index can't be read"), 0) end
 					local index = pickle.root_use.pickle_value
 					if pickle.get_category(index) ~= "dictionary" then error("the archive is damaged: its index isn't a dictionary", 0) end

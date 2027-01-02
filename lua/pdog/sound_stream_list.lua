@@ -5,7 +5,7 @@
 -- listed_sounds.thing_key(key) -> the key that the row's first thing has in the graph, of a row's key
 --
 -- It follows the graph only while it's followed itself, and then looks again whenever that says that something is different, and tells the rows that are others than
--- before. Nothing is done between those times, so a window's title that changes shows with the next change.
+-- before. Nothing tells when the title of a window changes, so while it's followed it also asks for the titles again and again.
 local icon_files = require("applications.icon_files")
 local other_windows = require("wayland.other_windows")
 local property = require("search.property")
@@ -78,6 +78,8 @@ function M.listing(options)
 	local is_listed = false
 	local followers = {} --: is(followers, List(results.EventListener(Changes)))
 	local following = nil --: is(following, Optional(Running))
+	-- The windows that the rows were last made with.
+	local window_identities_of_rows = nil --: is(window_identities_of_rows, Optional(List(other_windows.WindowIdentity)))
 
 	local function disconnect(members, name)
 		--: is(members, Set(String)); is(name, String)
@@ -188,6 +190,7 @@ function M.listing(options)
 			options.windows(function(windows)
 				if is_over then return end
 				is_over = true
+				window_identities_of_rows = windows or {}
 				local new, rows, changes = {}, {}, { changed_rows = {}, removed_keys = {} } --: is(new, Map(String, Known)); is(rows, List(Row)); is(changes, Changes)
 				for i, one in ipairs(rows_of(sound_connections.graph_of(looked.value), windows or {})) do
 					local before = known[one.row.key]
@@ -213,6 +216,15 @@ function M.listing(options)
 			is_over = true
 			running.cancel()
 		end }
+	end
+
+	local function poll_window_titles()
+		--: returns()
+		tools.schedule(poll_window_titles, tools.now_ms() + other_windows.WINDOW_TITLE_POLLING_INTERVAL_MS)
+		options.windows(function(window_identities)
+			local previous_window_identities = window_identities_of_rows
+			if following and previous_window_identities and not other_windows.have_same_window_identities(window_identities or {}, previous_window_identities) then look(function() end) end
+		end)
 	end
 
 	local own = { list = function(told)
@@ -275,6 +287,7 @@ function M.listing(options)
 			end, on_interrupted = function() end, on_event = function()
 				look(function() end)
 			end })
+			tools.schedule(poll_window_titles, tools.now_ms() + other_windows.WINDOW_TITLE_POLLING_INTERVAL_MS)
 		end
 		return { cancel = function()
 			for i, one in ipairs(followers) do
@@ -287,6 +300,7 @@ function M.listing(options)
 			local now = following
 			following = nil
 			if now then now.cancel() end
+			tools.schedule(poll_window_titles, nil)
 		end }
 	end } --: is(own, Listing)
 	return own

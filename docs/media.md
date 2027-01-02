@@ -27,7 +27,8 @@ An audio file plays in the folder view, without a window of its own (`lua/pdog/i
 
 - **One audio file plays at a time in the whole app** (`lua/pdog/exclusive_playback.lua`). Video isn't included. Opening the playing file in its own window moves playback there.
 - **In the list layout** the play control lies over the row's thumbnail, on a plate so that it's visible on any image. It would hide most of a 24 px cover, so over an image it shows only while the pointer is over the row or the file is paused.
-- **Media keys and MPRIS.** Wayland sends keys to the focused window only, and GNOME, KDE and most Hyprland and sway setups grab the media keys and forward them to whatever announces itself over MPRIS (`lua/pdog/mpris_service.lua`). Tried against a private `dbus-daemon`, not with a real desktop's keys and display.
+- **Media keys and MPRIS.** Wayland sends keys to the focused window only, and GNOME, KDE and most Hyprland and sway setups grab the media keys and forward them to whatever announces itself over MPRIS (`lua/pdog/mpris_service.lua`). A file that plays in a folder is announced like one in its own window; Next and Previous go through the folder's audio files, which stay paused or stopped if they were, and are offered only where there is such a file. Stop from the desktop leaves the file announced as stopped, at its start, so that Play begins it again; the bar's close button is what takes it away. Tried against a private `dbus-daemon`, not with a real desktop's keys and display.
+- **Cover art for the desktop** is the picture inside the file, written as a PNG into `XDG_RUNTIME_DIR`, which is in memory, so that a picture from an encrypted or removable disk isn't stored on another one (`lua/pdog/mpris_cover_art.lua`). Each running pdog writes into a directory of its own there and locks it (flock(2)). Quitting removes it. A pdog that crashed or was ended by a signal, such as SIGTERM, leaves it behind until the next pdog starts, which removes it.
 
 ## Spectrum and oscilloscope
 
@@ -35,7 +36,7 @@ What moves with the audio that plays. The user asked for it ("i do mean live kin
 
 - **The samples are those the player already sent to the output** (`Player:read_recent_samples()`), so nothing extra is decoded and the display matches what is heard.
 - **The display is a UI element of its own,** so a frame redraws only it. Rebuilding the whole toolbar each frame cost 4 ms instead of 1 ms.
-- **In a page,** the levels come from an `AnalyserNode`. Its `AudioContext` is created when a file first plays, because browsers don't let one run before a user action.
+- **In a page,** the levels come from an `AnalyserNode`. Its `AudioContext` is created when a file first plays, because browsers don't let one run before a user action. Seen moving with a folder's audio in headless Chromium; not tried in Firefox or on a phone, and no test covers it.
 - **`sound.spectrum_shape`** is `smooth` or `bars`. The user said "smooth vs pars" (read as "smooth versus bars"). An LLM decided that smooth is the default, that one button switches between them, and what the curve is. Filling the curve as one column per pixel used 26 to 31 % of a core, filling it as a path 43 %.
 
 ## The waveform timeline

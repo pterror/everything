@@ -39,8 +39,7 @@ function M.read(text)
 	--: is(text, String)
 	--: returns(Optional(Board))
 	local worked, board = pcall(function() return kind.read(saved_board.from_saved(json.parse(text) or error("no JSON", 0))) end)
-	if not worked then board = nil end
-	return board
+	return worked and board or nil
 end
 
 function M.text_from_board(board)

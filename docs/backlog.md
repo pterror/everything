@@ -61,7 +61,9 @@ All folders. Most folders of `lua/` are done; `lua/pdog`, `lua/annotated_lua` an
     `is`, `kind`, `type` or `tag`; it becomes `discriminator` ("i dont have any better ideas").
   - A reason as text is "awful horrible"; today's reasons are English text. A problem could be an interface; "either the way we handle it is consistent or it's not one thing". Being stopped
     isn't a problem. What types can refuse isn't a failure. What carries values in a `OneOf` is "just DUs but idk about unions".
-  - Two fixes that don't wait: reading can't end with "unclear", and what was done but failed afterwards is not unclear.
+  - Reading doesn't end with "unclear" (outside `lua/object_store`, `lua/repositories`, `lua/browser_client` and `lua/game_engine_files`, not looked at), but the shared type still allows it.
+    Once each function declares its own errors, those that read don't declare it. What was done but failed afterwards (renamed, but can't be found; written, but can't be read back; deleted,
+    but its tags stay) still ends with "unclear", and its text says that it was done. It becomes an error type of its own.
 - **Answers returned, not passed to callbacks** (settled.md). Trial on branch `pausing` (report abfa7f9ee1223d961): works. Needs first: how failure is reported; forgetting a cleanup that
   waits must not pass silently; a whole-program check that nothing pauses where it can't (drawing); the JavaScript; the `error` in `lua/pausing.lua`. Before the trial the user said
   "weird control flow just seems... bad in general" and "coroutines as objects in general are questionable". Idea: stopping never resumes the function and closes what it opened;
@@ -138,7 +140,6 @@ A part of the app for any project and language ("pdog is meant to be everything"
 - **No two of our interfaces share a member name.** Cut them by what things are, not by what callers need. Idea: compare words ignoring case and underscores, also with outside names.
 - **Rules of form as data:** refused form and replacement, none built into the program: module table name and presence, `local function`, multiple assignment, name case and construction. No
   rule is in force. A rewrite that can't be shown to change nothing is reported.
-- **`change.lua --write` empties exception lists if its standard input doesn't list every Lua file:** the exceptions of the missing files count as no longer needed. It should refuse instead; `--in` is for changing only some files.
 - **Find rare forms** by comparing trees, and propose them to a person. Duplicated code is found by `look_up_code.lua find-duplicated-code`, which compares trees, so also copies
   with other local names or constants. It doesn't find copies in which a statement was added, removed or changed in another way, and it only lists: nothing proposes them in
   the app, or writes the merge as a change for `change.lua`.
@@ -192,11 +193,16 @@ Decided in settled.md, "Safety and privacy". Notifications are the first part bu
 - **JavaScript written by hand** ([javascript.md](javascript.md)): checked only by what compiled code uses of `text.edit`; giving a field `field:caret()`, `field:set_text()` would end that.
   Classes that JavaScript stands in for aren't named (`svg_display_list.js` lacks `filtered_group`; whether `close`, `popup`, `window` are reached on a page is untested). The modules of
   `page/` could become Lua against `web/browser.lua`, so the checker compares types.
-- **TypeScript finds 573 errors** in the generated page and errors in all 40 random modules (`javascript/tests/all.lua`, run by hand in `nix develop`). The seed 25 random module differs
+- **Casts that hide type errors in the page:** four `any` casts, in `page/pdog/start.js` (the `parts` object), `page/boards/window_renderer.js` (the pen) and
+  `page/pdog/drawing_documents.js` (two documents). TypeScript finds no errors in the generated page with them and 14 without. The page's images are `{url, width, height}` where the
+  Lua types say `PixelImage`, and its documents are `Surface` where they say `DocumentView`. A truthful fix gives `View`, `Viewer` and `Thumbnail` of `pdog.viewer` type parameters for
+  the picture and document types, as viewers that both the desktop and the page run pass them on. The three types are written about 230 times in about 65 files, mostly desktop ones.
+  Two smaller differences need their declarations in `lua/browser_client/` to say what the page gives: `person_of` returns a text style with only a size, and `bytes.text_of` takes a
+  `Uint8Array` where Lua says `TypedArray`.
+- **Compiler tests** (`javascript/tests/all.lua`, run by hand in `nix develop`): the seed 25 random module differs
   between runs. The user on these tests: "yeah although it should be as a regression test not necessary for sound standard builds or no?", "we can always check/fuzz against ts right?". `to_js.lua` can't yet generate types for `handed.js` under `lua/annotated_lua/`.
 - The shell of `flake.nix` can't rebuild the bundled libraries (they need Alpine and MinGW-w64).
 - The workflows in `.github/workflows/` have never run; Windows and aarch64 steps are untried.
-- Claims that `getsockopt` keeps nothing aren't checked against the kernel source.
 
 ## Things, files and metadata
 
@@ -278,7 +284,6 @@ The design, what exists of it and the order of work are in [changeable_ui.md](ch
 - **An image viewer on an interface,** trial on branch `image-fields` (report a2c8b18b500683443), unmerged: `ImageField` draws an area into a target, made from file content, SVG or shader;
   it held for all three. Before the real one: turned pictures take 53-341 ms a frame (edges computed on the CPU); loading, empty and failed look the same; no GLSL compiler; `w`/`h` names;
   what "actual size" means without pixels; a shader that never ends can freeze the desktop. Then the text editor the same way, then the views in `lua/pdog/ways/`.
-- **Turning a model** smoothly while a key is held.
 - Fun: looks, movement and sound that aren't plain, and no design that rules them out.
 - "bonus points" for page and app: long lists with logarithmic size bars ("maybe size could have logarithmic bars on their columns?").
 
@@ -364,14 +369,19 @@ The design and the order of work are in [notes.md](notes.md); no UI is built. Ge
 
 ## Windows and desktop
 
+- **Renaming a file turns its other views into plain ones:** with the metadata or the settings of a picture open, renaming the picture makes that window show the picture. Windows should keep their view.
+- **Every browser that something is shared with gets the names of all presets,** also with a "View" link, and also of presets that it can't use. It should only get those that it can use.
+- **A browser that can change the settings for everything can make a preset ineffective in advance:** it can put a preset that is turned off last in `layer_order`, so that other settings count more once somebody turns
+  the preset on. The computer only refuses orders that change another setting's value now. From the code, not tried.
+- **Settings for windows that aren't files or folders,** such as the list of running programs, have no view that shows the layers.
 - **Blending in:** "by default we should blend in invisibly when possible, same applies with light vs dark mode". Order: app settings, portal, GTK settings, `kdeglobals`. Missing: GTK and KDE
   for light/dark and animations, a `reduced_animations` setting (`"system"`), fewer animations on Windows, desktop double-click time (fixed 400 ms), icon theme, accent color; fonts, cursor,
   scroll speed not looked at.
 - **Windows in a state** (unfocused, over another window; built in part, [settings.md](settings.md)): "is it possible to make stacked windows non transparent", "not opaque just more opaque
   (configurable)", "also potentially configurable transparency or other effect(s) for unfocused windows", "also considering clipping windows below", "only if image counts as ui that would make
   things unreadable!", "every possible interpretation should be possible, and a lot of what we're implementing would be stepping stones to full generality". Not built: fading only under a view's
-  text (`readable` of a View), window shapes, states for hover, hidden, other workspace, fullscreen, tiled or floating; transitions, tint, desaturation; states for search, menus, nested parts and
-  web pages; KDE and GNOME never report "over"; another app's window moved on Hyprland or any move on sway is noticed late.
+  text (`readable` of a View), window shapes, states for hover, hidden, other workspace, fullscreen, tiled or floating; transitions, tint, desaturation; states for search, menus and
+  nested parts; KDE and GNOME never report "over"; another app's window moved on Hyprland or any move on sway is noticed late.
 - **Waiting before what can't be taken back,** such as "undo send" (the user's idea, "maybe for e.g. destructive actions"): "Sending in 10 seconds", "with send now button in case laptop super
   out of battery". It doesn't replace the question before permanent deletion.
 - A window resized by hand, then "Next item": whether the size was meant for the item or the window is unsolved; not supported for now (settled.md).
@@ -403,7 +413,11 @@ The design and the order of work are in [notes.md](notes.md); no UI is built. Ge
   `input.key_and_button_press_source`). Shipping a pack or two (CC BY 4.0): "maybe yeah".
 - **Multiple people at once** (others' pointers drawn as windows, multi-seat); a small menu carried by the pointer as a "temp clipboard".
 - Other ideas: turned and scaled windows, momentum, "telemetry (esp. for things the app thinks are friction)", MIDI controllers and rigging (low priority).
-- Bugs: "sometimes closing image window takes a while idk why" (may be fixed by freeing closed pictures).
+- Bugs: "sometimes closing image window takes a while idk why" (may be fixed by freeing closed pictures). Not reproduced. From the request to close until the window is gone, in headless sway and Hyprland,
+  the compositor’s close request mostly took under 60 ms and at most 135 ms: pictures up to 16000×12000 and 250 MB, animations, a folder of 40,000 files, 80 closes in a row, while loading and as the only
+  window. Ctrl+W was slower: up to 80 ms in sway, and in Hyprland mostly 35–170 ms and at most 280 ms. A close that waited behind other work took up to 335 ms right after stepping through pictures,
+  zooming or copying, and up to 210 ms with six animations open. Not measured: pictures with unsaved edits, slow or network drives, X11, Windows, the web page, and the time that a desktop’s closing
+  animation adds. Whether freeing closed pictures fixed it isn’t known, because no older version was measured.
 
 ## Kinds of things and features
 
@@ -490,7 +504,7 @@ Ideas, mostly not orders; the user put what comes next from this "on hold, there
 - Not understood yet: "auth both clientside and serverside", "xyz usage, management etc".
 - **tldraw files** ([boards.md](boards.md)): creating, renaming and deleting pages; saying before saving that a file of tldraw 1 gets the current format, which tldraw 1 can't open; frames that cut off their contents;
   previews in the page's folder list, which show the JSON of all board files. Not tried: Firefox, editing text in the page, copying between boards, files saved by other people.
-- **Files of game engines** (`lua/game_engine_files/`, built, not used by the app): show `.rpa` archives as folders, view and edit saves, translate texts. Only GameMaker's was tried with real games: their files are
+- **Files of game engines** (`lua/game_engine_files/`, built): view and edit saves, translate texts (none of this is in the app; `.rpa` archives open as folders). Only GameMaker's was tried with real games: their files are
   read and written again, but no game was run with a changed file, and none of them had Flash or vector sprites. Least certain is RPG Maker MZ, whose format was written from memory. Not built:
   Ren'Py archives from before 2009 (RPA 1.0).
 
@@ -510,13 +524,10 @@ client?": what is open is kept on the computer and can be listed and brought bac
 - **On a phone alone** with the computer off: Termux ("no and termux").
 - **Missing in the page** compared with windows: setting shortcuts, Compare, "Run…", script checks and language help (needs a decision on running this computer's checkers on a device's text),
   back navigation (folders open new windows), "Open as…", conditions as pills, sound views and process and service lists (sharing only covers one folder), history view, trash view, repository
-  signs, painting checkboxes, model-file and program info, data and image metadata, audio levels and visualizations, cards from PNG, archives as folders, several window states.
-- Connecting a device again with a new link leaves its earlier access valid.
+  signs, painting checkboxes, model-file and program info, data and image metadata, audio levels and visualizations, cards from PNG, extracting and packing archives, several window states.
 - Text fields in the page are still JavaScript, about 2,000 lines.
 - **Text behind a dialog shows through it,** so the dialog's own text is hard to read where nothing blurs what is behind: seen with the confirmations of installing and updating extensions, on headless Sway.
 - **Searching for "extension updates" doesn't find the setting** `extensions.check_for_extension_updates_daily`. "Settings…" opens at the appearance section, and the setting has to be found in the file.
-- **A window over another one isn't more opaque in the web page,** so what is behind a board or a text shows through. In pdog's own windows `stacking.needs_readable_background` and `stacking.opacity_gain` do this;
-  the page doesn't know the state `over_window`. Part of the one settings cascade for both ([changeable_ui.md](changeable_ui.md)).
 
 ## Platforms
 
@@ -526,9 +537,20 @@ client?": what is open is kept on the computer and can be listed and brought bac
 - **macOS and native UI** (GTK, Qt) later.
 - **Never run or tried:** much of Windows since the Lua build scripts and interface work; ffmpeg, `write`, grammar, aarch64 and glibc builds; SQLite aarch64; anything needing D-Bus since the
   platform types; KDE and GNOME behavior (hiding windows, window stacking); Drives against real disks; a real encrypted volume.
-- **SQLite-style bindings** can't yet express memory C allocates and Lua frees, or a pointer C reads and advances.
+- **Bindings** can't pass memory that C allocated back to C (to a function that takes it over or reallocates it, such as `getline`), or take a pointer that C sets to NULL at the end
+  (`strsep`) or that writes where it moves (`iconv`'s output). No library's claims use `moves_pointer_forward` yet, or free a returned text.
 - Windows: `event_loop.lua` scans every watch and timer on each wait (use `scheduled_calls.lua`); nothing replaces folders that can't be written; no `disks.disk` implementation.
-- **A new window on labwc, niri, river, COSMIC and Windows can't be hidden** by "Hide all windows".
+- **"Hide all windows" doesn't work on niri and river**, which say "not supported on this desktop": niri has no way to minimize or hide a window
+  (it ignores the request), and river leaves hiding to its window manager (river-classic has no request for it at all).
+- **"Hide all windows" on Windows** is written (`windows/window_hiding.lua`) but not connected: `win.dll` has to be rebuilt first
+  ([windows.md](windows.md)). Tried in Wine with a DLL built for the test, never on Windows.
+- **"Hide all windows" on COSMIC** was never tried on COSMIC, only against the tests' own compositor.
+- **"Show all windows" when no window is hidden anymore:** after every hidden window was shown one at a time, by opening what it shows, the action still
+  reads "Show all windows", and the next Ctrl+Alt+H does nothing visible. It should hide the windows. Seen on Hyprland.
+- **"Show all windows" on KDE and GNOME** also brings back a window that was shown by opening what it shows and that the user then minimized. From
+  the code, not tried.
+- **Windows: a `.txt` file and "History" don't open**: opening a `.txt` file given on the command line, and choosing "History" in search, both
+  say "unsupported file type". Seen in Wine, not tried on Windows.
 
 ## Download, readme and website
 
@@ -568,15 +590,14 @@ client?": what is open is kept on the computer and can be listed and brought bac
   they're refused memory.
 - Automatic vectorization isn't planned ("Umm, err ... that's really tough", Pall).
 - Candidate, not asked for: compile `FNEW` for closures whose upvalues don't change (80 ns each today).
-- **Many overlapping windows** cost grows with their square (`ui/window_fade.lua`).
 
 ## Smaller items and known gaps
 
 - Defects found on January 2, 2027, by reading the code:
   - A board that is being edited takes a folder dragged out of a path, but no dropped files: one from a folder's list opens in its own window, and one dragged by its window's name does nothing.
-  - A click beside the search window doesn't close it (seen in sway). Moving the pointer away mustn't close it, so losing the focus isn't enough where the focus follows the mouse.
-    On Hyprland, `hyprland_focus_grab_v1` reports the click and keeps the keyboard in the window until then. Not known: whether the click also reaches what was clicked, what a drag
-    out of the window does, and how to tell a click on sway, KDE, GNOME and Windows.
+  - A press beside the search window leaves it open on GNOME if it is on the empty desktop, or if the focus follows the mouse there. On Windows with "Activate a window by
+    hovering", resting the pointer on another window closes it. Why, and what each would take: docs/screens.md, "Presses outside of a window". Not tried: KWin, niri, COSMIC,
+    GNOME, Windows itself, X11 with a window manager, touch, and on a real Hyprland a popup with a grab over the search window, which opens none.
 - Dropping where there's no folder should make an unsaved, open file in a folder the app picks; a dropped image address shows the image if the web rules allow, else offers to load.
 - Trials are driven by screenshots; the UI work may give them text to read.
 - `bin/luajit` and `bin/pdog` as shell generated from Lua: obstacles open.
@@ -584,17 +605,21 @@ client?": what is open is kept on the computer and can be listed and brought bac
 - `data/x11-locale/` differs in bytes, not content, when regenerated. Six generated page files differed from their generator; nothing checks that.
 - Tests out: Unicode's test files, keymaps against libxkbcommon, programs the shell lacks. Page layout differs from Chromium in 47 of 150 random pages.
 - `pdog_tests/by_hand/running_test.lua` can leave busy loops running; they must end with the test. `terminals: interrupts_here` fails about 1 in 8 under load.
-- When the state folder becomes unwritable while running, later typing is lost at quit (program.md).
 - The disk-division warning names empty volumes whose format isn't recognized.
 - **Explicit synchronization** (`linux-drm-syncobj`) to hand over pictures 3-5 ms earlier: undecided, untried; the earlier sync-file version showed stale pictures on sway with OpenGL.
 - Archives: PDFs and database tables inside show only their name (readers take a path).
+- Archives: “Find and replace in files…” doesn’t search inside them. At an archive’s top folder it shows “No matches · skipped: 1 not readable” (seen with `.tar` and
+  `.rpa`); in a folder inside one nothing happens (seen with `.tar`).
 - `.vroid` files aren't shown (undocumented format; a real file would settle the proposed preview entry in `image/flattened.lua`).
-- VRM expressions, spring bones and look-at aren't animated.
+- VRM avatars don't move in web pages (nor in previews and tiles). For web pages: the page compiler rejects `model_3d.avatar_motion`,
+  `model_3d.mesh_deformation` and `model_3d.scene` (table writes it can't prove are inside a list, `math.deg`, `math.rad`, `math.ldexp`,
+  `%.6f`), and the scene, the behavior and the moved vertices have to be sent to the page.
+- Large VRM avatars move at a low frame rate, because their vertices are moved on the CPU: about 5 frames a second with 300,000 vertices, and the
+  view follows a drag that much later ([models.md](models.md)). Moving them on the graphics card should fix this. Turning an avatar by dragging
+  is untried; by key it works.
 - Trash: notes without items, `directorysizes`, searching the trash, and Windows aren't handled.
 - Conditions for loading from the web: "eventually arbitrary conditions right? host, host+path, https only, all (i personally would be fine with enabling all) etc. optionally blocklists for e.g. tracking pixels too :0", "eventually the same language as everything else". Blocklists aren't read yet; folder trust for language servers such as rust-analyzer isn't built (documents.md).
-- Thumbnails of a permanently deleted folder's files stay until the size limit.
-- MPRIS and levels-driven page visuals for folder audio aren't built (media.md).
-- Sound connections: window titles in the list update only with the next sound server change.
+- The desktop gets cover art over MPRIS only from inside the media file. A picture beside it, such as a folder's `cover.jpg` or `folder.jpg`, isn't looked for anywhere in pdog (media.md).
 - Lists: no search source for services, and no notice for a new row that a filter hides (lists.md).
 - **Documents don't say what of them isn't shown.** The readers report it for every format, docx included, but no view shows it, which settled.md requires ("Graceful degradation"). Needs the place for a
   window's notices from the UI design. Also: lists numbered with letters or Roman numerals show ordinary numbers in RTF, reStructuredText and AsciiDoc, and a file of several megabytes in one line blocks

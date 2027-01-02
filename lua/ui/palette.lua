@@ -190,7 +190,6 @@ function M.new(options)
 		end)
 		if search_token == token then running = new_operation end
 	end
-	local used_field = nil --: is(used_field, Optional(text_fields.Field))
 	local field = ui_state:get_text_field("words", { now_ms = options.now_ms, on_text_changed = function(text)
 		local previous_timer = timer
 		if previous_timer then ui_state:get_timer_queue():cancel_timer(previous_timer) end
@@ -198,7 +197,6 @@ function M.new(options)
 		is_current, should_run_first_item = false, false
 		start_search(text(), true)
 	end })
-	used_field = field
 	field:set_token_reader(options.find_tokens)
 	field:request_focus()
 	start_search(field:get_text(), false)

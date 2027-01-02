@@ -19,9 +19,11 @@ local INITIAL_CONTENT_CHOOSERS = { cache = function() return "nothing" end, data
 local MAX_LOCK_ATTEMPTS = 20
 
 -- app_name: nil for an app without folders of its own.
+-- Returns the folders, and the function that locks a directory as fallback folders are locked: lock_directory(directory_path, is_exclusive) returns a function that
+-- releases the lock, or nil if the directory was removed or the lock isn't available.
 return function(c, memory, files, getenv, app_name)
 	--: is(c, libc.Library); is(memory, memories.Memory); is(files, linux_files.M); is(getenv, Function({ String }, { Optional(String) })); is(app_name, Optional(String))
-	--: returns(app_folders.AppFolders)
+	--: returns(app_folders.AppFolders, Function({ String, Boolean }, { Optional(Function({}, {})) }))
 	local function get_variable(variable)
 		--: is(variable, String)
 		--: returns(Optional(String))
@@ -147,5 +149,5 @@ return function(c, memory, files, getenv, app_name)
 		fallback_storage.remove_fallback_folder(cache_folder.path)
 		release_exclusive_lock()
 	end } --: is(app_folders_of_this_process, app_folders.AppFolders)
-	return app_folders_of_this_process
+	return app_folders_of_this_process, lock_fallback_folder
 end

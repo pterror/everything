@@ -103,6 +103,7 @@ local ESCAPE_KEYSYM = 0xff1b
 local DESKTOP_NAME = "X11"
 local POINTER_EVENT_NAMES = { "button_press", "button_release", "motion", "enter", "leave" } --: is(POINTER_EVENT_NAMES, List(String))
 local KEY_EVENT_NAMES = { "key_press", "key_release" } --: is(KEY_EVENT_NAMES, List(String))
+local PRESS_REPORTING_GRAB_RETRY_MS = 100
 -- Core events.
 local EXPOSE, UNMAP_NOTIFY, MAP_NOTIFY, REPARENT_NOTIFY, CONFIGURE_NOTIFY, PROPERTY_NOTIFY, CLIENT_MESSAGE = 12, 18, 19, 21, 22, 28, 33
 local GENERIC_EVENT = 35
@@ -135,6 +136,8 @@ local M = {}
 -- received_sync_value: From _NET_WM_SYNC_REQUEST, for the next ConfigureNotify event. sync_value_after_frame: To set after the next frame.
 --   Each consists of the low and the high 32 bits.
 -- grab_window_id: An invisible window that receives the events outside of this program while the input is grabbed.
+-- is_pointer_grabbed_to_report_presses_outside_window: The pointer is held so that presses outside of the window arrive here, for
+--   should_request_close_on_press_outside_window. next_press_reporting_grab_at_ms: When to try again after another program had the pointer.
 -- is_server_focused: Whether the server gives the window the keyboard focus. has_keyboard_focus: As reported to the program.
 -- has_initial_fixed_size: Whether the size limits that make the window float have to be removed after the first frame.
 local X11Window = {}
@@ -878,6 +881,8 @@ end
 
 function X11Window:switch_to_window()
 	--: returns()
+	-- A window that "Hide all windows" withdrew is mapped again, and takes the keyboard once it is (handle_mapped).
+	if self.is_hidden_by_program then return self:set_hidden_by_program(false, true) end
 	self:activate(window_properties.SOURCE_USER, self.last_server_time)
 end
 
@@ -1023,6 +1028,38 @@ function X11Window:release_input()
 	self.input_devices:ungrab_device(self.input_devices.master_keyboard_id)
 	self:update_keyboard_focus()
 	self:grab_keyboard_if_exclusive()
+	self:grab_pointer_to_report_presses_outside_window()
+end
+
+-- Holds the pointer while the window is shown, as menus do, if presses outside of the window are to be reported. The program's own
+-- windows still get their events, and nothing else gets the press.
+function X11Window:grab_pointer_to_report_presses_outside_window()
+	--: returns()
+	local input_devices = self.input_devices
+	self.next_press_reporting_grab_at_ms = nil
+	if not self.options.should_request_close_on_press_outside_window or not self.surface.is_mapped or self.is_input_grabbed then return end
+	self.is_pointer_grabbed_to_report_presses_outside_window = true
+	input_devices:grab_device(self.grab_window_id, input_devices.master_pointer_id, POINTER_EVENT_NAMES, true, function(is_grabbed)
+		if is_grabbed then return end
+		self.is_pointer_grabbed_to_report_presses_outside_window = false
+		-- A window manager or another program has it, such as while it moves a window.
+		self.next_press_reporting_grab_at_ms = self.window_dependencies.read_window_clock_ms() + PRESS_REPORTING_GRAB_RETRY_MS
+	end)
+end
+
+function X11Window:stop_reporting_presses_outside_window()
+	--: returns()
+	self.next_press_reporting_grab_at_ms = nil
+	if not self.is_pointer_grabbed_to_report_presses_outside_window then return end
+	self.is_pointer_grabbed_to_report_presses_outside_window = false
+	-- A menu's or drag's grab of the pointer has replaced this one.
+	if not self.is_input_grabbed then self.input_devices:ungrab_device(self.input_devices.master_pointer_id) end
+end
+
+function X11Window:handle_press_outside_program()
+	--: returns()
+	self.popups:close_grabbing_popups()
+	if self.options.should_request_close_on_press_outside_window then self:emit({ discriminator = "close" }) end
 end
 
 -- Gives a pinned window the keyboard as long as it exists, if its role says so.
@@ -1350,6 +1387,7 @@ function X11Window:handle_mapped()
 		self.has_initial_fixed_size = false
 		self:send_size_hints(true)
 	end
+	self:grab_pointer_to_report_presses_outside_window()
 	local is_ordinary = window_role.discriminator == "ordinary"
 	if is_ordinary and not self.desktop_state.has_window_manager then
 		window_properties.focus_window(self.connection, surface.window_id, 0)
@@ -1469,6 +1507,7 @@ function X11Window:handle_structure_event(event, event_type)
 	elseif event_type == UNMAP_NOTIFY then
 		self.was_unmapped = true
 		surface:handle_unmapped()
+		self:stop_reporting_presses_outside_window()
 		self:update_visibility()
 	elseif event_type == CONFIGURE_NOTIFY then
 		self:handle_configure(event)
@@ -1541,6 +1580,7 @@ function X11Window:get_next_poll_deadline_ms()
 		--: returns()
 		if other_deadline_ms then deadline_ms = min(deadline_ms or other_deadline_ms, other_deadline_ms) end
 	end
+	include(self.next_press_reporting_grab_at_ms)
 	include(self.window_keyboard:get_next_deadline_ms())
 	include(self.transfer:get_next_deadline_ms())
 	include(self.drag_source and self.drag_source:get_next_deadline_ms())
@@ -1554,6 +1594,8 @@ function X11Window:run_timers()
 	self.transfer:run_timers(now_ms)
 	if self.drag_source then self.drag_source:run_timers(now_ms) end
 	if position_check_at_ms and now_ms >= position_check_at_ms then self:report_placement_change() end
+	local press_reporting_grab_at_ms = self.next_press_reporting_grab_at_ms
+	if press_reporting_grab_at_ms and now_ms >= press_reporting_grab_at_ms then self:grab_pointer_to_report_presses_outside_window() end
 end
 
 function X11Window:list_surfaces()
@@ -1618,6 +1660,8 @@ function X11Window:close()
 	--: returns()
 	local connection, transfer, selections = self.connection, self.transfer, self.selections
 	self:cancel_drag()
+	-- The connection, and so the grab, can outlive the window.
+	self:stop_reporting_presses_outside_window()
 	self.window_keyboard:close()
 	self.popups:close_all(false)
 	local open_windows = self.window_dependencies.x11_program_windows.open_windows
@@ -1754,9 +1798,12 @@ local function create_window(constructors, connection, window_dependencies, opti
 		get_event_modifiers = function() return get_window():get_pressed_modifiers() end,
 		get_window_position_correction = function() return get_window().position_correction_x, get_window().position_correction_y end,
 		find_pinned_origin = function(x, y) return get_window():find_pinned_origin(x, y) end,
-		is_input_grabbed = function() return get_window().is_input_grabbed end,
+		is_input_grabbed = function()
+			local window = get_window()
+			return window.is_input_grabbed or window.is_pointer_grabbed_to_report_presses_outside_window
+		end,
 		before_press_event = function(press) get_window():before_press_event(press) end,
-		on_press_outside = function() popups:close_grabbing_popups() end })
+		on_press_outside = function() get_window():handle_press_outside_program() end })
 	local grab_window_id = create_grab_window(connection)
 	cursor:add_window(grab_window_id)
 	last_window_number = last_window_number + 1
@@ -1786,6 +1833,7 @@ local function create_window(constructors, connection, window_dependencies, opti
 		sync_counter_id = create_sync_counter(connection), received_sync_value = nil, sync_value_after_frame = nil, sent_blur_areas = {},
 		restored_placement = restored_placement, last_placement = session and session.saved_placement or nil, next_position_check_at_ms = nil,
 		grab_window_id = grab_window_id, is_input_grabbed = false, is_keyboard_grabbed = false, is_server_focused = false,
+		is_pointer_grabbed_to_report_presses_outside_window = false, next_press_reporting_grab_at_ms = nil,
 		has_keyboard_focus = false, has_evdev_keycodes = false, is_keymap_outdated = false, are_popups_outdated = false,
 		focused_text_field = nil, last_server_time = 0, last_input_time = 0 }, X11Window)
 	--: is(self.drag_source, Optional(drag_sources.X11DragSource)); is(self.drag_icon_surface, Optional(window_surfaces.X11Surface))
@@ -1794,6 +1842,7 @@ local function create_window(constructors, connection, window_dependencies, opti
 	--: is(self.window_workspace, Optional(Number)); is(self.received_sync_value, Optional(List(Number)))
 	--: is(self.sync_value_after_frame, Optional(List(Number))); is(self.sent_blur_areas, Map(Number, String))
 	--: is(self.focused_text_field, Optional(windows.FocusedTextField)); is(self.next_position_check_at_ms, Optional(Number))
+	--: is(self.next_press_reporting_grab_at_ms, Optional(Number))
 	created_window = self
 	if not is_ordinary then
 		local size_before_pinning = { logical_width = options.width, logical_height = options.height } --: is(size_before_pinning, X11LogicalSize)

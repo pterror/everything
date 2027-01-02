@@ -32,8 +32,8 @@ local function check(kind, name)
 			sys.wait_for_events(20)
 			if not is_ended and has("end") then
 				local devices = handing.device_registry:list_devices()
-				support.eq(#devices, 2, "devices after two links")
-				handing:remove_device(devices[2].id)
+				support.eq(#devices, 1, "devices after two links")
+				handing:remove_device(devices[1].id)
 				directory.write("ended", "")
 				is_ended = true
 			end

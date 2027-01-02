@@ -147,7 +147,7 @@ local function add_value(c, made, lead)
 	local value = c.plan.value
 	local function add_function(name, func, comment, more)
 		c.in_function(func, 0, function(params)
-			local docs, done = c.docs_for(func, 0, comment)
+			local docs, done = c.docs_for(func, 0, comment, nil, c.needs_results(func))
 			local body = c.function_body(func, 0)
 			done()
 			more.k, more.binding, more.params, more.body, more.docs, more.at = "function", name, params, body, docs, func.from

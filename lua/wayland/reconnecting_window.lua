@@ -71,7 +71,8 @@ local function create_reopen_options(options, width, height, title, session_stat
 	local reopen_options = { title = title, width = width, height = height, min_width = options.min_width, min_height = options.min_height,
 		compute_initial_size = nil, constrain_size = options.constrain_size, session = reopen_session,
 		should_report_touch_events = options.should_report_touch_events,
-		is_undecorated_and_transparent = options.is_undecorated_and_transparent, prefers_floating = options.prefers_floating }
+		is_undecorated_and_transparent = options.is_undecorated_and_transparent, prefers_floating = options.prefers_floating,
+		should_request_close_on_press_outside_window = options.should_request_close_on_press_outside_window }
 	--: is(reopen_options, WindowOptions)
 	return reopen_options
 end

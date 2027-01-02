@@ -117,7 +117,7 @@ return function(o)
 			reader.listen.error(function() skip("Can't paste “" .. name .. "”: the browser can't read it.") end)
 			reader.listen.load(function()
 				local address = reader.result
-				if not address then return skip(nil) end
+				if type(address) ~= "string" then return skip(nil) end
 				o.image_of(address, function(image)
 					if not image then return skip("Can't paste “" .. name .. "”: unknown format.") end
 					add(name, nil, address, image.width, image.height)

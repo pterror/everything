@@ -1,6 +1,6 @@
 -- Where the windows in a page are: each is an element with a place that window.window_stack says, and is moved and resized with the pointer. Where two don't fit beside each other, the active one fills the page, which the browser then scrolls as any other.
 --
---   desk.new(browser, activated) -> a Desk. activated(id): another window is active, or none
+--   desk.new(browser, activated, on_window_placed) -> a Desk. activated(id): another window is active, or none. on_window_placed: called for each window whenever one of them may have moved, and gets a WindowOverlap
 --     desk.add(id, root, w, h, at) -> an Entry. at: where it was the last time, or nil. entry.keep() is called before another window becomes active, and entry.moved() when the person has put it elsewhere, so set these
 --     desk.show(id, root) -> its Entry, or nil if there is no such window: the window shows this element from now on, where the one before was. That one stays in the page, hidden, until its owner removes it
 --     desk.remove(id) -> whether it was active; then another one is now
@@ -24,17 +24,20 @@ local EDGE = 10
 -- Logical pixels: the least width of each part of a window with something docked, and the space between them, where they're resized.
 local LEAST_PART, BETWEEN = 120, 8
 
---: Entry = { root = browsers.Element, keep = Function({}, {}), moved = Function({}, {}), y = Number, is_shown = Boolean }
+--: Entry = { root = browsers.HTMLElement, keep = Function({}, {}), moved = Function({}, {}), y = Number, is_shown = Boolean }
 --: is_data_type(Entry)
 --: At = { x = Number, y = Number, is_filling = Boolean }
 --: Held = { pointer = Number, x = Number, y = Number, by = Function({ Number, Number }, {}), done = Function({}, {}) }
 --: Edge = { id = String, at = stacks.WindowGeometry, across = Number, down = Number }
 -- grows: it makes the window wider. grown: how wide the window became for it, while it has that; before: how wide it was.
---: Dock = { grows = Boolean, grown = Optional(Number), before = Number, root = Optional(browsers.Element), inside = browsers.Element, width = Function({}, { Number }), resized = Function({ Number }, {}), dragged = Optional(Number) }
---: Desk = { show = Function({ String, browsers.Element }, { Optional(Entry) }), dock = Function({ String, browsers.Element, Function({}, { Number }), Function({ Number }, {}), Boolean }, { Function({}, {}) }), add = Function({ String, browsers.Element, Number, Number, Optional(At) }, { Entry }), remove = Function({ String }, { Boolean }), activate = Function({ String }, {}), active = Function({}, { Optional(String) }), is_single = Function({}, { Boolean }), stands = Function({ String }, { Optional(stacks.StackedWindow) }), fill = Function({ String }, {}), move = Function({ String, browsers.PointerEvent }, { Boolean }), drag = Function({ browsers.PointerEvent }, {}), place = Function({}, {}), focus = Function({}, {}) }
+--: Dock = { grows = Boolean, grown = Optional(Number), before = Number, root = Optional(browsers.HTMLElement), inside = browsers.HTMLElement, width = Function({}, { Number }), resized = Function({ Number }, {}), dragged = Optional(Number) }
+--: Desk = { show = Function({ String, browsers.HTMLElement }, { Optional(Entry) }), dock = Function({ String, browsers.HTMLElement, Function({}, { Number }), Function({ Number }, {}), Boolean }, { Function({}, {}) }), add = Function({ String, browsers.HTMLElement, Number, Number, Optional(At) }, { Entry }), remove = Function({ String }, { Boolean }), activate = Function({ String }, {}), active = Function({}, { Optional(String) }), is_single = Function({}, { Boolean }), stands = Function({ String }, { Optional(stacks.StackedWindow) }), fill = Function({ String }, {}), move = Function({ String, browsers.PointerEvent }, { Boolean }), drag = Function({ browsers.PointerEvent }, {}), place = Function({}, {}), focus = Function({}, {}) }
 
-function M.new(browser, activated)
-	--: is(browser, browsers.Window); is(activated, Function({ Optional(String) }, {}))
+-- is_inactive, is_over_another_window: false where only one window is shown.
+--: WindowOverlap = { window_id = String, is_inactive = Boolean, is_over_another_window = Boolean }
+
+function M.new(browser, activated, on_window_placed)
+	--: is(browser, browsers.Window); is(activated, Function({ Optional(String) }, {})); is(on_window_placed, Function({ WindowOverlap }, {}))
 	--: returns(Desk)
 	local document = browser.document
 	local page, node = document.documentElement, document.createElement("main")
@@ -119,6 +122,7 @@ function M.new(browser, activated)
 				one.is_shown = is_single and at.is_visible
 			end
 		end
+		for id in pairs(all) do on_window_placed({ window_id = id, is_inactive = not is_single and id ~= active, is_over_another_window = stack:is_window_over_another(id) }) end
 	end
 
 	local function activate(id)

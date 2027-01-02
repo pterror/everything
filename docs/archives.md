@@ -28,6 +28,7 @@ process per archive.
 | Format | Read by | Reading one entry |
 |---|---|---|
 | ZIP (also jar, apk, vsix, docx, epub), asar | our code | reads only that entry |
+| Ren'Py (rpa, versions 2.0 and 3.0) | our code (`lua/game_engine_files/`) | reads only that entry |
 | tar | our code | listing reads all headers; entry read directly |
 | tar.gz | our code | gzip has no index, so everything before it is decompressed |
 | 7z, RAR, tar.xz, tar.zst, tar.bz2, single xz, zstd and bzip2 files | the system's `libarchive.so.13` (also found in `LD_LIBRARY_PATH`) | 7z and RAR: only its solid block; others as tar.gz |
@@ -35,6 +36,13 @@ process per archive.
 
 libarchive isn't shipped, so without it (the default on NixOS) those formats don't open. An installed `7z` or `unrar` could be another
 implementation.
+
+## In the web page
+
+A device opens archives in what is shared with it as folders. The computer reads them, with the opener that the app has (`pdog.local_opener`),
+which for a device takes only paths below the shared folder, and opens no folders by their path and no other computer. A file in an archive can be
+downloaded, and a device that can change things can copy files and folders out of an archive into the shared folder. Links in an archive aren't
+created by such a copy.
 
 ## Giving archive entries to other programs
 
@@ -55,4 +63,4 @@ hidden `.part-` name until complete. No 7z, as nothing here writes it.
 
 - Changing an archive, passwords, multi-part RAR.
 - Showing a single compressed file (`notes.txt.gz`) as that file.
-- In the web page: copying out, and Compress.
+- In the web page: Extract Here, and Compress.

@@ -764,6 +764,29 @@ T["claims for another version are missing, and named"] = function()
 	eq(#library:derive({ "hb_font_set_scale" }, "harfbuzz 15.2.0").missing, 0)
 end
 
+T["a conclusion for every kernel doesn't cover other code that a claim was seen in"] = function()
+	local function is_function_callable_with_evidence(evidence)
+		--: is(evidence, String)
+		--: returns(Boolean)
+		local claims = [[
+--: needs_no_start()
+--:   documented("x 1", "x.h:1")
+--: function c.f()
+--:   never_fails()
+]] .. evidence .. "--: end\n"
+		local files = { ["x.h"] = "int f(void);", ["x.claims"] = claims }
+		local library = assert(load_bind_library_from_test_files(files))
+		return #library:derive({ "f" }).missing == 0
+	end
+	local kernel = [[
+--:     seen_in_code("linux 1", "a.c:1")
+--:     concluded_for_every_kernel("linux 1", "b.rst:1")
+]]
+	eq(is_function_callable_with_evidence(kernel), true)
+	eq(is_function_callable_with_evidence(kernel .. "--:     seen_in_code(\"x 1\", \"c.c:1\")\n"), true)
+	eq(is_function_callable_with_evidence(kernel .. "--:     seen_in_code(\"x 0\", \"c.c:1\")\n"), false)
+end
+
 T["the version is that of the library that is there"] = function()
 	eq(libraries.libc.builds[support.platform][bind.core.libc_build()], "musl 1.2.6")
 	-- An entry for another version, for which nothing is kept.

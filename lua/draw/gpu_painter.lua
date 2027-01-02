@@ -1103,19 +1103,21 @@ function RenderTarget:draw_composited_group(options, draw_contents)
 		layer.is_cleared_first = false
 	end
 	draw_contents(layer)
-	if #layer.draw_words > 0 or layer.item_count > 0 or not layer.is_cleared_first then
+	local content_replaces_backdrop = options.content_replaces_backdrop
+	-- A layer without content is still needed where it takes the place of what is behind it.
+	if #layer.draw_words > 0 or layer.item_count > 0 or not layer.is_cleared_first or content_replaces_backdrop then
 		if not options.blends_with_backdrop then command_protocol.code.picture(gpu_painter.setup_steps, layer_image_id, "color", width, height) end
 		if scene then scene.layer_image_ids[#scene.layer_image_ids + 1] = layer_image_id else gpu_painter.released_image_ids[#gpu_painter.released_image_ids + 1] = layer_image_id end
 		layer:end_step()
 		local values, backdrop_image_id, kind = { x0, y0 }, 0, PAINT_KINDS.layer
 		--: is(values, List(Number))
-		if options.blends_with_backdrop or options.blend_mode ~= "normal" then
+		if options.blends_with_backdrop or options.blend_mode ~= "normal" or content_replaces_backdrop then
 			self:end_step()
 			backdrop_image_id = gpu_painter:create_image_id()
 			command_protocol.code.picture(gpu_painter.setup_steps, backdrop_image_id, "color", width, height)
 			gpu_painter.released_image_ids[#gpu_painter.released_image_ids + 1] = backdrop_image_id
 			copy_backdrop(backdrop_image_id)
-			values[3], values[4], values[5], kind = x0, y0, BLEND_MODE_NUMBERS[options.blends_with_backdrop and "mixed" or options.blend_mode] or 0, PAINT_KINDS.blended
+			values[3], values[4], values[5], kind = x0, y0, BLEND_MODE_NUMBERS[(options.blends_with_backdrop or content_replaces_backdrop) and "mixed" or options.blend_mode] or 0, PAINT_KINDS.blended
 		end
 		local paint = { kind = kind, offset = gpu_painter:write_record(values, ALL_INTEGERS) }
 		--: is(paint, ShaderRecord)

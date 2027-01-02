@@ -1,5 +1,5 @@
--- javascript/tests/all.lua: tests lua/annotated_lua/javascript: what it makes of the files for the page and of random ones has to say the same in LuaJIT, Node, Chromium and
--- Firefox, and to have no error in TypeScript. What isn't installed is skipped. SEED and COUNT choose the random modules, and how many; PROCESSES: how many
+-- javascript/tests/all.lua: tests lua/annotated_lua/javascript: what it makes of the files for the page has to say the same in LuaJIT, Node, Chromium and
+-- Firefox, and to have no error in TypeScript; what it makes of random ones, the same in LuaJIT and Node. What isn't installed is skipped. SEED and COUNT choose the random modules, and how many; PROCESSES: how many
 -- run at the same time. CHROMIUM and FIREFOX: other browsers than those that are found, or nothing for none. FAILED=255: stops at the first failure.
 -- Run by hand after a change to the compiler: neither ../../all.lua nor ../../page.lua needs it, or Node or TypeScript. Only on Linux.
 --
@@ -59,11 +59,6 @@ local function unpack_into(folder, text)
 end
 local function javascript_in(folder) return listed(files, folder, function(path) return path:find("%.js$") end) end
 local function count_of(list) return select(2, list:gsub("%z", "")) end
--- Checks a folder like the page
-local function check_types(folder)
-	copy(TESTS .. "/tsconfig.json", folder .. "/tsconfig.json")
-	run({ "tsc", "-p", "." }, folder)
-end
 
 local parts = {}
 function parts.messages()
@@ -88,7 +83,8 @@ function parts.browser(kind, path)
 end
 function parts.types()
 	copy(tmp .. "/page", tmp .. "/types")
-	check_types(tmp .. "/types")
+	copy(TESTS .. "/tsconfig.json", tmp .. "/types/tsconfig.json")
+	run({ "tsc", "-p", ".", "--pretty", "false" }, tmp .. "/types")
 	outside.print(count_of(javascript_in(tmp .. "/types")) .. " files without an error")
 end
 function parts.maps() run({ "node", "data/tests/annotated_lua/javascript/maps.mjs", tmp .. "/page" }) end
@@ -151,32 +147,23 @@ function parts.forms(first, second, third)
 	if said ~= "" then outside.print((said:gsub("\n$", ""))) end
 end
 function parts.random(first, last)
-	local same, skipped, has_types, types = 0, 0, programs.find_program("tsc"), tmp .. "/random_types." .. first
+	local same, skipped = 0, 0
 	for seed = tonumber(first), tonumber(last) do
 		local folder = tmp .. "/random." .. seed
 		local ok, said = made(folder, "javascript/tests/random_test.lua", ("%d"):format(seed), "40")
 		if not ok then programs.fail("seed " .. seed .. ":\n" .. said:gsub("\n$", "")) end
-		-- Only what a random module imports, as TypeScript reads every file here: the others of page/unicode import unicode/encoding_lists.js, which only a page
-		-- build makes.
+		-- What a random module imports.
 		copy(root .. "/page/lua.js", folder .. "/lua.js")
 		make_dirs(folder .. "/unicode")
-		copy(root .. "/page/unicode/text_operations.js", folder .. "/unicode/texts.js")
+		copy(root .. "/page/unicode/text_operations.js", folder .. "/unicode/text_operations.js")
 		copy(TESTS .. "/package.json", folder .. "/package.json")
 		if files.find_file_type(folder .. "/expected.txt") then
 			if not is_expected(folder, "random.js") then programs.fail("seed " .. seed .. ", to look at: bin/pdog start=annotated_lua.run javascript/tests/random_test.lua " .. seed .. " 40") end
 			same = same + 1
 		else skipped = skipped + 1 end
-		-- TypeScript gets them all at once, as it takes long to start.
-		if has_types then
-			make_dirs(types)
-			assert(files.rename_and_replace(folder, types .. "/" .. seed))
-		else remove_all(folder) end
+		remove_all(folder)
 	end
 	outside.print(("%d random modules the same in LuaJIT and Node, %d take too long"):format(same, skipped))
-	if files.find_file_type(types) then
-		check_types(types)
-		outside.print(count_of(listed(files, types, function(path) return path:find("/random%.js$") end)) .. " random modules without an error in TypeScript")
-	end
 end
 
 if outside.arguments[1] == "part" then

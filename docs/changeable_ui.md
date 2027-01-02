@@ -101,14 +101,15 @@ quote, the quote wins. Most of it isn't built: see "What exists today" and "Orde
 ## What exists today
 
 - Picture windows have the main row and the second row (`lua/controls/`, `lua/actions/action_suggester.lua`). Differences from the above: they work only in windows, not in the web page, as the controls return elements that
-  only `ui.window_renderer` shows; the order is stored per file type with handling of its own; Edit and Share aren't groups yet.
-- Only the settings in `appearance` have layers ([settings.md](settings.md)). The web page keeps its own layer in the browser and can't write to others. Declared state has layers of its own
-  ([declared_state.md](declared_state.md)), which should use the same composition.
+  only `ui.window_renderer` shows; Edit and Share aren't groups yet. Their order is an ordinary setting, `window_main_row_controls`.
+- The settings cascade (`lua/pdog/settings_cascade.lua`; [settings.md](settings.md), "Layers"), in windows and in the web page, with a view that shows the layer of each value, presets and the order. What a browser can
+  change is in [web.md](web.md), "Settings in the page". Differences from the above: files and folders have that view, but other windows, such as the list of running programs, don't.
+- Declared state has layers of its own ([declared_state.md](declared_state.md), "Open").
 - All other windows have fixed buttons, and `lua/pdog/resource_window.lua` puts them together.
 
 ## Order of work
 
-1. One settings cascade for windows and the web page. The button row then needs no storage of its own.
+1. One settings cascade for windows and the web page. The button row then needs no storage of its own. (Built.)
 2. The button row in the web page.
 3. The clock, the crank and then the dimming of other screens (backlog.md) as user code.
 4. pdog's own windows one at a time, beginning with the picture window. `lua/pdog/resource_window.lua` is split up on the way.

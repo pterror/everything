@@ -3,8 +3,9 @@
 import * as displayed_text from "./displayed_text.js";
 import * as painting from "./item_renderer.js";
 import { get_font_family } from "../drawings/drawing_pixels.js";
+import { SvgDisplayList } from "../drawings/svg_display_list.js";
 /** @import { Board, Item } from "./board.js" */
-/** @import { SvgDisplayList } from "../drawings/svg_display_list.js" */
+/** @typedef {import("../draw/display_list.js").DisplayList} DisplayList */
 
 /** @typedef {painting.Box} Box */
 /** @typedef {painting.ItemTranslation} ItemTranslation */
@@ -90,6 +91,7 @@ function pen_on(into, halo) {
 		polygon: (/** @type {number[]} */ points, /** @type {number} */ color) => into.append(element("polygon", { points: points.map(at).join(" "), fill: paint(color) })),
 		stroke: (/** @type {number[]} */ points, /** @type {number} */ wide, /** @type {number} */ color) =>
 			into.append(element("polyline", { points: points.map(at).join(" "), fill: "none", stroke: paint(color), "stroke-width": at(wide), "stroke-linecap": "round", "stroke-linejoin": "round" })),
+		/** @returns {[number, number]} */
 		measure(/** @type {painting.Words} */ words, /** @type {number} */ width) {
 			const laid = lay_out(words, width);
 			return [laid.width, laid.height];
@@ -121,7 +123,7 @@ const MOST_MS = 6;
 
 /**
  * Creates a renderer. lua/boards/window_renderer.lua describes its functions. It uses the font of the page.
- * @param {unknown} _
+ * @param {(size: number) => import("../text/layout.js").TextStyle} _ Not used: the browser draws the text.
  * @param {() => number} now_ms
  */
 function create(_, now_ms) {
@@ -179,7 +181,7 @@ function create(_, now_ms) {
 		return node;
 	}
 	return {
-		/** @param {string} text @param {number} size */
+		/** @param {string} text @param {number} size @returns {[number, number]} */
 		measure(text, size) {
 			const { width, height } = lay_out({ text, size, align: "left", is_wrapped: false, is_middle: false, is_cut: false, is_bare: true }, 0);
 			return [width, height];
@@ -192,7 +194,7 @@ function create(_, now_ms) {
 			return left.length === 0;
 		},
 		/**
-		 * @param {SvgDisplayList} list
+		 * @param {DisplayList} list In a page, an SvgDisplayList: a board is added to it as an element.
 		 * @param {Board} board
 		 * @param {number} x @param {number} y @param {number} scale
 		 * @param {Box} area
@@ -201,6 +203,7 @@ function create(_, now_ms) {
 		 * @returns {boolean}
 		 */
 		draw(list, board, x, y, scale, area, look, moved) {
+			if (!(list instanceof SvgDisplayList)) throw new Error("a board in a page can only be drawn into an SVG");
 			const until = now_ms() + MOST_MS;
 			left = [];
 			if (kept_text_bytes > displayed_text.MAX_KEPT_TEXT_BYTES) [known, by_what, kept_text_bytes] = [new WeakMap(), new WeakMap(), 0];
@@ -214,7 +217,7 @@ function create(_, now_ms) {
 			const { background_color: under } = look;
 			if (under !== undefined) {
 				for (const [name, value] of Object.entries({ x: at(area.x), y: at(area.y), width: at(area.w), height: at(area.h), fill: paint(under) })) back.setAttribute(name, value);
-				nodes.unshift(/** @type {any} */ (back));
+				nodes.unshift(back);
 			}
 			const wanted = new Set(/** @type {Element[]} */ (nodes));
 			for (const node of [...all.children]) if (!wanted.has(node)) node.remove();

@@ -31,8 +31,9 @@ local M = {}
 --:   unused_saved_state = SavedUiState, list_selections = Map(String, list_selections.ListSelection), scroll_positions = Map(String, scroll_positions.ScrollPosition), text_fields = Map(String, text_fields.Field),
 --:   focus_by_scope = Map(String, SavedFocus), interaction_states = Map(String, interaction_states.InteractionState), on_field_edited = Optional(FieldEditCallback),
 --: }
--- Receives the name of the field, the event as in text.edit's on_edit_history_changed, the edit, and the field.
---: FieldEditCallback = Function({ String, String, edits.Edit, text_fields.Field }, {})
+-- Receives the name of the field, the event as in text.edit's on_edit_history_changed, the edit, and the field. edit: nil from the text field of a
+-- page, which keeps no edits.
+--: FieldEditCallback = Function({ String, String, Optional(edits.Edit), text_fields.Field }, {})
 
 local UiState = {}
 UiState.__index = UiState

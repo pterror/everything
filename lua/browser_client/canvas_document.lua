@@ -9,12 +9,12 @@ local matching = require("browser_client.dom_update")
 
 local M = {}
 
---: local Element = browsers.Element
+--: local HTMLElement = browsers.HTMLElement
 --: local PointerEvent = browsers.PointerEvent
---: Surface = { is = Function({}, { controls.ControlProperties }), put = Function({ Element }, {}), wants = Function({ Number, Number }, {}) }
---: Options = { browser = browsers.Window, matcher = matching.Matcher, root = Element, find = Function({ String }, { Optional(Surface) }), settle = Function({}, {}), signal = browsers.AbortSignal }
+--: Surface = { is = Function({}, { controls.ControlProperties }), put = Function({ HTMLElement }, {}), wants = Function({ Number, Number }, {}) }
+--: Options = { browser = browsers.Window, matcher = matching.Matcher, root = HTMLElement, find = Function({ String }, { Optional(Surface) }), settle = Function({}, {}), signal = browsers.AbortSignal }
 --: is_data_type(Options)
---: One = { node = Element, surface = Surface, is_canvas = Boolean }
+--: One = { node = HTMLElement, surface = Surface, is_canvas = Boolean }
 --: Held = { one = One, x = Number, y = Number }
 -- How far two fingers are apart, and where their middle is.
 --: Pinch = { apart = Number, x = Number, y = Number }
@@ -166,7 +166,7 @@ function M.new(o)
 		end
 		local nodes = root.querySelectorAll("canvas, div[role=document]")
 		for i = 0, nodes.length - 1 do
-			local node = nodes.item(i)
+			local node = browser.HTMLElement.of(nodes.item(i))
 			local origin = node and o.matcher.origin(node)
 			local from = origin and origin.from
 			local surface = nil --: is(surface, Optional(Surface))

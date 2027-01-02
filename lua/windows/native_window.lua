@@ -13,11 +13,12 @@ local buffer_strings = require("windows.buffer_strings")
 local event_loops = require("windows.event_loop")
 local win = require("c.win")
 local windows = require("window.window")
+--: local windows_os_window_hiding = require("windows.window_hiding")
 --: local pixel_row_blenders = require("draw.pixel_row_blender")
 
 -- What all windows of this program share.
 -- monitor_change_handlers: For each open window of this program a function that is called after monitors or app bars have changed.
---: NativeWindowSystem = { c = win.Library, memory = memories.Memory, event_loop = event_loops.WindowsEventLoop, window_events = window_event_dispatchers.WindowEventDispatcher, monitors = monitor_lists.MonitorList, data_exchange = data_exchanges.DataExchange, glyph_images = glyph_modules.GlyphImages, monitor_change_handlers = Map(windows.Window, Function({}, {})), now_ms = Function({}, { Number }), log = Function({ String }, {}), pixel_row_blender = pixel_row_blenders.PixelRowBlender }
+--: NativeWindowSystem = { c = win.Library, memory = memories.Memory, event_loop = event_loops.WindowsEventLoop, window_events = window_event_dispatchers.WindowEventDispatcher, monitors = monitor_lists.MonitorList, data_exchange = data_exchanges.DataExchange, glyph_images = glyph_modules.GlyphImages, monitor_change_handlers = Map(windows.Window, Function({}, {})), window_hiding = windows_os_window_hiding.WindowsOsWindowHiding, now_ms = Function({}, { Number }), log = Function({ String }, {}), pixel_row_blender = pixel_row_blenders.PixelRowBlender }
 --: extends(NativeWindowSystem, pixel_row_blenders.PixelRowBlenderHolder)
 --: is_data_type(NativeWindowSystem)
 

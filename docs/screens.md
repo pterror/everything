@@ -190,6 +190,38 @@ Mutter 51.1 through Xwayland, on the integrated graphics card [T]. Other window 
 Not possible or not built: global shortcuts without the desktop portal; displays on other computers, such as with `ssh -X`, as both ways of showing frames need memory shared with the server; servers without MIT-SHM 1.2,
 Present, XFixes, XKB, XInput 2 or 24-bit colors. pdog says so when it starts. Window icons (`_NET_WM_ICON`) aren't set.
 
+### Presses outside of a window
+
+The search window closes on a press outside of it. Losing the keyboard isn't the same where the focus follows the mouse, so each platform finds the press in its
+own way. Moving the pointer away doesn't close it, and neither does a drag that starts inside it and ends outside.
+
+| Where | How the press arrives | Also reaches what was pressed |
+| --- | --- | --- |
+| Hyprland | It is an ordinary window with a focus grab (`hyprland_focus_grab_v1`), which Hyprland ends on a press outside of it. So it keeps Hyprland's border, shadow, blur, rounded corners and placement. | no |
+| Other Wayland compositors with layer shell: sway, KWin, niri, COSMIC, labwc | Wayland reports a press only to the program whose surface is under the pointer. The search window is a layer surface, with transparent surfaces under it that cover every screen. | no |
+| X11 | It holds the pointer while it is shown, as menus do. | no |
+| Windows | It loses the focus. | yes |
+| GNOME | It loses the keyboard, and the settings portal says that only a press moves the focus (`focus-mode` is `click`, GNOME's default). | yes |
+
+[T]: sway 1.12, Hyprland 0.57 and labwc 0.20 (headless), X11 (Xvfb, without a window manager), Windows' version in Wine 11. KWin, niri, COSMIC, GNOME,
+Windows and touch weren't tried; GNOME's way is tested against an imitation of the compositor and of the portal, and so is a popup with a grab on top of
+Hyprland's focus grab, as the search window opens none. On Hyprland with blur, border, shadow and rounded corners on, screenshots of the search window are
+the same, pixel for pixel, as of the ordinary window without the focus grab, at scales 1 and 1.5 and with two screens [T].
+
+What isn't possible:
+- **GNOME, a press on the empty desktop.** GNOME has no layer shell, and such a press moves no focus [R: Mutter, `src/core/events.c`], so nothing tells the program.
+- **GNOME, focus following the mouse** (`sloppy` or `mouse`). Losing the keyboard may be the pointer leaving, so it is ignored.
+- **A Wayland compositor with neither layer shell nor that setting.** The same: nothing tells the program.
+
+A transparent maximized window under the search window would receive both kinds of GNOME press. It would be a window to GNOME, such as in the overview.
+
+On Windows with "Activate a window by hovering", resting the pointer on another window takes the focus, which closes the search window too. Telling a press from
+that needs raw input in `win.dll`.
+
+Where it is a layer surface, the search window isn't a window to the compositor: it isn't listed, it gets no border or shadow from the compositor, the
+compositor's rules for windows don't apply to it, and the user can't move or resize it there. Where the press doesn't reach what was pressed, nothing can be
+dragged onto it from another window.
+
 ## 6. Desktop integration
 
 **Keys from anywhere.** GNOME, KDE and Hyprland: the GlobalShortcuts portal. GNOME asks once with our proposed key filled in [T]; in Hyprland the person writes the key

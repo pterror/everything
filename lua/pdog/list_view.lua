@@ -15,6 +15,7 @@
 --         it isn't seen for a chosen row either, so that the picture is
 --       sign(key): a small sign before the name of this item that says how it stands, such as changed in its repository: text: one character. label: the same for who can't
 --         see it. state: the state by which the look colors it; nil: this item has none
+--       is_next_or_previous_target(key): as pdog.sorted_filtered_list's new takes it; nil: nothing here is one
 --       progress(key): how far something has come with this item, from 0 to 1, shown on its row; seek(share, is_dragged): the person wants it elsewhere; nil: nothing goes on
 --       find(key, got): got(the thing with a key that isn't directly in the list, as those of the squares that are in others), or got(nil); nil: there are none
 --       measured: what the things take up with all that they contain (pdog.folder_size_measurement), for a kind with parts that are `measured`. It's asked to measure once such a part is shown or sorted by; nil: nothing is
@@ -26,9 +27,10 @@
 --     came(has, trouble): this is all there is now. trouble: why it couldn't be read, with a `has` of nothing
 --     changed(keys): in the `has` that came last, these are different, new or gone
 --     is_closed()
---     order: what is shown, in the order it's shown in: count(), key_at(i), index_of(key)
+--     order: what is shown, in the order it's shown in: count(), key_at(i), index_of(key), find_next_or_previous_target_key(key, step_direction)
 --     how() -> the sort and the filter that it's shown with now, as pdog.list_sorting has them: copies
 --     redraw(key): its row is drawn again, where it is; for what a Way shows of a thing that isn't in the supply
+--     follow_list_order_changes(heard): heard() each time what is shown, or its order, may be different
 --   What a change costs is in pdog.sorted_filtered_list; rows are made for what is seen.
 local arranged = require("pdog.sorted_filtered_list")
 local arranging = require("pdog.list_sorting")
@@ -102,6 +104,7 @@ Feed.stays_at_beginning = {} --: is_interface_field(Feed.stays_at_beginning, Opt
 Feed.measured = {} --: is_interface_field(Feed.measured, Optional(measuring.Measured))
 Feed.find = {} --: is_interface_field(Feed.find, Optional(Function({ String, Function({ Optional(Thing) }, {}) }, {})))
 Feed.control = {} --: is_interface_field(Feed.control, Optional(Function({ String }, { Optional(RowControl) })))
+Feed.is_next_or_previous_target = {} --: is_interface_field(Feed.is_next_or_previous_target, Optional(Function({ String }, { Boolean })))
 Feed.progress = {} --: is_interface_field(Feed.progress, Optional(Function({ String }, { Optional(RowProgress) })))
 Feed.sign = {} --: is_interface_field(Feed.sign, Optional(Function({ String }, { Optional(RowSign) })))
 --: RowSign = { text = String, label = String, state = String }
@@ -134,13 +137,16 @@ Feed.sign = {} --: is_interface_field(Feed.sign, Optional(Function({ String }, {
 --:   count = Function({}, { Number }),
 --:   key_at = Function({ Number }, { Optional(String) }),
 --:   index_of = Function({ String }, { Optional(Number) }),
+--:   find_next_or_previous_target_key = Function({ String, Number }, { Optional(String) }),
 --: }
+--: extends(Order, arranged.NextOrPreviousTargetFinder)
 --: Shown = {
 --:   view = way.View,
 --:   came = Function({ Has, Optional(String) }, {}),
 --:   changed = Function({ List(String) }, {}),
 --:   is_closed = Function({}, { Boolean }),
 --:   order = Order,
+--:   follow_list_order_changes = Function({ Function({}, {}) }, {}),
 --:   how = Function({}, { Map(String, String), Map(String, String) }),
 --:   redraw = Function({ String }, {}),
 --: }
@@ -189,7 +195,7 @@ function M.new(o, around, feed)
 	local was, scale = type(saved) == "table" and saved.discriminator == "object" and saved.fields.scale or nil, 1
 	if type(was) == "number" then scale = was end
 	-- has: all that is in the list. order: what of it is shown, and where. version: another one whenever `has` has something else.
-	local has, order, version, trouble, is_closed = NOTHING, arranged.new(), 0, nil, false
+	local has, order, version, trouble, is_closed = NOTHING, arranged.new(feed.is_next_or_previous_target), 0, nil, false
 	--: is(has, Has); is(trouble, Optional(String)); is(version, Number)
 	-- While the person has a button down in the list or a menu of it open (way.View's keep_still), no row changes its place: changed_still are those that are different,
 	-- new or gone since, all_changed_still: nobody knows which; they're filed when it ends. names_still: what the rows that were seen were called, for one that is gone meanwhile.
@@ -612,6 +618,11 @@ function M.new(o, around, feed)
 		held_key = key
 		order.hold(key, how.filed_of(key))
 	end
+	local list_order_followers = {} --: is(list_order_followers, List(Function({}, {})))
+	local function tell_list_order_followers()
+		--: returns()
+		for _, heard in ipairs(list_order_followers) do heard() end
+	end
 	-- Sorts and filters all that is there. is_chosen: the person has chosen another order or filter, which is shown from its beginning, or where the selection is.
 	local function arrange(is_chosen)
 		--: is(is_chosen, Boolean)
@@ -639,6 +650,7 @@ function M.new(o, around, feed)
 		end
 		stays_due = is_chosen
 		noted:record_change("all")
+		tell_list_order_followers()
 	end
 	-- While all files are read to sort or filter them: how many there were to read, and about how many are left. to_read 0: nothing is being read.
 	local to_read, left_to_read = 0, 0
@@ -719,6 +731,7 @@ function M.new(o, around, feed)
 			if held and held_key and is_there(held_key) then hold() end
 			stays_due = true
 			noted:record_change("all")
+			tell_list_order_followers()
 		else
 			keys = keys or has.supply.keys()
 			for _, name in ipairs(keys) do if is_there(name) and not order.knows(name) then new[#new + 1] = name end end
@@ -1341,7 +1354,8 @@ function M.new(o, around, feed)
 		has, trouble = new, why
 		took(nil)
 		begin()
-	end, changed = took, is_closed = function() return is_closed end, order = { count = order.count, key_at = order.key_at, index_of = function(key) return (order.index_of(key)) end },
+	end, changed = took, is_closed = function() return is_closed end, order = { count = order.count, key_at = order.key_at, index_of = function(key) return (order.index_of(key)) end, find_next_or_previous_target_key = order.find_next_or_previous_target_key },
+		follow_list_order_changes = function(heard) list_order_followers[#list_order_followers + 1] = heard end,
 		how = function() return copy_of(sort), copy_of(filter) end, redraw = function(key) noted:record_change("entry " .. key) end } --: is(own, Shown)
 	return own
 end

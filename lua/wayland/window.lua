@@ -20,6 +20,9 @@ local hyprland_ipc = require("wayland.hyprland_ipc")
 local input_method_clients = require("input.dbus_input_method")
 local keyboards = require("input.keyboard")
 local layers = require("wayland.layer")
+local hyprland_focus_grabs = require("wayland.hyprland_focus_grab")
+local screen_covering_surfaces = require("wayland.screen_covering_surfaces")
+--: local desktop_keyboard_focus_mode = require("ui.desktop_keyboard_focus_mode")
 local libc = require("c.libc")
 local memory = require("bind.memory")
 local popups = require("window.popup")
@@ -57,6 +60,8 @@ local u32, read_u32, read_i32, read_fixed = wire.u32, wire.read_u32, wire.read_i
 -- app_id: The program's id. Also names its shared memory in /proc/<pid>/fd.
 -- connection: Only for this window, which closes it.
 -- hyprland: nil on other compositors.
+-- keyboard_focus_mode_watch: Says whether the focus leaving a window means that something else was pressed. nil or false: it
+--   may also follow the pointer, or nothing says which.
 -- desktop_adapter: For other desktops that report and change window positions.
 -- can_attach_popups(): Returns whether controls beside a window should be a part of it instead of popups (see set_surroundings in
 --   wayland.popup).
@@ -68,6 +73,8 @@ local u32, read_u32, read_i32, read_fixed = wire.u32, wire.read_u32, wire.read_i
 --: WaylandWindowSystem = {
 --:   app_id = String, connection = Connection, hyprland = Optional(hyprland_ipc.HyprlandClient),
 --:   desktop_adapter = Optional(window_positions.DesktopAdapter), can_attach_popups = Function({}, { Boolean }),
+--:   keyboard_focus_mode_watch = Optional(desktop_keyboard_focus_mode.KeyboardFocusModeWatch),
+--:   show_single_window_if_hidden_by_minimizing = Optional(Function({ String, Function({ Optional(String) }, {}) }, {})),
 --:   can_read_toplevel_tags = Optional(Function({}, { Boolean })), descriptors = descriptors.DescriptorFunctions, memory = memory.Memory,
 --:   now_ms = Function({}, { Number }), log = Function({ String }, {}), glyph_images = glyph_images.GlyphImages,
 --:   card = Optional(cards.GpuProcess), read_keymap = Function({ String }, { Optional(Keyboard), Optional(String) }),
@@ -249,6 +256,7 @@ local function create_window(system, options, window_role)
 		drag_icon_surface = nil, background_blur = nil, xdg_wm_base_id = xdg_wm_base_id, decoration_manager_id = nil,
 		layer_shell_global = connection:find_global(layers.INTERFACE), layer_shell_id = nil, tag_manager_id = nil, xdg_output_manager_id = nil,
 		activation_manager_id = nil,
+		screen_covering_surfaces = nil, is_pointer_on_screen_covering_surface = false, hyprland_focus_grab = nil,
 		window_role = window_role, title = options.title, xdg_surface_id = nil, toplevel_id = nil, decoration_id = nil, layer = nil,
 		is_pinned_by_tag = false, is_waiting_for_screen = false, toplevel_session = nil,
 		device_width = options.width, device_height = options.height, scale = 1, uses_client_side_decorations = true, can_blur = false,
@@ -276,6 +284,8 @@ local function create_window(system, options, window_role)
 	--: is(self.held_key, Optional(HeldKey))
 	--: is(self.pointer_origin, Optional(windows.PinnedWindowOrigin)); is(self.committed_pinned_gaps, Optional(windows.PinnedWindowOrigin))
 	--: is(self.next_pinned_gaps, Optional(windows.PinnedWindowOrigin)); is(self.drag_icon_surface, Optional(Surface))
+	--: is(self.screen_covering_surfaces, Optional(screen_covering_surfaces.ScreenCoveringSurfaces))
+	--: is(self.hyprland_focus_grab, Optional(hyprland_focus_grabs.HyprlandFocusGrab))
 
 	if seat_id then self:set_up_seat(seat_id, seat_version) end
 	local decoration_global = connection:find_global("zxdg_decoration_manager_v1")
@@ -283,6 +293,14 @@ local function create_window(system, options, window_role)
 	local subcompositor_global = connection:find_global("wl_subcompositor")
 	if subcompositor_global then window_popups.subcompositor_id = (connection:bind(subcompositor_global, 1)) end
 	window_popups.request_surroundings = function() self:request_popup_surroundings() end
+	local focus_grab_manager_global = options.should_request_close_on_press_outside_window and window_role.discriminator == "ordinary"
+		and connection:find_global(hyprland_focus_grabs.FOCUS_GRAB_MANAGER_INTERFACE)
+	if focus_grab_manager_global then
+		self.hyprland_focus_grab = hyprland_focus_grabs.create_hyprland_focus_grab(connection, connection:bind(focus_grab_manager_global, 1), function()
+			-- A popup with a grab replaces this one. It is started again when the popup is closed.
+			if not self:has_open_popup_with_grab() then self:request_close_for_press_outside_window() end
+		end)
+	end
 	local session_manager_global = session and connection:find_global("xdg_session_manager_v1")
 	if session and session_manager_global then
 		local toplevel_session = { manager_id = connection:bind(session_manager_global, 1), session_id = nil, toplevel_session_id = nil,
@@ -351,6 +369,11 @@ function M.find_role_error(socket, close_descriptor, can_read_toplevel_tags, win
 	return role_error
 end
 
+-- The role of a window that reports presses outside of it, where there is a layer-shell.
+local PRESS_REPORTING_WINDOW_ROLE = { discriminator = "pinned", level = "above all", edges = { top = false, right = false, bottom = false, left = false },
+	reserved_space_mode = { discriminator = "stays out" }, keyboard_focus_mode = "all" }
+--: is(PRESS_REPORTING_WINDOW_ROLE, window_roles.PinnedWindow)
+
 -- Returns the window, or nil and an error message. Then, system.connection is closed.
 -- window_role: nil: An ordinary window.
 function M.open_window(system, options, window_role)
@@ -359,6 +382,11 @@ function M.open_window(system, options, window_role)
 	local role = window_role or window_roles.ORDINARY --: is(role, WindowRole)
 	local connection = system.connection
 	connection:wait_until_ready()
+	-- With a focus grab, the window stays an ordinary one. Without one, only a surface of the layer shell can have others below it.
+	if options.should_request_close_on_press_outside_window and role.discriminator == "ordinary" and connection:find_global(layers.INTERFACE)
+		and not connection:find_global(hyprland_focus_grabs.FOCUS_GRAB_MANAGER_INTERFACE) then
+		role = PRESS_REPORTING_WINDOW_ROLE
+	end
 	local open_error = connection.disconnect_reason or find_role_error_on_connection(connection, system.can_read_toplevel_tags, role)
 	if open_error then
 		connection:close()
@@ -625,6 +653,8 @@ function Window:create_pinned_surface(pinned_window)
 	self:set_client_side_decorations(false)
 	local layer_shell_id = self.layer_shell_id or (connection:bind(layer_shell_global, 4))
 	self.layer_shell_id = layer_shell_id
+	-- Before the window's own surface, so that it's above them.
+	if self.options.should_request_close_on_press_outside_window then self:create_screen_covering_surfaces(layer_shell_id, min(layer_shell_global.version, 4)) end
 	local layer = layers.create_layer_surface({ connection = connection, layer_shell_id = layer_shell_id,
 		layer_shell_version = min(layer_shell_global.version, 4), surface_id = surface.id, namespace = self.system.app_id, output_id = output_id,
 		on_configured = function(width, height) self:apply_configured_size(width, height) end,
@@ -633,6 +663,47 @@ function Window:create_pinned_surface(pinned_window)
 	self.layer = layer
 	self.popups:set_parent_surface(surface, nil, layer)
 	surface:commit()
+end
+
+-- Covers every screen with a transparent surface, which receives the presses outside of the window.
+function Window:create_screen_covering_surfaces(layer_shell_id, layer_shell_version)
+	--: is(layer_shell_id, Number); is(layer_shell_version, Number)
+	--: returns()
+	if self.screen_covering_surfaces then return end
+	local covering_surfaces = screen_covering_surfaces.create_screen_covering_surfaces({ surface_context = self.surface_context,
+		layer_shell_id = layer_shell_id, layer_shell_version = layer_shell_version, layer_surface_namespace = self.system.app_id })
+	self.screen_covering_surfaces = covering_surfaces
+	for output_id in pairs(self.outputs) do covering_surfaces:cover_output(output_id) end
+end
+
+function Window:request_close_for_press_outside_window()
+	--: returns()
+	push_event(self.event_queue, { discriminator = "close" })
+end
+
+function Window:has_open_popup_with_grab()
+	--: returns(Boolean)
+	for _, popup in ipairs(self.popups.open_popups) do
+		if popup.has_grab then return true end
+	end
+	return false
+end
+
+-- Puts the window and its popups into the focus grab, once the window is shown.
+function Window:update_hyprland_focus_grab()
+	--: returns()
+	local focus_grab = self.hyprland_focus_grab
+	if not focus_grab or not self.surface.presented_logical_width or self:has_open_popup_with_grab() then return end
+	local wl_surface_ids = { self.surface.id }
+	for _, popup in ipairs(self.popups.open_popups) do wl_surface_ids[#wl_surface_ids + 1] = popup.surface.id end
+	focus_grab:include_surfaces_in_focus_grab(wl_surface_ids)
+end
+
+function Window:is_screen_covering_surface(surface_id)
+	--: is(surface_id, Number)
+	--: returns(Boolean)
+	local covering_surfaces = self.screen_covering_surfaces
+	return covering_surfaces ~= nil and covering_surfaces:is_screen_covering_surface(surface_id)
 end
 
 function Window:create_role_objects()
@@ -909,6 +980,16 @@ end
 function Window:switch_to_window()
 	--: returns()
 	if self.window_positioner then self.window_positioner.switch_to_window() end
+	-- Compositors where "Hide all windows" minimizes have no positioner.
+	local show_hidden_window = self.system.show_single_window_if_hidden_by_minimizing
+	if show_hidden_window and self.window_role.discriminator == "ordinary" then
+		last_window_number = last_window_number + 1
+		show_hidden_window(window_positions.create_title_marker(last_window_number), function(title_marker)
+			--: is(title_marker, Optional(String))
+			self.title_marker = title_marker
+			self:set_title(self.title)
+		end)
+	end
 end
 
 -- Popups and controls beside the window
@@ -1068,6 +1149,7 @@ function Window:add_output(global)
 		end
 	end)
 	self.outputs[output_id] = output
+	if self.screen_covering_surfaces then self.screen_covering_surfaces:cover_output(output_id) end
 	local xdg_output_manager_id = self.xdg_output_manager_id
 	if not xdg_output_manager_id then return end
 	local xdg_output_id = connection:new_id()
@@ -1083,6 +1165,7 @@ function Window:remove_output(global)
 	for output_id, output in pairs(self.outputs) do
 		if output.global == global then
 			self.outputs[output_id], self.surface.entered_output_ids[output_id] = nil, nil
+			if self.screen_covering_surfaces then self.screen_covering_surfaces:uncover_output(output_id) end
 			for _, popup in ipairs(self.popups.open_popups) do popup.surface.entered_output_ids[output_id] = nil end
 			if output.version >= 3 then
 				self.connection:destroy(output_id, 0)
@@ -1459,6 +1542,7 @@ function Window:update_seat_devices(seat, capabilities)
 			emit = function(event) push_event(self.event_queue, event) end })
 		local new_id = connection:new_id(function(opcode, payload)
 			if opcode == 0 then -- down
+				if self:is_screen_covering_surface(read_u32(payload, 8)) then return self:request_close_for_press_outside_window() end
 				self.input_serial = read_u32(payload, 0)
 				self.button_serial, self.popups.input_serial = self.input_serial, self.input_serial
 			elseif opcode == 1 then -- up
@@ -1500,6 +1584,13 @@ function Window:get_device_pointer_position(pointer_target)
 	return self.pointer_x * pointer_target.surface.scale, self.pointer_y * pointer_target.surface.scale
 end
 
+-- Returns whether the pointer is within the bounds of the surface that has the pointer focus.
+function Window:is_pointer_within_surface(surface)
+	--: is(surface, Surface)
+	--: returns(Boolean)
+	return self.pointer_x >= 0 and self.pointer_y >= 0 and self.pointer_x < surface.logical_width and self.pointer_y < surface.logical_height
+end
+
 -- offset: Where the position is in the payload.
 -- time_ms: nil if the event contains none.
 function Window:handle_pointer_motion(payload, offset, time_ms)
@@ -1509,8 +1600,7 @@ function Window:handle_pointer_motion(payload, offset, time_ms)
 	local pointer_target, pointer_follower, move_requested_at_ms = self:get_pointer_target(), self.pointer_follower, self.move_requested_at_ms
 	if not pointer_target then return end
 	local surface = pointer_target.surface
-	local is_within = self.pointer_x >= 0 and self.pointer_y >= 0 and self.pointer_x < surface.logical_width
-		and self.pointer_y < surface.logical_height
+	local is_within = self:is_pointer_within_surface(surface)
 	if pointer_target.is_outside and not is_within then return end
 	pointer_target.is_outside = false
 	if move_requested_at_ms and time_ms and self.system.now_ms() - move_requested_at_ms >= IGNORED_MOVE_DETECTION_MS then
@@ -1533,8 +1623,11 @@ end
 function Window:handle_pointer_enter(payload)
 	--: is(payload, String)
 	--: returns()
-	local surface, popup = self:find_surface(read_u32(payload, 4))
+	local surface_id = read_u32(payload, 4)
+	local surface, popup = self:find_surface(surface_id)
 	self.pointer_target = nil
+	self.is_pointer_on_screen_covering_surface = self:is_screen_covering_surface(surface_id)
+	if self.is_pointer_on_screen_covering_surface then return self.cursor:on_pointer_entered_other_surface(read_u32(payload, 0)) end
 	if surface then
 		-- Hyprland 0.57 sends an enter event to each new window, wherever the pointer is.
 		local x, y = read_fixed(payload, 8), read_fixed(payload, 12)
@@ -1554,6 +1647,10 @@ function Window:handle_pointer_button(payload)
 	--: returns()
 	local is_pressed, pointer_follower = read_u32(payload, 12) == 1, self.pointer_follower
 	self.input_serial = read_u32(payload, 0)
+	if self.is_pointer_on_screen_covering_surface then
+		if is_pressed then self:request_close_for_press_outside_window() end
+		return
+	end
 	if is_pressed then
 		self.button_serial, self.popups.input_serial = self.input_serial, self.input_serial
 		self.is_popup_pressed = self.pointer_target ~= nil and self.pointer_target.popup ~= nil
@@ -1566,6 +1663,8 @@ function Window:handle_pointer_button(payload)
 	end
 	local button, pointer_target = BUTTON_NUMBERS[read_u32(payload, 8)], self:get_pointer_target()
 	if not button or not pointer_target then return end
+	-- A focus grab also delivers the presses beside the window to it. They only end the grab.
+	if is_pressed and self.hyprland_focus_grab and not self:is_pointer_within_surface(pointer_target.surface) then return end
 	local x, y = self:get_device_pointer_position(pointer_target)
 	local modifiers = self:get_pressed_modifiers()
 	push_event(self.event_queue, { discriminator = "pointer_button", button = button, is_pressed = is_pressed, x = x, y = y,
@@ -1588,7 +1687,7 @@ function Window:handle_pointer_event(seat, opcode, payload)
 		self:handle_pointer_enter(payload)
 	elseif opcode == 1 then -- leave
 		local pointer_target = self:get_pointer_target()
-		self.pointer_target = nil
+		self.pointer_target, self.is_pointer_on_screen_covering_surface = nil, false
 		-- The window may have moved away from the pointer.
 		self.popups:schedule_repositioning()
 		if pointer_target then push_event(self.event_queue, { discriminator = "pointer_leave", popup = pointer_target.popup }) end
@@ -1629,6 +1728,8 @@ function Window:push_scroll_event()
 	local pending_scroll, pointer_target = self.pending_scroll, self:get_pointer_target()
 	self.pending_scroll = create_pending_scroll()
 	if not pending_scroll.has_events or not pointer_target then return end
+	-- Likewise for scrolling beside the window. While a button is pressed, it belongs to the drag.
+	if self.hyprland_focus_grab and self.pressed_button_count == 0 and not self:is_pointer_within_surface(pointer_target.surface) then return end
 	local x, y = self:get_device_pointer_position(pointer_target)
 	local scale = pointer_target.surface.scale
 	push_event(self.event_queue, { discriminator = "scroll", x = x, y = y, delta_x = pending_scroll.delta_x * scale,
@@ -1728,7 +1829,16 @@ function Window:process_pending_events()
 		were_others_served = were_others_served or has_served_others
 		if not has_received then break end
 	end
-	if self.has_keyboard_focus and not self.keyboard_surface_id then self:set_keyboard_focus(false) end
+	if self.has_keyboard_focus and not self.keyboard_surface_id then
+		self:set_keyboard_focus(false)
+		local focus_mode_watch = self.system.keyboard_focus_mode_watch
+		if self.options.should_request_close_on_press_outside_window and not self.screen_covering_surfaces and not self.hyprland_focus_grab
+			and focus_mode_watch
+			and focus_mode_watch.does_keyboard_focus_move_only_on_press() then
+			self:request_close_for_press_outside_window()
+		end
+	end
+	self:update_hyprland_focus_grab()
 	return were_others_served
 end
 
@@ -1924,6 +2034,8 @@ end
 
 function Window:close()
 	--: returns()
+	if self.hyprland_focus_grab then self.hyprland_focus_grab:close() end
+	if self.screen_covering_surfaces then self.screen_covering_surfaces:close() end
 	self.window_keyboard:close()
 	self.popups:close_all(false)
 	if self.drag_icon_surface then self.drag_icon_surface:close() end

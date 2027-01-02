@@ -1,6 +1,7 @@
 -- What lua/pdog_tests/run.lua hands each test: lua/pdog_tests/support.lua says what is in it.
 --
 --   local support = ... --: is(support, handed.Support)
+--: local wayland_connection = require("wayland.connection")
 --: local premultiplied_source_over_blending = require("draw.premultiplied_source_over_blending")
 --: local platform_interface = require("computer.platform_interface")
 local c_harfbuzz = require("c.harfbuzz")
@@ -25,8 +26,9 @@ local windows = require("window.window")
 --: Request = { payload = String }
 --: Size = { width = Number, height = Number, read_keymap = Optional(Function({ String }, { Optional(keyboards.Keyboard), Optional(String) })) }
 --: is_data_type(Size)
---: Compositor = { waiting = Optional(Function({ Number }, { Boolean })), now = Number, surface = Number, open = Method({ Size }, { windows.Window }), event = Method({ Number, Number, String, Optional(List(String)) }, {}), id = Method({ String }, { Number }), find = Method({ String, Number }, { Optional(Request) }), frame = Method({}, {}), release = Method({}, {}), click_left_pointer_button = Method({}, {}) }
---: Globals = { globals = Map(String, Number) }
+--: Compositor = { waiting = Optional(Function({ Number }, { Boolean })), now = Number, surface = Number, open = Method({ Size }, { windows.Window }), event = Method({ Number, Number, String, Optional(List(String)) }, {}), id = Method({ String }, { Number }), find = Method({ String, Number }, { Optional(Request) }), frame = Method({}, {}), release = Method({}, {}), click_left_pointer_button = Method({}, {}), connect_without_window = Method({}, { wayland_connection.Connection }), add_server_object = Method({ Number, String }, {}), has_unreceived_events = Method({}, { Boolean }), is_connection_closed = Method({}, { Boolean }) }
+--: is_data_type(Globals)
+--: Globals = { globals = Map(String, Number), on_request = Optional(Function({ String, Number, Number, String }, {})) }
 -- A new directory, which the test takes away itself.
 --: Directory = { path = String, write = Function({ String, String }, {}), read = Function({ String }, { String }), remove = Function({}, {}) }
 --: ComparedValue = OneOf(String, Number, Boolean)

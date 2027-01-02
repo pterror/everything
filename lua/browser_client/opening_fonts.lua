@@ -1,12 +1,10 @@
 -- Opens font files for pdog.viewers.font in a page: the browser draws the text with the file itself, and the computer says what is in it (pdog.font_views). pdog.opening_fonts is the one for windows.
 --
 --   opening_fonts({ fonts, file_of, address_of, specimen, picture_of, ink }) -> an Opener. fonts(told): told(the FontViews). file_of(part) -> the File that a Thing is. address_of(part): of its content, for the browser
---     specimen: of page/pdog/font_specimen.js. picture_of(svg, w, h) -> a picture. ink(): the color of text, 0xAARRGGBB
---   specimen(options) -> a Specimen: the content of the `document` element.
+--     specimen: of browser_client.browser_font_specimen. picture_of(svg, w, h) -> a picture. ink(): the color of text, 0xAARRGGBB
+--   specimen(options) -> a Specimen. specimen_font_preview: its font_preview_document_view is the content of the `document` element.
 --     address: of the file. names(codes, told): their names, as many. copy(text). set_axis(tag, value): somebody has moved its slider
---     show(face, sections): from now on, it shows this face. close(): the browser forgets the font
-local bars = require("ui.bar")
-local elements = require("ui.elements")
+--     show_font_face(face, sections): from now on, it shows this face. close_font_specimen(): the browser forgets the font
 local faces = require("font.font_face")
 local files = require("files.file")
 local font_views = require("pdog.font_views")
@@ -14,12 +12,11 @@ local font_way = require("pdog.viewers.font")
 local looks = require("ui.style_sheets")
 local pixel_images = require("draw.pixel_image")
 local results = require("results")
-local searching = require("ui.search")
 local selections = require("window.data_exchange")
 local thing = require("pdog.resource")
 
---: Specimen = { create_element = Method({ String, Boolean }, { elements.Element }), scroll_bar_state = bars.ScrollBarState, searchable_content = Optional(searching.SearchableContent), has_fixed_size = Optional(Boolean), set_text = Method({ String }, {}), set = Method({ Map(String, Number), Map(String, Number) }, {}), get_error_message = Method({}, { Optional(String) }), show = Method({ faces.FaceDescription, List(font_views.Section) }, {}), close = Method({}, {}) }
---: extends(Specimen, font_way.FontPreview)
+--: Specimen = { specimen_font_preview = font_way.FontPreview, show_font_face = Function({ faces.FaceDescription, List(font_views.Section) }, {}), close_font_specimen = Function({}, {}) }
+--: is_data_type(Specimen)
 --: ToShow = { address = String, names = Function({ List(Number), Function({ List(String) }, {}) }, {}), copy = Function({ String }, {}), set_axis = Function({ String, Number }, {}) }
 --: NewSpecimen = Function({ ToShow }, { Specimen })
 --: Options = { fonts = Function({ Function({ font_views.FontViews }, {}) }, {}), file_of = Function({ thing.Resource }, { files.File }), address_of = Function({ thing.Resource }, { String }), specimen = NewSpecimen, picture_of = Function({ String, Number, Number }, { pixel_images.PixelImage }), ink = Function({}, { Number }) }
@@ -50,11 +47,11 @@ return function(o)
 					local text = first.face
 					local worked, face_or_why = pcall(function() return faces.parse_face_description(type(text) == "string" and text or "") end)
 					if not worked then return hear(nil, face_or_why) end
-					shown:show(face_or_why, first.sections)
+					shown.show_font_face(face_or_why, first.sections)
 					hear(face_or_why, nil)
-				end, font_preview = shown, close = function()
+				end, font_preview = shown.specimen_font_preview, close = function()
 					is_closed = true
-					shown:close()
+					shown.close_font_specimen()
 				end }, nil)
 			end)
 		end)

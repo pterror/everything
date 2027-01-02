@@ -67,11 +67,13 @@ local termination_signals = require("linux.termination_signals")
 local trash = require("linux.trash")
 local time_zones = require("times.time_zones")
 local desktop_color_scheme = require("ui.desktop_color_scheme")
+local desktop_keyboard_focus_mode = require("ui.desktop_keyboard_focus_mode")
 local portal_global_shortcuts = require("keys.portal_global_shortcuts")
 local result_types = require("results")
 local desktop_reduced_motion = require("ui.desktop_reduced_motion")
 local folder = require("folders.folder")
 local window_role = require("window.window_role")
+local window_hiding_by_minimizing = require("wayland.window_hiding_by_minimizing")
 local toplevel_tag_pinning = require("wayland.toplevel_tag_pinning")
 local tree_sitter_highlighter = require("writing.tree_sitter_highlighter")
 local reconnecting_window = require("wayland.reconnecting_window")
@@ -168,7 +170,7 @@ function M.create_computer(options)
 		end
 	end
 	local home_folder_path, own_name = get_nonempty_variable("HOME") or "/", options.name
-	local own_app_folders = linux_app_folders(options.c, memory, file_functions, options.getenv, own_name)
+	local own_app_folders, lock_directory = linux_app_folders(options.c, memory, file_functions, options.getenv, own_name)
 	local get_base_folder_path, resolve_app_folder = own_app_folders.get_base_directory, own_app_folders.resolve_app_folder
 	local function find_app_folder_path(folder_name)
 		--: is(folder_name, app_folders.AppFolderKind)
@@ -328,8 +330,26 @@ function M.create_computer(options)
 		return is_running
 	end
 
+	-- A connection can outlive its window while the clipboard still has content from it.
+	local open_connections = {} --: is(open_connections, List(wayland_connection.Connection))
+	local function connect_to_wayland()
+		--: returns(Optional(wayland_connection.Connection), Optional(String))
+		local compositor_socket, connect_error = connect_to_compositor()
+		if not compositor_socket then return nil, connect_error end
+		local connection = wayland_connection(compositor_socket, descriptor_functions.close)
+		-- A window serves its connection while it waits. This serves it while other windows wait, and after its window was closed.
+		if compositor_socket.fd then socket_event_loop.watch_descriptor(compositor_socket.fd, function() connection:dispatch_while_kept_open() end) end
+		for index = #open_connections, 1, -1 do
+			local other_connection = open_connections[index]
+			if other_connection and other_connection.disconnect_reason then table.remove(open_connections, index) end
+		end
+		open_connections[#open_connections + 1] = connection
+		return connection
+	end
+	local window_hiding = window_hiding_by_minimizing.create_window_hiding_by_minimizing(connect_to_wayland, options.app_id, socket_event_loop.schedule, process_functions.now_ms)
 	local desktops = linux_desktops.connect_to_desktops({ c = options.c, memory = memory, socket_event_loop = socket_event_loop, getenv = get_nonempty_variable, files = files, is_process_alive = process_functions.is_process_alive,
-		now_ms = process_functions.now_ms, connect_to_session_bus = function() return connect_dbus("session") end, desktop_scripts_path = options.root .. "/data", log = log })
+		now_ms = process_functions.now_ms, connect_to_session_bus = function() return connect_dbus("session") end, desktop_scripts_path = options.root .. "/data", log = log,
+		window_hiding_by_minimizing = window_hiding })
 	-- The value of popup_mode_selector.
 	local popup_mode = "by_desktop"
 	local function attaches_popups_to_window()
@@ -337,6 +357,10 @@ function M.create_computer(options)
 		local other_desktop = desktops.get_other_desktop()
 		return popup_mode == "part_of_window" or popup_mode == "by_desktop" and other_desktop ~= nil and other_desktop.has_popups_above_all_windows
 	end
+
+	local keyboard_focus_mode_watch = desktop_keyboard_focus_mode.create_keyboard_focus_mode_watch(function()
+		return connect_dbus("session").service("org.freedesktop.portal.Desktop")
+	end)
 
 	local function find_wayland_window_role_error(window_role_to_check)
 		--: is(window_role_to_check, window_role.WindowRole)
@@ -368,22 +392,6 @@ function M.create_computer(options)
 	end
 
 
-	-- A connection can outlive its window while the clipboard still has content from it.
-	local open_connections = {} --: is(open_connections, List(wayland_connection.Connection))
-	local function connect_to_wayland()
-		--: returns(Optional(wayland_connection.Connection), Optional(String))
-		local compositor_socket, connect_error = connect_to_compositor()
-		if not compositor_socket then return nil, connect_error end
-		local connection = wayland_connection(compositor_socket, descriptor_functions.close)
-		-- A window serves its connection while it waits. This serves it while other windows wait, and after its window was closed.
-		if compositor_socket.fd then socket_event_loop.watch_descriptor(compositor_socket.fd, function() connection:dispatch_while_kept_open() end) end
-		for index = #open_connections, 1, -1 do
-			local other_connection = open_connections[index]
-			if other_connection and other_connection.disconnect_reason then table.remove(open_connections, index) end
-		end
-		open_connections[#open_connections + 1] = connection
-		return connection
-	end
 	local function is_serving_clipboard()
 		--: returns(Boolean)
 		local has_clipboard_content = false
@@ -428,14 +436,18 @@ function M.create_computer(options)
 		--: is(window_options, windows.WindowOptions)
 		--: is(role, Optional(window_role.WindowRole))
 		connection:wait_until_ready()
+		-- Only needed without layer-shell, but the answer has to be there when the focus leaves the window.
+		if window_options.should_request_close_on_press_outside_window then keyboard_focus_mode_watch.start_watching_keyboard_focus_mode() end
 		return window.open_window({
-			app_id = options.app_id, hyprland = desktops.get_hyprland(has_reconnected), desktop_adapter = desktops.get_other_desktop(), can_attach_popups = attaches_popups_to_window, can_read_toplevel_tags = is_pinning_extension_running, connection = connection, descriptors = descriptor_functions, memory = memory, now_ms = process_functions.now_ms, log = log,
+			keyboard_focus_mode_watch = keyboard_focus_mode_watch,
+			app_id = options.app_id, show_single_window_if_hidden_by_minimizing = window_hiding.show_window_hidden_by_minimizing, hyprland = desktops.get_hyprland(has_reconnected), desktop_adapter = desktops.get_other_desktop(), can_attach_popups = attaches_popups_to_window, can_read_toplevel_tags = is_pinning_extension_running, connection = connection, descriptors = descriptor_functions, memory = memory, now_ms = process_functions.now_ms, log = log,
 			glyph_images = glyph_cache, card = get_window_gpu_process(), create_gpu_image_buffers = options.create_wayland_gpu_image_buffers, pixel_row_blender = options.pixel_row_blender,
 			read_keymap = read_keymap,
 			load_cursor_image = cursor_theme.create_cursor_loader(create_variable_reader(cursor_variables), read_file),
 			create_input_method = function(callbacks) return create_input_method(callbacks, "WAYLAND_DISPLAY", false) end,
 		}, { title = window_options.title, width = window_options.width, height = window_options.height, min_width = window_options.min_width, min_height = window_options.min_height, compute_initial_size = window_options.compute_initial_size, constrain_size = window_options.constrain_size, session = window_options.session,
-			should_report_touch_events = window_options.should_report_touch_events, is_undecorated_and_transparent = window_options.is_undecorated_and_transparent, prefers_floating = window_options.prefers_floating }, role)
+			should_report_touch_events = window_options.should_report_touch_events, is_undecorated_and_transparent = window_options.is_undecorated_and_transparent, prefers_floating = window_options.prefers_floating,
+			should_request_close_on_press_outside_window = window_options.should_request_close_on_press_outside_window }, role)
 	end
 	--: is(open_window_on_connection, reconnecting_window.OpenWindowFunction)
 	-- Returns whether DISPLAY names a display, and there is no Wayland compositor, which has priority.
@@ -591,6 +603,7 @@ function M.create_computer(options)
 		create_app_folder = create_app_folder,
 		-- While deferred, a request to terminate the program waits.
 		set_termination_deferred = termination_signals.create_termination_signals(options.c).set_termination_deferred,
+		lock_directory_exclusively = function(directory_path) return lock_directory(directory_path, true) end,
 		find_app_folder_path = find_app_folder_path,
 		app_folders = own_app_folders,
 		replace_database_file = sqlite_library and function(source_path, target_path, on_before_rename) return require("object_store.replace_database_file")(sqlite_library, files, source_path, target_path, on_before_rename) end or nil,

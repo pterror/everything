@@ -136,7 +136,7 @@ function M.new(browser, types, sound, from)
 	local function draw()
 		clock:run_due_timers(browser.performance.now())
 		local kind, values = display().visualization_type, moving.values()
-		local node = is_stale and browser.document.querySelector("." .. M.LEVELS) or nil
+		local node = is_stale and browser.HTMLElement.of(browser.document.querySelector("." .. M.LEVELS)) or nil
 		if node then node.style.setProperty("--levels", M.shape(kind, values)) end
 		is_stale = false
 		local moves = heard ~= nil

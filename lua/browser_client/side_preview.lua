@@ -31,7 +31,8 @@ return function(o)
 		inside.setAttribute("role", "region")
 		inside.setAttribute("aria-label", "Side preview")
 		-- It only gets the focus through the person: what takes it when it opens, such as a board, gives it back.
-		local is_used, before = false, document.activeElement
+		local is_used = false
+		local before = browser.HTMLElement.of(document.activeElement) --: is(before, Optional(browsers.HTMLElement))
 		inside.listen.pointerdown(function() is_used = true end, { capture = true })
 		local gone = browser.AbortController.new()
 		document.listen.keydown(function(e) if e.key == "Tab" then is_used = true end end, { capture = true, signal = gone.signal })
@@ -62,7 +63,7 @@ return function(o)
 			if one.address == shown_at then return end
 			clear()
 			shown_at = one.address
-			if not is_used then before = document.activeElement end
+			if not is_used then before = browser.HTMLElement.of(document.activeElement) end
 			local own = number
 			local function open(own_options)
 				--: is(own_options, presentations.WindowOptions)

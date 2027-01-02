@@ -927,3 +927,72 @@ int v_report_write(const v_report_t *report, int (*before_writing)(void))
 	return report->writer_function((const unsigned char *) "report", 6, report);
 }
 int v_report_get_number(const v_report_t *report) { return report->report_number; }
+
+static unsigned char *new_counted_bytes(unsigned long count)
+{
+	unsigned char *bytes = malloc(count + !count);
+	for (unsigned long i = 0; i < count; i++) bytes[i] = i + 1;
+	alive++;
+	return bytes;
+}
+char *v_new_copy_of_text(const char *text)
+{
+	unsigned long length = __builtin_strlen(text);
+	if (!length) return 0;
+	char *copy = (char *) new_counted_bytes(length + 1);
+	for (unsigned long i = 0; i <= length; i++) copy[i] = text[i];
+	return copy;
+}
+unsigned char *v_new_bytes_with_length_output(unsigned count, unsigned long *length)
+{
+	if (!count) return 0;
+	*length = count;
+	return new_counted_bytes(count);
+}
+int v_write_new_bytes(unsigned count, unsigned char **bytes)
+{
+	if (!count) return -1;
+	*bytes = new_counted_bytes(count);
+	return count;
+}
+void v_write_new_bytes_and_length(unsigned count, unsigned char **bytes, unsigned long *length)
+{
+	if (!count) return;
+	*bytes = new_counted_bytes(count);
+	*length = count;
+}
+int v_fail_with_new_message(int fails, char **message)
+{
+	*message = fails ? v_new_copy_of_text("refused") : 0;
+	return fails != 0;
+}
+char *v_take_next_word(const char **position)
+{
+	const char *start = *position;
+	while (*start == ' ') start++;
+	const char *end = start;
+	while (*end && *end != ' ') end++;
+	*position = end;
+	if (end == start) return 0;
+	char *word = (char *) new_counted_bytes(end - start + 1);
+	for (long i = 0; i < end - start; i++) word[i] = start[i];
+	word[end - start] = 0;
+	return word;
+}
+int v_take_next_byte(const unsigned char **position, unsigned long *remaining)
+{
+	if (!*remaining) return -1;
+	--*remaining;
+	return *(*position)++;
+}
+int v_take_two_bytes(const unsigned char **position, int length)
+{
+	if (length < 2) return -1;
+	int value = (*position)[0] * 256 + (*position)[1];
+	*position += 2;
+	return value;
+}
+void v_move_past_end(const char **position)
+{
+	*position += __builtin_strlen(*position) + 1;
+}

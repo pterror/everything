@@ -491,6 +491,8 @@ return function(o)
 			end
 			announce_remote = function()
 				if remote_told or not stage then return end
+				-- By the desktop's controls: at its start after that, it's stopped rather than paused.
+				local was_stopped_by_desktop = false
 				local function set_playing(is_on)
 					--: is(is_on, Boolean)
 					--: returns()
@@ -501,12 +503,15 @@ return function(o)
 				end
 				local remote = { at = around.get_address(), name = around.resource.name, state = function()
 					local now = player
-					return { position = position(), volume = state.volume, is_muted = state.is_muted, speed = state.speed, is_playing = now ~= nil and now.is_playing }
+					local is_playing = now ~= nil and now.is_playing
+					local is_playback_stopped = not is_playing and (now ~= nil and now.has_playback_ended or was_stopped_by_desktop and position() == 0)
+					return { position = position(), volume = state.volume, is_muted = state.is_muted, speed = state.speed, is_playing = is_playing, is_playback_stopped = is_playback_stopped }
 				end, length = length, about = function()
 					local own = film
 					return own and own.metadata_tags or {}
 				end, play = function() set_playing(true) end, pause = function() set_playing(false) end, go = go_to, set_volume = function(volume) set_volume(volume, true) end,
 					stop = function()
+						was_stopped_by_desktop = true
 						set_playing(false)
 						go_to(0)
 					end } --: is(remote, one_playing.Remote)

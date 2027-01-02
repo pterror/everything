@@ -498,7 +498,7 @@ return f();
 local function f() call("a") end return f()
 == JavaScript
 const f = () => call("a");
-return f();
+f();
 == Lua
 if on then return 1 end if not on then return 2 end return 3
 == JavaScript
@@ -1106,7 +1106,7 @@ local thing function thing(on, el) if on then return el end return "b" end call(
  * @param {unknown} el
  */
 function thing(on, el) {
-	if (on !== undefined && on !== false) return el;
+	if (is_truthy_in_lua(on)) return el;
 	return "b";
 }
 call(thing(true, "a"));
@@ -1115,7 +1115,7 @@ local thing thing = function(on) return on and 1 or 2 end list[1] = thing(true)
 == JavaScript
 /** @param {unknown} on */
 function thing(on) {
-	return on !== undefined && on !== false ? 1 : 2;
+	return is_truthy_in_lua(on) ? 1 : 2;
 }
 list[0] = thing(true);
 == Lua
@@ -1630,7 +1630,7 @@ const twice = (f) => {
 	f(undefined);
 };
 twice((n) => {
-	if (n !== undefined && n !== false) {
+	if (is_truthy_in_lua(n)) {
 		call("some");
 	} else {
 		call("none");
@@ -1645,7 +1645,7 @@ const twice = (f) => {
 	f(false);
 };
 twice((n) => {
-	if (n !== undefined && n !== false) {
+	if (is_truthy_in_lua(n)) {
 		call("some");
 	} else {
 		call("none");
@@ -2024,13 +2024,14 @@ local function each(l, f) for _, v in ipairs(l) do local r = f(v) if r then call
 const each = (l, f) => {
 	for (const v of l) {
 		const r = f(v)[0];
-		if (r !== undefined && r !== false) call(r);
+		if (is_truthy_in_lua(r)) call(r);
 	}
 };
 each(["a"], (v) => [v, 1]);
 == Lua
 local function f() error("x", 0) end local worked, why = pcall(f) call(worked and "none" or why)
 == JavaScript
+/** @returns {never} */
 const f = () => {
 	throw new Error("x");
 };
@@ -2039,9 +2040,7 @@ call(worked ? "none" : why);
 == Lua
 local function f() return end local worked, a = pcall(f) if worked and a == nil then call("nothing") end
 == JavaScript
-const f = () => {
-	return;
-};
+const f = () => {};
 const [worked, a] = pcall(f);
 if (worked && a === undefined) call("nothing");
 == Lua
@@ -2811,7 +2810,6 @@ export class Box {
 	constructor(first, size) {
 		const name = first + "!";
 		this.shown = false;
-		/** @type {"large" | "box"} */
 		this.label = "box";
 		this.area = size * size;
 		if (this.area > 9) this.label = "large";

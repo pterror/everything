@@ -11,6 +11,7 @@
 --   list() -> the cards; open(number) -> a Card, or nil and why not
 --   card:buffer(bytes) -> a copy of them for the card, which never changes
 --   card:filled(size, fill) -> the same, without a copy: fill(into) writes the first `size` bytes. `into` is slow to read
+--   card:overwrite_buffer_bytes(buffer, at, size, fill) -> nil, or why not: fill(into) replaces `size` bytes of it from byte `at`
 --   card:room(size) -> memory that a picture is read into
 --   card:picture(kind, w, h): "mask", 8 bits for each pixel, which can't be
 --     drawn into, or "color", 0xAARRGGBB, or "solid": a "color" that has a depth for
@@ -369,6 +370,21 @@ return function(vk, memory, shaders, close_descriptor)
 		--: is(buffer, Buffer)
 		inside[buffer] = one
 		return buffer
+	end
+
+	-- Replaces `size` bytes of a buffer from byte `at`: fill(into) writes them. Orders that are submitted afterwards see them,
+	-- as the memory is coherent. Never waits: returns why not if an order that reads the buffer isn't done. The card's process
+	-- waits for each order before it reads the next, so there none is left.
+	function Card:overwrite_buffer_bytes(one, at, size, fill)
+		--: is(one, Buffer); is(at, Number); is(size, Number); is(fill, Function({ Bytes }, {}))
+		--: returns(Optional(String))
+		local own = inside[one]
+		if not own then error("this was given back", 2) end
+		if at < 0 or size < 0 or at + size > one.size then error("beyond the end of the buffer", 2) end
+		local ticket = own.ticket
+		if ticket and ticket:wait(0) ~= "done" then return "the card is still drawing with it" end
+		fill(own.mapped:subarray(at, size))
+		return nil
 	end
 
 	function Card:buffer(bytes)

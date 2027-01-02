@@ -572,7 +572,7 @@ return function(o)
 						gl.uniform1f(uniforms.sides, part.is_double_sided and 2 or 1)
 						gl.uniform1f(uniforms.unlit, part.is_unlit and 1 or 0)
 						local image = part.image
-						local texture = image and part.uv and now.textures[image]
+						local texture = part.uv and image and now.textures[image]
 						gl.uniform1f(uniforms.textured, texture and 1 or 0)
 						if texture then
 							gl.bindTexture(gl.TEXTURE_2D, texture)

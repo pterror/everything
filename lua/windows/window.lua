@@ -16,6 +16,7 @@ local buffer_strings = require("windows.buffer_strings")
 local data_exchange_interface = require("window.data_exchange")
 local win = require("c.win")
 local windows = require("window.window")
+--: local windows_os_window_hiding = require("windows.window_hiding")
 
 --: local NativeWindow = native_windows.NativeWindow
 --: local NativeWindowSystem = native_windows.NativeWindowSystem
@@ -141,7 +142,8 @@ function M.open(system, options, requested_role)
 	-- last_monitor: The monitor that a pinned window was on last.
 	local self = setmetatable({ system = system, options = options, queue = queue, schedule = schedule, touch_flags = touch_flags, cursor_codes = create_cursor_codes(system.c), window_role = window_role, title = options.title, native_window = nil, popups = popup_group,
 		device_width = options.width, device_height = options.height, scale = 1, logical_width = options.width, logical_height = options.height, uses_client_side_decorations = options.is_undecorated_and_transparent or false, needs_client_side_resize_edges = false, lacks_key_release_events = true, is_size_determined_by_desktop = false, can_blur = false, is_maximized = false, placement = options.session and options.session.saved_placement, pending_desktop = nil, check_position = nil, is_waiting_for_screen = false, disconnect_reason = nil, cursor_code = system.c.WIN_POINTER_ARROW,
-		is_focused = false, focused_window_number = nil, focused_text_field = nil, is_composing = false, icon_window = nil, applied_monitor_layout = nil, last_monitor = nil, input_region = nil, has_initial_size = false, is_aspect_ratio_locked = false, is_closed = false, tag = nil, pending_gaps = nil, pointer_origin = nil }, Window)
+		is_focused = false, focused_window_number = nil, focused_text_field = nil, is_composing = false, icon_window = nil, applied_monitor_layout = nil, last_monitor = nil, input_region = nil, has_initial_size = false, is_aspect_ratio_locked = false, is_closed = false, tag = nil, pending_gaps = nil, pointer_origin = nil, hideable_window = nil, is_hidden_by_hide_all = false }, Window)
+	--: is(self.hideable_window, Optional(windows_os_window_hiding.WindowsOsHideableWindow))
 	--: is(self.tag, Optional(String)); is(self.pending_gaps, Optional(windows.PinnedWindowOrigin)); is(self.pointer_origin, Optional(windows.PinnedWindowOrigin))
 	--: is(self.native_window, Optional(NativeWindow)); is(self.focused_window_number, Optional(Number)); is(self.focused_text_field, Optional(FocusedTextField)); is(self.icon_window, Optional(NativeWindow)); is(self.disconnect_reason, Optional(String))
 	--: is(self.applied_monitor_layout, Optional(String)); is(self.last_monitor, Optional(Monitor)); is(self.placement, Optional(saved_positions.WindowPlacement)); is(self.pending_desktop, Optional(String)); is(self.check_position, Optional(Function({}, {}))); is(self.input_region, Optional(List(display_lists.LogicalRect)))
@@ -169,6 +171,13 @@ function M.open(system, options, requested_role)
 	local error_message = self:create_role_window()
 	if error_message then return nil, error_message end
 	system.monitor_change_handlers[self] = function() self:handle_monitors_changed() end
+	-- The window for searching, which can show hidden windows again, is never hidden, and so isn't the one to give the keyboard back to.
+	if not options.should_request_close_on_press_outside_window then
+		local hideable_window = { set_hidden_by_hide_all = function(is_hidden) self:set_hidden_by_hide_all(is_hidden) end,
+			focus_after_showing = function() self:focus_after_showing() end } --: is(hideable_window, windows_os_window_hiding.WindowsOsHideableWindow)
+		self.hideable_window = hideable_window
+		system.window_hiding.add_hideable_window(hideable_window)
+	end
 	return self, nil
 end
 
@@ -190,6 +199,8 @@ function Window:create_role_window()
 	local native_window, error_message = native_windows(system, window_flags, nil, self.title)
 	if not native_window then return error_message or "no window" end
 	self.native_window, self.popups.root_window, self.applied_monitor_layout = native_window, native_window, nil
+	-- A hidden window that gets a new native window stays hidden.
+	if self.is_hidden_by_hide_all then c.win_window_set_hidden_by_program(native_window.win_window, 1) end
 	self.tag = window_role.discriminator == "ordinary" and tostring(native_window.window_number) or nil
 	system.window_events.set_event_handler(native_window.window_number, function(event) self:handle_native_event(event, native_window, nil) end)
 	c.win_window_pointer(native_window.win_window, self.cursor_code)
@@ -336,8 +347,29 @@ end
 -- Windows also switches to the virtual desktop of the window.
 function Window:switch_to_window()
 	--: returns()
+	-- Taking the keyboard doesn't bring back a window that "Hide all windows" hid.
+	if self.is_hidden_by_hide_all then self:set_hidden_by_hide_all(false) end
 	local native_window = self.native_window
 	if native_window then self.system.c.win_window_take_keyboard(native_window.win_window) end
+end
+
+function Window:set_hidden_by_hide_all(is_hidden)
+	--: is(is_hidden, Boolean)
+	--: returns()
+	-- Showing leaves alone a window that opened while the others were hidden.
+	if is_hidden == self.is_hidden_by_hide_all then return end
+	self.is_hidden_by_hide_all = is_hidden
+	local native_window = self.native_window
+	if not native_window then return end
+	if is_hidden then self.popups:close_all(true) end
+	self.system.c.win_window_set_hidden_by_program(native_window.win_window, is_hidden and 1 or 0)
+end
+
+function Window:focus_after_showing()
+	--: returns()
+	local native_window = self.native_window
+	-- Taking the keyboard would bring a minimized window back.
+	if native_window and native_window.show_state ~= "minimized" then self:switch_to_window() end
 end
 
 -- Takes effect with the next frame.
@@ -793,7 +825,14 @@ function Window:update_focus()
 	local is_focused = self.focused_window_number ~= nil
 	if is_focused == self.is_focused then return end
 	self.is_focused = is_focused
+	local hideable_window = self.hideable_window
+	if is_focused and hideable_window then self.system.window_hiding.note_focused_window(hideable_window) end
 	push_event(self.queue, { discriminator = "focus", is_window_focused = is_focused })
+	-- Windows tells a program nothing of presses on other windows, but the press moves the focus there. With the setting "Activate a window
+	-- by hovering over it with the mouse", the pointer moves it too, which isn't told apart here.
+	if not is_focused and self.options.should_request_close_on_press_outside_window then
+		push_event(self.queue, { discriminator = "close" })
+	end
 end
 
 -- Input and output ---------------------------------------------------------------------
@@ -948,6 +987,8 @@ function Window:close()
 	if native_window then native_window:close() end
 	self.native_window, self.popups.root_window = nil, nil
 	system.monitor_change_handlers[self] = nil
+	local hideable_window = self.hideable_window
+	if hideable_window then system.window_hiding.remove_hideable_window(hideable_window) end
 	if next(system.monitor_change_handlers) == nil then system.data_exchange.render_all_formats() end
 end
 --: extends(Window, windows.Window)

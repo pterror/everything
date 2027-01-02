@@ -1,6 +1,6 @@
 # Settings
 
-All settings are in one file, `$XDG_CONFIG_HOME/pdog/settings.toml`. Each is declared once, in `lua/pdog/settings_schema.lua`, with its name, kind,
+The settings are in `$XDG_CONFIG_HOME/pdog/settings.toml`, except those of single devices and tabs ("Layers"). Each is declared once, in `lua/pdog/settings_schema.lua`, with its name, kind,
 default and description. Types, reading, writing, the settings window and the JSON Schema come from there, so adding a setting is adding its line and
 using it. "Settings…" in the search window shows them all. Code that has to act on a change uses `follow` of `lua/pdog/settings.lua`.
 
@@ -29,9 +29,43 @@ undo = ["ctrl+z"]
 - **TOML rather than JSON:** one setting per line gives small diffs, it has comments, and adding a line doesn't change the one before. The price is long
   table names for deep settings (`[appearance.by_type.text.text_editor]`).
 
-## Layers of `appearance`
+## Layers
 
-The layers, where a later one counts more: `default`, `light` or `dark`, `by_type`, `by_path`.
+A setting can be set in several layers, and the one that counts most decides. A setting that is in no layer has its default.
+
+| Layer | Where it is stored | Name in `layer_order` |
+|---|---|---|
+| Everything | `settings.toml` | `everything` |
+| A type of file, or a single file or folder | `by_type.<type>` and `by_path."<path>"` in the document of any other layer; for the settings in `appearance`, `appearance.by_type` and `appearance.by_path` | `type`, `path` |
+| A device | `$XDG_STATE_HOME/pdog/device_settings/`: `this_device.toml`, and one file for each browser that something is shared with | `device` |
+| A tab | with the window's state | `tab` |
+| A preset | `presets.<name>` in `settings.toml` | `preset:<name>` |
+
+```toml
+layer_order = ["tab", "device", "path", "type", "everything"]
+enabled_presets = ["Presentation"]
+
+[presets.Presentation.appearance.default]
+text_scale = 1.5
+
+[by_type.picture]
+enabled_presets = ["Presentation"]
+```
+
+- **Comparing two layers:** what counts is the first name in `layer_order` that only one of them has. So with the default order above, what the device says about a path counts more than what it says in general, and both count more than what
+  `settings.toml` says about the path. Names that `layer_order` leaves out follow in the default order.
+- **`enabled_presets`** can be in every layer, also in a preset. A preset is right above the layer that turns it on, unless `layer_order` names it. `disabled_presets` turns off what layers that count less turn on.
+- **The order and the presets are settings themselves,** so they're resolved by starting with the default order, reading them with it, and repeating that with the result until it stays the same. If a result comes up again instead, they contradict each other. The settings
+  view says so, and the order reached by then is used.
+- **A change** goes to the layer that the value comes from, so that it has an effect. Without a value, it goes to the usual layer of that setting. Sorting and filtering a list is for that list only. A browser that can't change the layer changes its own instead. If the layer is a preset, the window says so ("Changed in: Preset “Presentation”").
+- **"Settings for this file or folder…"** in the menu of its window lists all values that are set for it, with the layer of each. They can be removed there or moved to another layer. It also turns presets on and off, and changes the order.
+- **Presets are only in `settings.toml`.** Turning one on for a device or a tab is stored there.
+
+Everything reads the layers through `lua/pdog/settings_cascade.lua`, and changes them through `lua/pdog/settings_editor.lua`. What a browser gets and can change is in [web.md](web.md), "Settings in the page".
+
+### In `appearance`
+
+Each document has `default`, `light` or `dark`, `by_type` and `by_path`. `light` and `dark` belong to the same layer as `default`, and count more than it.
 
 `default` as a line counts for every line of its table that isn't there, in tables whose lines are all the same kind of value: `opacity`,
 `backdrop_effects`, `minimum_text_contrast`, `window_controls` and `typing_help` (also `json_schemas.enabled_by_format`). Colors, scales and fonts have
@@ -39,7 +73,7 @@ no `default`, as one value for all of them would mean nothing.
 
 1. **Within one layer,** a line that isn't there is taken from the line that it follows, if it has one (`marking_menu` follows `menu`, `panel` follows
    `marking_menu`, `opacity.folder_item` follows `window`), and else from `default`.
-2. **Then the layers are put over each other.** So `by_type.picture.opacity.default` counts more than `default.opacity.window`: what is said of pictures
+2. **Then the layers are put over each other,** as above. So `by_type.picture.opacity.default` counts more than `default.opacity.window`: what is said of pictures
    is more specific than what is said of windows.
 
 The marking menu and panels are at least 0.9 opaque unless a line of their own says otherwise, as they have to be readable over anything.

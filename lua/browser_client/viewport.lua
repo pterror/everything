@@ -13,7 +13,7 @@ local browsers = require("web.browser")
 
 local M = {}
 
---: Port = { node = Function({}, { browsers.Element }), top = Function({}, { Number }), bottom = Function({}, { Number }), below_header = Function({}, { Number }), y = Function({}, { Number }), to = Function({ Number }, {}), by = Function({ Number }, {}), uncover = Function({ browsers.Element }, {}), hold_still = Function({ Boolean }, { Function({}, {}) }) }
+--: Port = { node = Function({}, { browsers.HTMLElement }), top = Function({}, { Number }), bottom = Function({}, { Number }), below_header = Function({}, { Number }), y = Function({}, { Number }), to = Function({ Number }, {}), by = Function({ Number }, {}), uncover = Function({ browsers.Element }, {}), hold_still = Function({ Boolean }, { Function({}, {}) }) }
 
 -- How long nobody scrolls before the room above goes, as the page is scrolled for that (ms).
 local RESTS = 150
@@ -21,7 +21,7 @@ local RESTS = 150
 local abs, max, min = math.abs, math.max, math.min
 
 function M.new(browser, root, signal)
-	--: is(browser, browsers.Window); is(root, browsers.Element); is(signal, browsers.AbortSignal)
+	--: is(browser, browsers.Window); is(root, browsers.HTMLElement); is(signal, browsers.AbortSignal)
 	--: returns(Port)
 	local document = browser.document
 	-- The room before and after the main part (CSS pixels).
@@ -29,7 +29,7 @@ function M.new(browser, root, signal)
 
 	-- Whether that is the root is up to the style sheet, which can say otherwise later.
 	local function node()
-		--: returns(browsers.Element)
+		--: returns(browsers.HTMLElement)
 		return root ~= document.body and browser.getComputedStyle(root).overflowY ~= "visible" and root or document.documentElement
 	end
 	local function top()
@@ -52,15 +52,15 @@ function M.new(browser, root, signal)
 		local header = root.querySelector(":scope > header")
 		return header and header.getBoundingClientRect().height or 0
 	end
-	local function main_part() return root.querySelector(":scope > :is(main, section)") end
+	local function main_part() return browser.HTMLElement.of(root.querySelector(":scope > :is(main, section)")) end
 	local function set_room(main, before, after)
-		--: is(main, browsers.Element); is(before, Number); is(after, Number)
+		--: is(main, browsers.HTMLElement); is(before, Number); is(after, Number)
 		--: returns()
 		main.style.marginBlock = (before ~= 0 or after ~= 0) and before .. "px " .. after .. "px" or ""
 	end
 	-- The page's, without the room.
 	local function height_of(main)
-		--: is(main, browsers.Element)
+		--: is(main, browsers.HTMLElement)
 		--: returns(Number)
 		local style = browser.getComputedStyle(root)
 		return main.getBoundingClientRect().bottom - top() + y() - over + browser.parseFloat(style.paddingBottom) + browser.parseFloat(style.borderBottomWidth)

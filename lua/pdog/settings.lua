@@ -1,15 +1,16 @@
--- The person's settings: one file, settings.toml, which nothing else reads or writes. docs/settings.md says what is in it. It's read again whenever it changes. Changes made in the program apply immediately. They're written after a pause
+-- The person's settings in one file, such as settings.toml, which nothing else reads or writes. pdog.layered_settings puts several of them together. docs/settings.md says what is in it. It's read again whenever it changes. Changes made in the program apply immediately. They're written after a pause
 -- (SAVE_MS), or when the window with the settings is saved or closed. Only the affected lines are edited.
 --
---   settings.new({ description, read, write, problem, told, now_ms, wake }) -> Settings
---     description: what can be in it, for the window that shows it
+--   settings.new({ file_name, description, read, write, problem, told, now_ms, wake }) -> Settings
+--     file_name: for messages; nil: settings.toml. description: what can be in it, for the window that shows it
 --     read() -> the file's bytes, or nil. write(bytes, done): done(ok, why); from then on, read() gives these bytes, unless it failed. Before: not
 --     problem() -> why the file can't be written, or nil. told(why): the file can't be read, so the previous settings stay, or it contains invalid values, which are ignored
 --   Settings:
 --     now() -> pdog.settings_schema' Settings: the same table until they change
 --     follow(f) -> stop: f(now()), now and after any change. It gives back what it can't use, for the person
 --     fields(): as they are in the file. is_readable(): whether the file can be read now. If not, now() has the settings from before, or none at the start
---     change(changes) -> why it isn't possible, or nil. They're made with those of now(), such as { now().desktop.accept_drops_on_desktop.to(true) }
+--     find_change_error(changes) -> why change(changes) isn't possible, or nil. Nothing is changed
+--     change(changes) -> why it isn't possible, or nil. All of them are made or none. They're made with those of now(), such as { now().desktop.accept_drops_on_desktop.to(true) }
 --     again(): the file may have changed
 --     applied: for the window that shows the file (pdog.viewer)
 --     flush(): writes pending changes
@@ -33,9 +34,48 @@ local M = {}
 --: local Json = json.Json
 --: Fields = Map(String, Json)
 --: Take = Function({ declared_settings.Settings }, { List(String) })
---: Options = { description = descriptions.Description, read = Function({}, { Optional(String) }), write = Function({ String, Function({ Boolean, String }, {}) }, {}), problem = Function({}, { Optional(String) }), told = Function({ String }, {}), now_ms = Function({}, { Number }), wake = Function({ Function({}, {}), Optional(Number) }, {}) }
+--: Options = { settings_file_name = Optional(String), description = descriptions.Description, read = Function({}, { Optional(String) }), write = Function({ String, Function({ Boolean, String }, {}) }, {}), problem = Function({}, { Optional(String) }), told = Function({ String }, {}), now_ms = Function({}, { Number }), wake = Function({ Function({}, {}), Optional(Number) }, {}) }
 --: is_data_type(Options)
---: Settings = { now = Function({}, { declared_settings.Settings }), follow = Function({ Take }, { Function({}, {}) }), fields = Function({}, { Fields }), is_readable = Function({}, { Boolean }), change = Function({ List(declared.Change) }, { Optional(String) }), again = Function({}, {}), applied = way.Applied, flush = Function({}, {}), out = Function({}, { Optional(Json) }), restore = Function({ Json }, {}), changed = Function({ Function({}, {}) }, {}) }
+local Settings = {} --: is_interface(Settings)
+function Settings.now()
+	--: returns(declared_settings.Settings)
+end
+function Settings.follow(take_settings)
+	--: is(take_settings, Take)
+	--: returns(Function({}, {}))
+end
+function Settings.fields()
+	--: returns(Fields)
+end
+function Settings.is_readable()
+	--: returns(Boolean)
+end
+function Settings.find_change_error(changes)
+	--: is(changes, List(declared.Change))
+	--: returns(Optional(String))
+end
+function Settings.change(changes)
+	--: is(changes, List(declared.Change))
+	--: returns(Optional(String))
+end
+function Settings.again()
+	--: returns()
+end
+Settings.applied = {} --: is_interface_field(Settings.applied, way.Applied)
+function Settings.flush()
+	--: returns()
+end
+function Settings.out()
+	--: returns(Optional(Json))
+end
+function Settings.restore(unsaved_changes)
+	--: is(unsaved_changes, Json)
+	--: returns()
+end
+function Settings.changed(on_unsaved_changes_changed)
+	--: is(on_unsaved_changes_changed, Function({}, {}))
+	--: returns()
+end
 -- added: the value is what was there with these at the end, so the list keeps its comments.
 --: Change = { names = List(String), value = Optional(Json), added = Optional(List(Json)) }
 
@@ -137,6 +177,7 @@ end
 function M.new(o)
 	--: is(o, Options)
 	--: returns(Settings)
+	local file_name = o.settings_file_name or M.NAME
 	-- given: the file's content, "" if there is none. held: the newer content that isn't written yet. shown: the window that shows the file, whose text applies while it's open.
 	local given, held, shown, changed = nil, nil, nil, nil
 	--: is(given, Optional(String)); is(held, Optional(String)); is(shown, Optional(way.Shown)); is(changed, Optional(Function({}, {})))
@@ -148,7 +189,7 @@ function M.new(o)
 	local function tell_ignored(faults)
 		--: is(faults, List(String))
 		--: returns()
-		if #faults > 0 then o.told("Error in " .. M.NAME .. ": " .. table.concat(faults, "; ") .. ".") end
+		if #faults > 0 then o.told("Error in " .. file_name .. ": " .. table.concat(faults, "; ") .. ".") end
 	end
 	-- is_told: whether to tell the user about problems.
 	local function apply(is_told)
@@ -156,7 +197,7 @@ function M.new(o)
 		--: returns()
 		local new, why = data_value.read(spoken, text_now())
 		if not new then
-			if is_told then o.told("Can't read " .. M.NAME .. " (settings unchanged): " .. tostring(why)) end
+			if is_told then o.told("Can't read " .. file_name .. " (settings unchanged): " .. tostring(why)) end
 			return
 		end
 		local faults = {} --: is(faults, List(String))
@@ -186,7 +227,7 @@ function M.new(o)
 			local joined, both = setting.join(spoken, before, mine, text)
 			if joined then held = joined ~= text and joined or nil end
 			local first = both[1]
-			if first then o.told(M.NAME .. " was also changed by another app. Your change to “" .. table.concat(first.names, ".") .. "” is kept.") end
+			if first then o.told(file_name .. " was also changed by another app. Your change to “" .. table.concat(first.names, ".") .. "” is kept.") end
 			tell()
 		end
 		apply(not shown)
@@ -207,7 +248,7 @@ function M.new(o)
 		again()
 		local text = held
 		if not text then return end
-		if not is_readable(given or "") then return not_saved("Can't read " .. M.NAME .. ": your changes aren't saved.") end
+		if not is_readable(given or "") then return not_saved("Can't read " .. file_name .. ": your changes aren't saved.") end
 		is_writing, given, base, held = true, text, text, nil
 		o.write(text, function(ok, why)
 			is_writing = false
@@ -232,16 +273,18 @@ function M.new(o)
 		tell()
 		o.wake(flush, o.now_ms() + SAVE_MS)
 	end
-	local function write(all)
-		--: is(all, List(Change))
-		--: returns(Optional(String))
-		local text = text_now()
+	local function text_after_changes(changes)
+		--: is(changes, List(declared.Change))
+		--: returns(Optional(String), Optional(String))
+		local all, text = {}, text_now() --: is(all, List(Change))
+		for _, one in ipairs(changes) do
+			local before = declared.find_value(fields, one.names)
+			-- What isn't there can't be taken out.
+			if one.value ~= nil or before ~= nil then all[#all + 1] = { names = one.names, value = one.value, added = added(before, one.value) } end
+		end
 		local _, no = data_value.read(spoken, text)
-		if no then return "Can't read " .. M.NAME .. ": " .. no end
-		local new, why = changed_text(text, all)
-		if not new then return why end
-		if new ~= text then hold(new) end
-		return nil
+		if no then return nil, "Can't read " .. file_name .. ": " .. no end
+		return changed_text(text, all)
 	end
 	local applied = { description = o.description, problem = o.problem, open = function(window)
 		--: is(window, way.Shown)
@@ -284,14 +327,14 @@ function M.new(o)
 		takers[#takers + 1] = take
 		tell_ignored(take(now))
 		return function() for i, one in ipairs(takers) do if one == take then table.remove(takers, i) break end end end
-	end, fields = function() return fields end, is_readable = function() return is_readable(text_now()) end, change = function(changes)
-		local all = {} --: is(all, List(Change))
-		for _, one in ipairs(changes) do
-			local before = declared.find_value(fields, one.names)
-			-- What isn't there can't be taken out.
-			if one.value ~= nil or before ~= nil then all[#all + 1] = { names = one.names, value = one.value, added = added(before, one.value) } end
-		end
-		return write(all)
+	end, fields = function() return fields end, is_readable = function() return is_readable(text_now()) end, find_change_error = function(changes)
+		local _, why = text_after_changes(changes)
+		return why
+	end, change = function(changes)
+		local new, why = text_after_changes(changes)
+		if not new then return why end
+		if new ~= text_now() then hold(new) end
+		return nil
 	end,
 		again = again, applied = applied, flush = flush, changed = function(f) changed = f end, out = function()
 			return held and object({ held = held, base = base }) or nil
@@ -305,5 +348,11 @@ function M.new(o)
 			if held then o.wake(flush, o.now_ms() + SAVE_MS) end
 		end }
 end
+
+M.Settings = Settings
+--: SettingsForEverythingDependency = { settings_for_everything = Settings }
+--: is_data_type(SettingsForEverythingDependency)
+--: SettingsOfDeviceDependency = { settings_of_device = Settings }
+--: is_data_type(SettingsOfDeviceDependency)
 
 return M

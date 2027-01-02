@@ -24,7 +24,7 @@ local M = {}
 
 local WIDE, HIGH = 520, 680
 local OTHER = "other"
-local VIEW, CHANGE = "view", "change"
+local VIEW, CHANGE, CHANGE_WITH_SETTINGS = "view", "change", "change with settings"
 
 --: Names = Map(String, String)
 local function source(keys, names)
@@ -48,7 +48,7 @@ function M.open(o, path)
 	--: returns(Optional(String))
 	local sharing, kept, name = o.sharing, keeping.new(nil), path:match("([^/]+)/*$") or path
 	-- What a link was made for, so that it's replaced by another when that changes.
-	local base, view, made_for, trouble, opened, is_over, can_change = nil, nil, nil, nil, nil, false, false
+	local base, view, made_for, trouble, opened, is_over, can_change, can_change_settings = nil, nil, nil, nil, nil, false, false, false
 	--: is(base, Optional(String)); is(view, Optional(connecting.DeviceConnectionView)); is(made_for, Optional(String)); is(trouble, Optional(String)); is(opened, Optional(ui_windows.WindowContentHandle))
 	local noted = sharing.changes
 	local function change(with)
@@ -66,17 +66,17 @@ function M.open(o, path)
 		for _, one in ipairs(bases) do if one == base then at = one end end
 		base = at
 		local settings, whole = sharing.settings(), name .. (o.is_folder(path) and "” and everything in it" or "”")
-		local changes = sharings.may_change(settings, sharings.serialize_share_grant(path, can_change), sharings.is_private(at))
-		local own = handing.cookie_name .. tostring(handing) .. " " .. at .. (can_change and " change" or "")
+		local changes = sharings.may_change(settings, sharings.serialize_share_grant(path, can_change, can_change_settings), sharings.is_private(at))
+		local own = handing.cookie_name .. tostring(handing) .. " " .. at .. (can_change and " change" or "") .. (can_change_settings and " settings" or "")
 		if made_for ~= own then
 			made_for = own
-			view = connecting.new({ hosted_site = handing, create_custom_invitation_link = function() return handing:create_invitation_link(sharings.serialize_share_grant(path, can_change), at) end, describe_access = function(device)
+			view = connecting.new({ hosted_site = handing, create_custom_invitation_link = function() return handing:create_invitation_link(sharings.serialize_share_grant(path, can_change, can_change_settings), at) end, describe_access = function(device)
 				local gives = device.granted_access or ""
 				local its = sharings.path_from_share_grant(gives)
 				if not its then return "Nothing" end
 				local now = sharing.settings()
-				return o.shown(its) .. (sharings.may_change(now, gives, device.is_connection_private) and ", can view and change it" or sharings.wants_change(gives) and ", can only view it (connection not encrypted)" or ", can only view it")
-			end, access_description = changes and ("The device can view and change “%s: save, add, rename, move and trash files."):format(whole) or ("The device can view “%s. It can't change anything."):format(whole), copy_to_clipboard = function(text) o.windows:copy_text(text) end, timers = kept:get_timer_queue(), memory = o.memory })
+				return o.shown(its) .. (sharings.may_change(now, gives, device.is_connection_private) and (sharings.may_change_settings(now, gives, device.is_connection_private) and ", can view and change it and this computer's settings" or ", can view and change it") or sharings.wants_change(gives) and ", can only view it (connection not encrypted)" or ", can only view it")
+			end, access_description = changes and ("The device can view and change “%s: save, add, rename, move and trash files."):format(whole) .. (can_change_settings and " What it changes in the appearance and the other settings of the page can apply on this computer too." or " Settings that it changes only apply to the device itself.") or ("The device can view “%s. It can't change anything but its own settings."):format(whole), copy_to_clipboard = function(text) o.windows:copy_text(text) end, timers = kept:get_timer_queue(), memory = o.memory })
 		end
 		return view
 	end
@@ -107,6 +107,8 @@ function M.open(o, path)
 		end
 		local problem = trouble or sharing.problem()
 		if problem then children[#children + 1] = { discriminator = "text", key = "problem", text = problem, live_region_politeness = "alert" } end
+		local changed_layer_description = sharing.get_description_of_changed_layer()
+		if changed_layer_description then children[#children + 1] = { discriminator = "text", key = "changed layer", text = "Changed in: " .. changed_layer_description, live_region_politeness = "status" } end
 		local handing = sharing.handing()
 		for i, one in ipairs(handing and handing.error_messages or {}) do children[#children + 1] = { discriminator = "text", key = "trouble " .. i, text = one } end
 		children[#children + 1] = { discriminator = "group", key = "switch", style_rule = look.actions, children = {
@@ -118,8 +120,8 @@ function M.open(o, path)
 		local own = view_now(bases)
 		if own then
 			children[#children + 1] = { discriminator = "text", key = "can", text = "What the next device can do:" }
-			children[#children + 1] = { discriminator = "one_of", key = "change", accessible_name = "What the next device can do", style_rule = look.choice, item_source = source({ VIEW, CHANGE }, { [VIEW] = "View", [CHANGE] = "View and change" }), selected_key = can_change and CHANGE or VIEW, set_selected_key = function(to)
-				can_change = to == CHANGE
+			children[#children + 1] = { discriminator = "one_of", key = "change", accessible_name = "What the next device can do", style_rule = look.choice, item_source = source({ VIEW, CHANGE, CHANGE_WITH_SETTINGS }, { [VIEW] = "View", [CHANGE] = "View and change", [CHANGE_WITH_SETTINGS] = "View and change files and settings" }), selected_key = can_change_settings and CHANGE_WITH_SETTINGS or can_change and CHANGE or VIEW, set_selected_key = function(to)
+				can_change, can_change_settings = to ~= VIEW, to == CHANGE_WITH_SETTINGS
 				noted:record_change("sharing")
 			end }
 			if #bases > 1 or can_change then

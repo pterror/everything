@@ -30,6 +30,7 @@ local things = require("ui.page_description")
 local tiled = require("browser_client.image_tiles")
 local transfer = require("browser_client.data_transfer")
 local ways = require("pdog.viewer")
+--: local window_states = require("pdog.window_states")
 
 local M = {}
 
@@ -89,7 +90,24 @@ function M.new(browser, bridge, shared)
 	local own_sheet = browser.CSSStyleSheet.new()
 	own_sheet.replaceSync(styles.CSS)
 	document.adoptedStyleSheets.push(own_sheet)
-	local desk = desks.new(browser, shared.activated)
+	-- The states for which the settings can have another appearance. In a page, a window takes nothing away from the ones below it.
+	local window_state_changes, window_state_by_window_id = changes.create_change_log(), {} --: is(window_state_by_window_id, Map(String, window_states.State))
+	local desk = desks.new(browser, shared.activated, function(window_overlap)
+		--: is(window_overlap, desks.WindowOverlap)
+		local id, names = window_overlap.window_id, {} --: is(names, List(String))
+		if window_overlap.is_inactive then names[#names + 1] = "unfocused" end
+		if window_overlap.is_over_another_window then names[#names + 1] = "over_window" end
+		local key, known_state = table.concat(names, " "), window_state_by_window_id[id]
+		if (known_state and known_state.key or "") == key then return end
+		window_state_by_window_id[id] = { names = names, is_unfocused = window_overlap.is_inactive, is_over = window_overlap.is_over_another_window, holes = {}, key = key }
+		window_state_changes:record_change(id)
+	end)
+	local function get_window_state(id)
+		--: is(id, String)
+		--: returns(window_states.State)
+		window_state_changes:record_read(id)
+		return window_state_by_window_id[id] or { names = {}, is_unfocused = false, is_over = false, holes = {}, key = "" }
+	end
 	local bar, put_backdrop = bars.new(bridge.picture_of), backdrops.new(browser)
 	-- copied: what was copied here last, as long as nothing else was. Browsers only tell what is on the clipboard when somebody pastes with their own keys or menu. pasted: what is being pasted right now.
 	local copied = nil --: is(copied, Optional(selections.DataSource))
@@ -162,9 +180,9 @@ function M.new(browser, bridge, shared)
 			--: is(which, Optional(String))
 			--: returns()
 			chooser = which
-			local button = nil --: is(button, Optional(browsers.Element))
+			local button = nil --: is(button, Optional(browsers.HTMLElement))
 			-- As ui.markup writes the key into an id.
-			if which then button = root.querySelector('[id$="/' .. ("chooser " .. which):gsub(" ", "+") .. '"]') end
+			if which then button = browser.HTMLElement.of(root.querySelector('[id$="/' .. ("chooser " .. which):gsub(" ", "+") .. '"]')) end
 			if button then
 				local box = button.getBoundingClientRect()
 				root.style.setProperty("--panel-x", pixels(box.left))
@@ -245,7 +263,7 @@ function M.new(browser, bridge, shared)
 				if field:is_multiline() then difference = bridge.difference(field) end
 				if difference then
 					side = bars.changes(difference, function(line)
-						local node = root.querySelector("main > textarea, section > textarea")
+						local node = browser.HTMLElement.of(root.querySelector("main > textarea, section > textarea"))
 						if node then bridge.show_line(node, line) end
 					end, rule)
 				end
@@ -262,9 +280,9 @@ function M.new(browser, bridge, shared)
 		local function fit()
 			local row = document.getElementById(prefix .. "bar/" .. bars.BUTTONS)
 			if not row then return end
-			local all, width = {}, row.clientWidth --: is(all, List(browsers.Element))
+			local all, width = {}, row.clientWidth --: is(all, List(browsers.HTMLElement))
 			for i = 0, row.children.length - 1 do
-				local one = row.children.item(i)
+				local one = browser.HTMLElement.of(row.children.item(i))
 				if one then all[#all + 1] = one end
 			end
 			local function state()
@@ -276,7 +294,7 @@ function M.new(browser, bridge, shared)
 			if state() == fitted then return end
 			for _, one in ipairs(all) do one.style.removeProperty("display") end
 			-- Those with a sign aren't as high as those with a text.
-			local first, over = all[1], {} --: is(over, List(browsers.Element))
+			local first, over = all[1], {} --: is(over, List(browsers.HTMLElement))
 			local below = first and first.offsetTop + first.offsetHeight or 0
 			for _, one in ipairs(all) do if one.offsetTop >= below then over[#over + 1] = one end end
 			for _, one in ipairs(over) do one.style.setProperty("display", "none") end
@@ -605,7 +623,7 @@ function M.new(browser, bridge, shared)
 			local x, y = inside(e.clientX, e.clientY)
 			if options.press("item:middle", false, { pointer_x = x, pointer_y = y, is_button_pressed = false }) then e.preventDefault() end
 		end, { signal = signal })
-		return { replace = replace, open_tab = not docked and open_beside or nil, come = not docked and come or nil, is_active_tab = function() return docked ~= nil or entry.root == root end, close = docked and docked.close or close_it, forget = function() end, switch_to_window = function() desk.activate(id) end, request_activation = function() desk.activate(id) end, set_title = function(now)
+		return { state = function() return get_window_state(id) end, replace = replace, open_tab = not docked and open_beside or nil, come = not docked and come or nil, is_active_tab = function() return docked ~= nil or entry.root == root end, close = docked and docked.close or close_it, forget = function() end, switch_to_window = function() desk.activate(id) end, request_activation = function() desk.activate(id) end, set_title = function(now)
 			title = now
 			root.setAttribute("aria-label", title)
 		end, size = function()

@@ -18,6 +18,7 @@
 --     follow(hear) -> stop(). hear(moves): each a Move: key; from: where it was, to: where it is now; to nil: something else has its path now, so it has none
 --     hold(keys): these are kept by something that lasts. sweep(): all others are forgotten if nothing has asked for them for KEEP_DAYS; to be called once all who hold have said so
 --     count() -> how many are kept, and in how many folders they're followed. settle(): writes what isn't written yet
+--     serialize_persistent_reference_records() -> the content of the file that they are kept in
 --   kept_on_disk.PREFIX: what every key begins with, and no address does
 --
 -- An identifier is who made it and an item of that maker: the maker's identifier (16 random bytes, of one line of writing and not of the hardware) is in the file once, and each
@@ -69,6 +70,7 @@ local M = {}
 --:   sweep = Function({}, {}),
 --:   count = Function({}, { Number, Number }),
 --:   settle = Function({}, {}),
+--:   serialize_persistent_reference_records = Function({}, { String }),
 --: }
 
 M.PREFIX = "kept/"
@@ -105,8 +107,8 @@ function M.new(o)
 	local fails, hints = {}, {} --: is(fails, Map(String, { count = Number, until_ms = Number })); is(hints, Map(String, String))
 	local look = function(_) end --: is(look, Function({ Record }, {}))
 
-	local function write()
-		is_due = false
+	local function serialize_persistent_reference_records()
+		--: returns(String)
 		local items = {} --: is(items, List(Json))
 		for _, one in pairs(by_id) do
 			local was = {} --: is(was, List(Json))
@@ -114,7 +116,11 @@ function M.new(o)
 			items[#items + 1] = { discriminator = "object", fields = { id = one.id, path = one.path, token = one.token, state = one.state, used = one.used, was = { discriminator = "list", items = was } } }
 		end
 		local all = { discriminator = "object", fields = { version = 1, maker = maker, records = { discriminator = "list", items = items } } } --: is(all, Json)
-		o.write(json.serialize_surrogateescape(all))
+		return json.serialize_surrogateescape(all)
+	end
+	local function write()
+		is_due = false
+		o.write(serialize_persistent_reference_records())
 	end
 	local function changed()
 		if is_due then return end
@@ -526,7 +532,7 @@ function M.new(o)
 		local count = 0
 		for _ in pairs(by_id) do count = count + 1 end
 		return count, followed
-	end, settle = function() if is_due then write() end end } --: is(own, Kept)
+	end, settle = function() if is_due then write() end end, serialize_persistent_reference_records = serialize_persistent_reference_records } --: is(own, Kept)
 	return own
 end
 

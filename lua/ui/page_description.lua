@@ -9,6 +9,7 @@ local list_boxes = require("ui.list")
 local style_sheets = require("ui.style_sheets")
 local zoomable_planes = require("ui.zoomable_plane")
 local toolbar = require("ui.toolbar")
+--: local syntax_highlighter = require("writing.syntax_highlighter")
 
 local M = {}
 
@@ -25,11 +26,13 @@ local M = {}
 --: }
 -- live_region_politeness: screen readers announce changes, for "status" when convenient, and for "alert" immediately, which is for errors.
 -- For "status", the element must already exist with the text "" before there is a message.
+-- live_highlighting: colors the text. Only pages use it, for the text of a field that can't be changed.
 -- progress: from 0 to 1. The text is then a progress bar with accessible_name as its name and `text` as its value. font_family: as in
 -- FieldElement.
 --: TextElement = {
 --:   discriminator = "text", key = String, style_rule = Optional(style_sheets.StyleRule), state_names = Optional(List(String)), text = String,
 --:   font_family = Optional(String), live_region_politeness = Optional(String), accessible_name = Optional(String), progress = Optional(Number),
+--:   live_highlighting = Optional(syntax_highlighter.HighlightingSession),
 --: }
 -- alternative_text: "" if the picture adds nothing to the text around it.
 --: PictureElement = {

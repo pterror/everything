@@ -374,6 +374,97 @@ local function with_keyboard(opts)
 	end, kb
 end
 
+function T.a_press_beside_a_window_arrives_on_surfaces_that_cover_the_screens()
+	local comp = compositor.new({ globals = { zwlr_layer_shell_v1 = 4, wl_output = 4, wl_seat = 8 } })
+	local win = comp:open({ should_request_close_on_press_outside_window = true })
+	comp:event(comp:id("wl_seat"), 0, u32(1))
+	win:poll(0)
+	local covering_surface_id, window_surface_id
+	for _, request in ipairs(comp.requests) do
+		if request.interface == "zwlr_layer_shell_v1" and request.opcode == 0 then
+			local surface_id, output_id = read_u32(request.payload, 4), read_u32(request.payload, 8)
+			if output_id == 0 then window_surface_id = surface_id else covering_surface_id = surface_id end
+		end
+	end
+	assert(covering_surface_id and window_surface_id, "a layer surface for the window and one for the screen")
+	local pointer_id = comp:id("wl_pointer")
+	local function click_on(surface_id)
+		comp:event(pointer_id, 0, u32(1) .. u32(surface_id) .. fixed(5) .. fixed(5)) -- enter
+		comp:click_left_pointer_button()
+		local events = win:poll(-1)
+		comp:event(pointer_id, 1, u32(4) .. u32(surface_id)) -- leave
+		comp:event(pointer_id, 5)
+		win:poll(0)
+		return events
+	end
+	local events_beside_window = click_on(covering_surface_id)
+	assert(pick(events_beside_window, "close"), "asked to close")
+	eq(pick(events_beside_window, "pointer_button"), nil)
+	local events_on_window = click_on(window_surface_id)
+	assert(pick(events_on_window, "pointer_button"), "a press on the window")
+	eq(pick(events_on_window, "close"), nil)
+	win:close()
+	eq(comp.objects[covering_surface_id], nil, "nothing covers the screen afterwards")
+end
+
+function T.on_hyprland_a_focus_grab_closes_the_ordinary_window_on_a_press_beside_it()
+	local comp = compositor.new({ globals = { hyprland_focus_grab_manager_v1 = 1, zwlr_layer_shell_v1 = 4, wl_seat = 8 } })
+	local win = comp:open({ should_request_close_on_press_outside_window = true })
+	comp:event(comp:id("wl_seat"), 0, u32(1))
+	win:poll(0)
+	draw(win)
+	win:poll(0)
+	eq(comp:find("zwlr_layer_shell_v1", 0), nil, "an ordinary window, which Hyprland decorates")
+	local focus_grab_object_id, window_surface_id = comp:id("hyprland_focus_grab_v1"), comp:id("wl_surface")
+	eq(read_u32(comp:find("hyprland_focus_grab_v1", 0).payload, 0), window_surface_id)
+	assert(comp:find("hyprland_focus_grab_v1", 2), "the grab is committed")
+	local pointer_id = comp:id("wl_pointer")
+	local function click_at(x, y)
+		comp:event(pointer_id, 2, u32(1) .. fixed(x) .. fixed(y)) -- motion
+		comp:click_left_pointer_button()
+		return win:poll(-1)
+	end
+	comp:event(pointer_id, 0, u32(1) .. u32(window_surface_id) .. fixed(5) .. fixed(5)) -- enter
+	assert(pick(click_at(5, 5), "pointer_button"), "a press on the window")
+	local events_of_press_beside_window = click_at(-20, 5)
+	for _, event in ipairs(events_of_press_beside_window) do assert(not (event.discriminator == "pointer_button" and event.is_pressed)) end
+	eq(pick(events_of_press_beside_window, "close"), nil, "Hyprland says so by clearing the grab")
+
+	-- A popup with a grab takes over from the focus grab.
+	click_at(5, 5)
+	local popup = assert(win:open_popup({ anchor_rect = { x = 1, y = 1, width = 5, height = 5 }, device_width = 20, device_height = 20,
+		anchor = "bottom", gravity = "bottom", has_grab = true }))
+	comp:event(focus_grab_object_id, 0) -- cleared
+	eq(pick(win:poll(-1), "close"), nil)
+	popup:close()
+	local request_count = #comp.requests
+	win:poll(0)
+	local was_surface_added_again = false
+	for i = request_count + 1, #comp.requests do
+		local request = comp.requests[i]
+		was_surface_added_again = was_surface_added_again or request.interface == "hyprland_focus_grab_v1" and request.opcode == 0
+	end
+	assert(was_surface_added_again, "the grab starts again")
+
+	comp:event(focus_grab_object_id, 0) -- cleared
+	assert(pick(win:poll(-1), "close"), "asked to close")
+	win:close()
+	eq(comp.objects[focus_grab_object_id], nil)
+end
+
+-- As on GNOME, which has no layer shell: the loss of the keyboard stands for the press, if only a press can move the focus.
+function T.without_layer_shell_losing_the_keyboard_counts_as_a_press_beside_the_window()
+	for _, does_focus_move_only_on_press in ipairs({ true, false }) do
+		local comp, win, _, keyboard_id = with_keyboard({ should_request_close_on_press_outside_window = true,
+			keyboard_focus_mode_watch = { does_keyboard_focus_move_only_on_press = function() return does_focus_move_only_on_press end } })
+		comp:event(keyboard_id, 2, u32(5) .. u32(comp:id("wl_surface"))) -- leave
+		local events = win:poll(-1)
+		eq(pick(events, "focus").is_window_focused, false)
+		eq(pick(events, "close") ~= nil, does_focus_move_only_on_press)
+		win:close()
+	end
+end
+
 function T.keys_and_modifiers()
 	local comp, win, key, kb = with_keyboard()
 	key(38, true)

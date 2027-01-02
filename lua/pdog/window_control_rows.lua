@@ -1,10 +1,11 @@
--- The rows of controls beside the windows that show one type of file. The main row is the same for all of those windows. The row of suggested actions goes by what each window shows.
+-- The rows of controls beside a window. The main row is a setting, so it can be different for a tab or a file. The row of suggested actions goes by what each window shows.
 --: local action_suggesters = require("actions.action_suggester")
 --: local action_use_history_erasers = require("actions.action_use_history_eraser")
 --: local control_arrangement_editors = require("controls.control_arrangement_editor")
 --: local folder_action_suggesters = require("actions.folder_action_suggester")
 --: local json = require("web.json")
 --: local recently_used_actions = require("actions.recently_used_actions")
+--: local settings_editors = require("pdog.settings_editor")
 --: local user_interface_control_sources = require("controls.user_interface_control_source")
 
 -- What the suggestions for one window go by. can_window_offer_action(id): false where the window can't offer the action now, or has another button for it.
@@ -14,14 +15,20 @@
 --: SuggestedActionRow = { suggested_action_control_source = user_interface_control_sources.UserInterfaceControlSource, window_action_suggester = action_suggesters.ActionSuggester, max_shown_suggested_action_count = Number }
 
 -- create_window_action_use_recorder(read_open_folder_address): the recorder for the actions used in a window.
--- action_use_history_eraser: deletes all that the suggestions were learned from.
 --: WindowControlRows = {
 --:   main_row_control_source = user_interface_control_sources.UserInterfaceControlSource, main_row_arrangement_editor = control_arrangement_editors.ControlArrangementEditor,
 --:   create_suggested_action_row = Function({ ActionSuggestionWindow }, { SuggestedActionRow }),
 --:   create_window_action_use_recorder = Function({ Function({}, { Optional(String) }) }, { recently_used_actions.ActionUseRecorder }),
---:   action_use_history_eraser = action_use_history_erasers.ActionUseHistoryEraser,
 --: }
 --: is_data_type(WindowControlRows)
+-- Creates the rows of the windows that show one type of file. create_rows_of_window(read_settings_subject): read_settings_subject(): what the window shows now. report_tab_settings_change: called when the settings of any tab have changed.
+-- action_use_history_eraser: deletes all that the suggestions were learned from.
+--: WindowControlRowsOfFileType = {
+--:   create_rows_of_window = Function({ Function({}, { settings_editors.SettingsSubject }) }, { WindowControlRows }),
+--:   report_tab_settings_change = Function({}, {}),
+--:   action_use_history_eraser = action_use_history_erasers.ActionUseHistoryEraser,
+--: }
+--: is_data_type(WindowControlRowsOfFileType)
 -- view_id_of_shown_type: of the view that shows the type. The saved values are as they were last given to the functions that save them; at first an empty list and nil.
 --: SavedActionUseOfView = {
 --:   view_id_of_shown_type = String, saved_recently_used_action_ids = List(String), save_recently_used_action_ids = Function({ List(String) }, {}),
@@ -30,6 +37,6 @@
 --: is_data_type(SavedActionUseOfView)
 --: extends(SavedActionUseOfView, recently_used_actions.SavedRecentlyUsedActions)
 -- Returns nil if this type has no such rows.
---: CreateWindowControlRows = Function({ SavedActionUseOfView }, { Optional(WindowControlRows) })
+--: CreateWindowControlRows = Function({ SavedActionUseOfView }, { Optional(WindowControlRowsOfFileType) })
 
 return {}

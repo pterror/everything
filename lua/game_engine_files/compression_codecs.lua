@@ -3,14 +3,15 @@
 local M = {}
 
 -- Zlib streams (RFC 1950).
+-- decompress_zlib_data(zlib_data, max_byte_count, pause, ignores_input_after_stream): ignores_input_after_stream: Other data can follow the stream.
 -- decompress_zlib_data_beginning(zlib_data, byte_count): Returns at least byte_count bytes, or all if there are fewer. zlib_data: can be incomplete.
 local ZlibDataCodec = {} --: is_interface(ZlibDataCodec)
 function ZlibDataCodec.decompress_zlib_data_beginning(zlib_data, byte_count)
 	--: is(zlib_data, String); is(byte_count, Number)
 	--: returns(String)
 end
-function ZlibDataCodec.decompress_zlib_data(zlib_data, max_byte_count, pause)
-	--: is(zlib_data, String); is(max_byte_count, Number); is(pause, Function({}, {}))
+function ZlibDataCodec.decompress_zlib_data(zlib_data, max_byte_count, pause, ignores_input_after_stream)
+	--: is(zlib_data, String); is(max_byte_count, Number); is(pause, Function({}, {})); is(ignores_input_after_stream, Optional(Boolean))
 	--: returns(String)
 end
 function ZlibDataCodec.compress_zlib_data(uncompressed_data, pause)

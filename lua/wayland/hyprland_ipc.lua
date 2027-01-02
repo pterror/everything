@@ -786,19 +786,16 @@ function M.create_hyprland_client(options)
 		end)
 	end
 
-	local function switch_to_window(tag)
-		--: is(tag, String)
+	local function give_keyboard_to_window(address)
+		--: is(address, String)
 		--: returns()
-		find_window(tag, function(window)
-			if not window then return end
-			read_pointer_position(function(x, y)
-				if x then
-					focus_window(window.address, x, y)
-				else
-					run_command("going to a window", { ("/dispatch hl.dsp.focus({ window = \"address:%s\" })"):format(window.address),
-						"/dispatch focuswindow address:" .. window.address }, do_nothing)
-				end
-			end)
+		read_pointer_position(function(x, y)
+			if x then
+				focus_window(address, x, y)
+			else
+				run_command("going to a window", { ("/dispatch hl.dsp.focus({ window = \"address:%s\" })"):format(address),
+					"/dispatch focuswindow address:" .. address }, do_nothing)
+			end
 		end)
 	end
 
@@ -872,7 +869,6 @@ function M.create_hyprland_client(options)
 		run_command("showing windows", { "[[BATCH]]" .. table.concat(commands, ";"), "[[BATCH]]" .. table.concat(old_commands, ";") },
 			function(has_succeeded)
 				if not has_succeeded then return callback(false) end
-				hidden_windows = nil
 				callback(true)
 				-- Focus the window that was used last, unless Hyprland would switch workspaces for that.
 				if not last_used_window or not last_used_window.was_visible then return end
@@ -931,7 +927,37 @@ function M.create_hyprland_client(options)
 		--: returns()
 		local windows_to_show = hidden_windows
 		if is_hidden == (windows_to_show ~= nil) then return callback(true) end
-		if windows_to_show then show_windows(windows_to_show, callback) else hide_windows(callback) end
+		if not windows_to_show then return hide_windows(callback) end
+		local function report_result_of_showing_windows(has_succeeded)
+			--: is(has_succeeded, Boolean)
+			--: returns()
+			if has_succeeded then hidden_windows = nil end
+			callback(has_succeeded)
+		end
+		-- All of them may have been shown one at a time.
+		if #windows_to_show == 0 then return report_result_of_showing_windows(true) end
+		show_windows(windows_to_show, report_result_of_showing_windows)
+	end
+
+	-- A window that is hidden comes back to its workspace first, and the other hidden ones stay hidden. Focusing it where it is would
+	-- show all of them.
+	local function switch_to_window(tag)
+		--: is(tag, String)
+		--: returns()
+		find_window(tag, function(window)
+			if not window then return end
+			local windows_still_hidden = hidden_windows
+			for index, hidden_window in ipairs(windows_still_hidden or {}) do
+				if windows_still_hidden and hidden_window.address == window.address then
+					table.remove(windows_still_hidden, index)
+					return show_windows({ hidden_window }, function(has_succeeded)
+						if has_succeeded then return give_keyboard_to_window(window.address) end
+						windows_still_hidden[#windows_still_hidden + 1] = hidden_window
+					end)
+				end
+			end
+			give_keyboard_to_window(window.address)
+		end)
 	end
 
 	local desktop_window_service = { subscribe_to_window_changes = options.subscribe_to_window_changes,
