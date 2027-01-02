@@ -12,10 +12,11 @@ local wayland_connection = require("wayland.connection")
 local wayland_data_exchange = require("wayland.data_exchange")
 local window_positions = require("wayland.window_positions")
 local x11_clipboard = require("x11.clipboard")
+local x11_server_address = require("linux.x11_server_address")
 
 --: extends(linux_connections.SocketConnection, x11_clipboard.Stream)
 -- app_id: Of this program. other_desktop: May know which window has the focus. connect_to_wayland: Returns a connection of its own, which
--- is served by the event loop, or nil and an error message.
+-- is served by the event loop, or nil and an error message. is_x11_desktop: Whether the desktop has an X server and no Wayland compositor.
 --: ClipboardDependencies = {
 --:   c = libc.Library,
 --:   memory = memories.Memory,
@@ -25,6 +26,7 @@ local x11_clipboard = require("x11.clipboard")
 --:   getenv = Function({ String }, { Optional(String) }),
 --:   files = file_system.FileSystem,
 --:   app_id = String,
+--:   is_x11_desktop = Boolean,
 --:   other_desktop = Optional(window_positions.DesktopAdapter),
 --:   connect_to_wayland = Function({}, { Optional(wayland_connection.Connection), Optional(String) }),
 --:   descriptor_functions = descriptors.DescriptorFunctions,
@@ -72,32 +74,18 @@ function M.create_system_clipboards(dependencies)
 		end
 		return clipboard
 	end
-	-- Returns the authentication cookie for an X11 display, or "" if there is none.
-	local function find_x11_cookie(display_number)
-		--: is(display_number, String)
-		--: returns(String)
-		local authority_paths, runtime_folder_path, home_folder_path = { getenv("XAUTHORITY") }, getenv("XDG_RUNTIME_DIR"), getenv("HOME") --: is(authority_paths, List(String))
-		-- Programs started by the systemd of the session can lack the variable.
-		if runtime_folder_path then
-			for _, entry in ipairs(files.list_directory(runtime_folder_path) or {}) do if entry.name:find("^%.mutter%-Xwaylandauth") then authority_paths[#authority_paths + 1] = runtime_folder_path .. "/" .. entry.name end end
-		end
-		if home_folder_path then authority_paths[#authority_paths + 1] = home_folder_path .. "/.Xauthority" end
-		for _, authority_path in ipairs(authority_paths) do
-			local cookie = x11_clipboard.cookie_in(files.read_file(authority_path) or "", display_number)
-			if cookie ~= "" then return cookie end
-		end
-		return ""
-	end
 	local function open_x11_clipboard()
 		--: returns(Optional(system_clipboard.SystemClipboard))
-		-- A display with a host name is that of another computer, which has another clipboard.
-		local display_number = (getenv("DISPLAY") or ""):match("^:(%d+)")
-		local socket = display_number and socket_event_loop.connect_to_path_without_waiting("/tmp/.X11-unix/X" .. display_number)
+		local server_address = x11_server_address.find_x11_server_address(getenv, files)
+		local socket = server_address and socket_event_loop.connect_to_path_without_waiting(server_address.server_socket_path)
 		local fd = socket and socket.fd
-		if not display_number or not fd then return nil end
-		return x11_clipboard.new({ stream = linux_connections.create_connection_factory(dependencies.c, dependencies.memory, socket_event_loop)(fd), cookie = find_x11_cookie(display_number), schedule = socket_event_loop.schedule, now_ms = dependencies.now_ms, log = dependencies.log })
+		if not server_address or not fd then return nil end
+		return x11_clipboard.new({ stream = linux_connections.create_connection_factory(dependencies.c, dependencies.memory, socket_event_loop)(fd), cookie = server_address.authorization_cookie, schedule = socket_event_loop.schedule, now_ms = dependencies.now_ms, log = dependencies.log })
 	end
-	return { open = function(can_start_x11) return open_wayland_clipboard() or can_start_x11 and open_x11_clipboard() or nil end, get_app_name = program_names.create_program_name_finder({ getenv = getenv, read_file = files.read_file }) }
+	return { open = function(can_start_x11)
+		if dependencies.is_x11_desktop then return open_x11_clipboard() end
+		return open_wayland_clipboard() or can_start_x11 and open_x11_clipboard() or nil
+	end, get_app_name = program_names.create_program_name_finder({ getenv = getenv, read_file = files.read_file }) }
 end
 
 return M

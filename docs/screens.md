@@ -172,6 +172,24 @@ which GNOME doesn't otherwise allow.
 - It uses one thing not meant for extensions, `Main.layoutManager._trackedActors`, to see what else keeps space free.
 - GNOME turns extensions off while the screen is locked [M]; untried.
 
+### On X11
+
+`lua/x11/` speaks the protocol directly. It's used if `DISPLAY` is set and no Wayland compositor answers. Tried with Xvfb 21.1.25, without a window manager and with a small one written for the trials, and with
+Mutter 51.1 through Xwayland, on the integrated graphics card [T]. Other window managers, an Xorg server with real screens and input devices, and touch weren't tried.
+
+- **Each window has a connection of its own,** as on Wayland, because each is a loop that waits for its own events. An X server accepts 256 clients by default.
+- **Frames** are pixmaps shown with the Present extension: images of the graphics card through DRI3 if the server accepts a test image from that card, otherwise shared memory (MIT-SHM 1.2).
+- **Popups** are windows that the window manager ignores (override-redirect). The program positions them, keeps them directly above their window and hides them with it. They can't be part of the window.
+- **Transparency** needs a compositing manager. Without one, the parts that are fully transparent are cut out with the Shape extension, and translucent parts look darker, because what is behind them isn't
+  visible. This is updated while the program runs.
+- **Pinned windows** are windows of the type dock or desktop. "Above all" is a window that the window manager ignores, so it can't reserve space. Without a window manager, nothing can reserve space, and the program
+  keeps its own windows in the order of their levels.
+- **Positions** are restored by requesting them, and minimizing, workspaces and moving go through the window manager (EWMH). Without a window manager the program moves and resizes its windows itself.
+- **When the server ends, the program saves its state and ends.** On Wayland it reconnects, because compositors restart within a session. The end of an X server is the end of the session.
+
+Not possible or not built: global shortcuts without the desktop portal; displays on other computers, such as with `ssh -X`, as both ways of showing frames need memory shared with the server; servers without MIT-SHM 1.2,
+Present, XFixes, XKB, XInput 2 or 24-bit colors. pdog says so when it starts. Window icons (`_NET_WM_ICON`) aren't set.
+
 ## 6. Desktop integration
 
 **Keys from anywhere.** GNOME, KDE and Hyprland: the GlobalShortcuts portal. GNOME asks once with our proposed key filled in [T]; in Hyprland the person writes the key
@@ -251,5 +269,5 @@ A lens uses one function both for drawing and for hit testing. `lens.desktop_len
 
 ## Not built
 
-- X11: estimated at 2,500 to 4,000 lines (protocol over the socket, DRI3 and Present, XInput 2), untried. GNOME's extension wouldn't be needed there for pinning.
+
 - Of the desktop's appearance, light or dark and reduced motion are read; contrast, accent color and text size aren't.

@@ -1,4 +1,4 @@
--- A client for input methods over D-Bus, for Wayland compositors without text-input-v3. Uses fcitx5 if its service is running
+-- A client for input methods over D-Bus, for X11, and for Wayland compositors without text-input-v3. Uses fcitx5 if its service is running
 -- (org.fcitx.Fcitx.InputMethod1 and InputContext1 on the session bus), or else IBus (org.freedesktop.IBus on its own bus). The interfaces
 -- are used as in fcitx5's dbusfrontend, fcitx5-gtk, and bus/inputcontext.c and client/gtk3 in IBus.
 --
@@ -21,7 +21,8 @@ local number, text_value, items = value.number, value.text, value.items
 --: local Bus = dbus.PolledConnection
 -- program_name: The name that input methods know this program by.
 -- connect_session_bus, connect_ibus: Return nil if there is no connection.
---: InputMethodDependencies = { program_name = String, now_ms = Function({}, { Number }), connect_session_bus = Function({}, { Optional(Bus) }), connect_ibus = Function({}, { Optional(Bus) }) }
+-- has_screen_caret_positions: Whether caret_rect is in device pixels of the screen, as on X11, instead of relative to the surface.
+--: InputMethodDependencies = { program_name = String, has_screen_caret_positions = Boolean, now_ms = Function({}, { Number }), connect_session_bus = Function({}, { Optional(Bus) }), connect_ibus = Function({}, { Optional(Bus) }) }
 --: is_data_type(InputMethodDependencies)
 
 --: local PreeditSegment = input_methods.PreeditSegment
@@ -291,7 +292,7 @@ function InputMethodClient:use_fcitx_context(connection, owner_name, object_path
 		end,
 	})
 	self:call_input_context("SetCapability", "t", { number(FCITX_PREEDIT + FCITX_FORMATTED + FCITX_SURROUNDING
-		+ FCITX_REPORT_REPEAT + FCITX_RELATIVE_RECT) })
+		+ FCITX_REPORT_REPEAT + (self.dependencies.has_screen_caret_positions and 0 or FCITX_RELATIVE_RECT)) })
 	self:send_changed_state()
 end
 
@@ -385,7 +386,8 @@ function InputMethodClient:send_caret_rect(input_context, caret_rect, scale)
 	local rect_arguments = { number(math.floor(caret_rect.x)), number(math.floor(caret_rect.y)), number(math.ceil(caret_rect.width)), number(math.ceil(caret_rect.height)) }
 	--: is(rect_arguments, List(value.Value))
 	if input_context.service == "ibus" then
-		self:call_input_context("SetCursorLocationRelative", "iiii", rect_arguments)
+		local has_screen_position = self.dependencies.has_screen_caret_positions
+		self:call_input_context(has_screen_position and "SetCursorLocation" or "SetCursorLocationRelative", "iiii", rect_arguments)
 	elseif input_context.lacks_set_cursor_rect_v2 then
 		self:call_input_context("SetCursorRect", "iiii", rect_arguments)
 	else

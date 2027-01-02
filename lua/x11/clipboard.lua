@@ -5,7 +5,6 @@
 --     stream: a socket connected to the X server that never waits, as linux.connections has them. cookie: the MIT-MAGIC-COOKIE-1 for it, "" for none
 --     wake(fn, time), now_ms: as in linux.system. log(message)
 --   Nothing waits here. If the server refuses or the connection ends, it's logged, and no change is reported any more
---   clipboards.cookie_in(authority, display) -> the cookie for a display ("0") in the content of an authority file (Xau), or ""
 local bit = require("bit")
 local selections = require("window.data_exchange")
 local system_clipboard = require("clipboard.system_clipboard")
@@ -65,26 +64,6 @@ local function number_of(value)
 	--: is(value, Optional(String))
 	--: returns(Number)
 	return value and #value >= 4 and read_u32(value, 0) or 0
-end
-
-function M.cookie_in(authority, display)
-	--: is(authority, String); is(display, String)
-	--: returns(String)
-	local at = 1
-	local function text()
-		--: returns(String)
-		local high, low = authority:byte(at, at + 1)
-		local size = (high or 0) * 256 + (low or 0)
-		local out = authority:sub(at + 2, at + 1 + size)
-		at = at + 2 + size
-		return out
-	end
-	while at + 1 < #authority do
-		at = at + 2
-		local _, number, name, cookie = text(), text(), text(), text()
-		if (number == display or number == "") and name == "MIT-MAGIC-COOKIE-1" then return cookie end
-	end
-	return ""
 end
 
 -- Messages --------------------------------------------------------------------

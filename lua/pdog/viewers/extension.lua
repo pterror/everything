@@ -1,4 +1,4 @@
--- Shows an extension of another program as a page: a .vsix file, or a row of the list of installed extensions (extensions.listed_extensions). The page is made as Markdown, which the Way for
+-- Shows an extension of another program as a page: a .vsix file, a .shell-extension.zip file of GNOME Shell, or a row of the list of installed extensions (extensions.listed_extensions). The page is made as Markdown, which the Way for
 -- documents displays, as for installed software. What is in an extension comes from a stranger: only its readme can have a form of its own, and it comes last, below a heading that says so.
 --
 --   extension.new(disk_addresses, here, document, list_at) -> { of_files, of_rows }: two Ways. document: pdog.viewers.document's. list_at: the address of the list
@@ -6,7 +6,8 @@
 --       found_programs: the programs on this computer, of extensions.extensible. known_extensions: what is installed in them. changes_extensions: installs and uninstalls
 --       open_package(at, told): the file at this address, and what is in it as a folder. open_installed(path) -> the folder of an installed extension
 --       show_address(at, name): opens what is there. address_of_path(path)
---     of_files: with "Install…" and "Uninstall…", which name the app and ask first. What each app has is asked when the file is opened, by running its command
+--     of_files: with "Install…" and "Uninstall…" for the apps that take the file's format, which name the app and ask first. "Install…" isn't offered for a GNOME Shell extension that the
+--       installed shell wouldn't load. What each app has is asked when the file is opened, by running its command
 --
 -- A link of the page is "?files", or "?path=" and a path: neither is a file seen from the page. Other links without a scheme are the readme's, and lead to a file of the extension.
 local changing = require("pdog.changing_extensions")
@@ -20,6 +21,8 @@ local kinds = require("files.file_categories")
 local links = require("pdog.link_targets")
 local listed = require("extensions.listed_extensions")
 local packages = require("extensions.vscode_package")
+local gnome_packages = require("extensions.gnome_extension_package")
+local gnome_metadata = require("extensions.gnome_extension_metadata")
 local percent = require("web.percent_encoding")
 local results = require("results")
 local thing = require("pdog.resource")
@@ -41,7 +44,8 @@ local way = require("pdog.viewer")
 --: is_data_type(ExtensionsHere)
 --: ExtensionWays = { of_files = way.Viewer, of_rows = way.Viewer }
 -- What a page is about. contents_at: the address of the folder with the extension's files.
---: ShownExtension = { shown_package = packages.ExtensionPackage, contents_at = Optional(String), from_file = Optional(files.File) }
+-- package_file_ending: of the files that the programs for this extension install. shell_versions_it_loads_in: of one for GNOME Shell.
+--: ShownExtension = { shown_package = packages.ExtensionPackage, contents_at = Optional(String), from_file = Optional(files.File), package_file_ending = String, shell_versions_it_loads_in = Optional(List(String)) }
 
 local M = {}
 
@@ -80,9 +84,10 @@ local function write(own, written, folder)
 	end
 	local engine, license, homepage, repository = manifest.made_for, manifest.claimed_license, manifest.claimed_homepage, manifest.claimed_repository
 	fact("Version", plain(manifest.claimed_version))
-	fact("Publisher", plain(manifest.claimed_publisher) .. " (as the extension says, not verified)")
+	local publisher = manifest.claimed_publisher
+	fact("Publisher", publisher and plain(publisher) .. " (as the extension says, not verified)")
 	fact("ID", plain(manifest.claimed_id))
-	fact("For VS Code", engine and plain(engine))
+	fact("For " .. manifest.made_for_program_name, engine and plain(engine))
 	fact("License", license and plain(license))
 	fact("Website", homepage and linked(homepage))
 	fact("Source code", repository and linked(repository))
@@ -206,12 +211,23 @@ function M.new(disk_addresses, here, document, list_at)
 			around.show_message(why ~= "" and why or changing.said_after(change))
 		end
 		--: is(done, doing.Done)
+		-- Why the installed program wouldn't load what is shown, as far as that is checked here: VS Code refuses such a file itself.
+		local function reason_program_cannot_load(program)
+			--: is(program, Extensible)
+			--: returns(Optional(String))
+			local own, there = shown, known.known_in(program)
+			local supported, version = own and own.shell_versions_it_loads_in, there and there.installed_program_version
+			if not supported then return nil end
+			if not version then return "the version of " .. program.app_name .. " can't be told" end
+			if not gnome_metadata.can_shell_load_extension(supported, version) then return "not made for " .. program.app_name .. " " .. version end
+			return nil
+		end
 		local function can_install(program)
 			--: is(program, Extensible)
 			--: returns(Boolean)
 			local own, there = shown, known.known_in(program)
 			local installed = own and installed_in(program, own.shown_package.package_manifest.claimed_id)
-			return own ~= nil and there ~= nil and not there.program_fixed and program.install_file ~= nil and program.file_ending == ENDING and not (installed and installed.extension_fixed)
+			return own ~= nil and there ~= nil and not there.program_fixed and program.install_file ~= nil and program.file_ending == own.package_file_ending and not (installed and installed.extension_fixed) and not reason_program_cannot_load(program)
 		end
 		local function can_uninstall(program)
 			--: is(program, Extensible)
@@ -295,7 +311,8 @@ function M.new(disk_addresses, here, document, list_at)
 			if not own or not there then return program.app_name .. ": Looking…" end
 			local installed = installed_in(program, own.shown_package.package_manifest.claimed_id)
 			local fixed = there.program_fixed or installed and installed.extension_fixed
-			return program.app_name .. ": " .. (installed and "Version " .. (installed.extension_version or "unknown") .. " installed" or "Not installed") .. (fixed and ". Can't be changed here: " .. fixed .. "." or "")
+			local unfit = own.from_file and reason_program_cannot_load(program)
+			return program.app_name .. ": " .. (installed and "Version " .. (installed.extension_version or "unknown") .. " installed" or "Not installed") .. (fixed and ". Can't be changed here: " .. fixed .. "." or unfit and ". Can't be installed: " .. unfit .. "." or "")
 		end
 
 		read(function(why)
@@ -322,8 +339,10 @@ function M.new(disk_addresses, here, document, list_at)
 				if not view then return told(nil, "") end
 				local stop_following = nil --: is(stop_following, Optional(results.Operation))
 				local is_file = shown ~= nil and shown.from_file ~= nil
+				local programs_for_this_format = {} --: is(programs_for_this_format, List(Extensible))
+				for _, program in ipairs(programs) do if shown and program.file_ending == shown.package_file_ending then programs_for_this_format[#programs_for_this_format + 1] = program end end
 				if is_file then
-					for _, program in ipairs(programs) do
+					for _, program in ipairs(programs_for_this_format) do
 						known.look_at(program, function(found)
 							troubles[program.program_id] = found.discriminator ~= "done" and results.error_message_from_result(found) or nil
 							if not is_closed then noted:record_change("installed") end
@@ -338,8 +357,8 @@ function M.new(disk_addresses, here, document, list_at)
 					local own = page()
 					local top, buttons, sheet = {}, {}, own.style_sheet --: is(top, List(things.PageElement)); is(buttons, List(things.PageElement))
 					if is_file then
-						for _, program in ipairs(programs) do top[#top + 1] = { discriminator = "text", key = "in " .. program.program_id, style_rule = sheet.path, text = said_of(program) } end
-						if #programs == 0 then top[#top + 1] = { discriminator = "text", key = "no app", style_rule = sheet.path, text = "No app found that this can be installed in." } end
+						for _, program in ipairs(programs_for_this_format) do top[#top + 1] = { discriminator = "text", key = "in " .. program.program_id, style_rule = sheet.path, text = said_of(program) } end
+						if #programs_for_this_format == 0 then top[#top + 1] = { discriminator = "text", key = "no app", style_rule = sheet.path, text = "No app found that this can be installed in." } end
 						for _, one in ipairs(own_actions()) do
 							buttons[#buttons + 1] = { discriminator = "button", key = one.id, style_rule = sheet.choice, text = around.label(one.id), press = function() around.run(one.id, { around.resource }) end }
 						end
@@ -367,17 +386,25 @@ function M.new(disk_addresses, here, document, list_at)
 	local function open_file(around, told)
 		--: is(around, way.ViewerContext); is(told, Function({ Optional(way.View) }, {}))
 		--: returns()
-		if kinds.file_extension_from_name(around.resource.name) ~= ENDING then return told(nil) end
+		local is_for_shell = around.resource.name:lower():sub(-#gnome_packages.FILE_ENDING - 1) == "." .. gnome_packages.FILE_ENDING
+		if not is_for_shell and kinds.file_extension_from_name(around.resource.name) ~= ENDING then return told(nil) end
 		show(around, function(hear)
 			local at = around.get_address()
 			here.open_package(at, function(opened)
 				if opened.discriminator ~= "done" then return hear(opened) end
+				local whole_at = disk_addresses.inside_at_of(around.resource_client, thing.strip_version(at))
+				if is_for_shell then
+					return gnome_packages.read_gnome_extension_package(opened.value.package_inside, function(read)
+						if read.discriminator ~= "done" then return hear(read) end
+						local own = { shown_package = read.value.gnome_page_package, contents_at = whole_at, from_file = opened.value.package_file, package_file_ending = gnome_packages.FILE_ENDING, shell_versions_it_loads_in = read.value.gnome_page_metadata.supported_shell_versions } --: is(own, ShownExtension)
+						hear(results.success(own))
+					end)
+				end
 				packages.find_inside(opened.value.package_inside, function(found)
 					if found.discriminator ~= "done" then return hear(found) end
 					packages.read(found.value, function(read)
 						if read.discriminator ~= "done" then return hear(read) end
-						local whole_at = disk_addresses.inside_at_of(around.resource_client, thing.strip_version(at))
-						local own = { shown_package = read.value, contents_at = whole_at and thing.in_folder(around.resource_client, whole_at, "extension"), from_file = opened.value.package_file } --: is(own, ShownExtension)
+						local own = { shown_package = read.value, contents_at = whole_at and thing.in_folder(around.resource_client, whole_at, "extension"), from_file = opened.value.package_file, package_file_ending = ENDING, shell_versions_it_loads_in = nil } --: is(own, ShownExtension)
 						hear(results.success(own))
 					end)
 				end)
@@ -401,9 +428,16 @@ function M.new(disk_addresses, here, document, list_at)
 				local folder = found and found.there_extension.extension_folder
 				if not found then return hear(results.failed("it's no longer installed")) end
 				if not folder then return hear(results.failed("its folder can't be read")) end
+				if found and found.in_program.file_ending == gnome_packages.FILE_ENDING then
+					return gnome_packages.read_gnome_extension_package(here.open_installed(folder), function(read)
+						if read.discriminator ~= "done" then return hear(read) end
+						local own = { shown_package = read.value.gnome_page_package, contents_at = here.address_of_path(folder), from_file = nil, package_file_ending = gnome_packages.FILE_ENDING, shell_versions_it_loads_in = read.value.gnome_page_metadata.supported_shell_versions } --: is(own, ShownExtension)
+						hear(results.success(own))
+					end)
+				end
 				packages.read(here.open_installed(folder), function(read)
 					if read.discriminator ~= "done" then return hear(read) end
-					local own = { shown_package = read.value, contents_at = here.address_of_path(folder), from_file = nil } --: is(own, ShownExtension)
+					local own = { shown_package = read.value, contents_at = here.address_of_path(folder), from_file = nil, package_file_ending = ENDING, shell_versions_it_loads_in = nil } --: is(own, ShownExtension)
 					hear(results.success(own))
 				end)
 			end)

@@ -79,6 +79,10 @@ local wayland_connection = require("wayland.connection")
 local window = require("wayland.window")
 local windows = require("window.window")
 --: local pixel_row_blenders = require("draw.pixel_row_blender")
+--: local x11_desktops = require("linux.x11_desktop")
+--: local x11_pointer_cursors = require("x11.pointer_cursor")
+--: local x11_server_connectors = require("linux.x11_server_connector")
+--: local x11_window = require("x11.window")
 
 -- Several screens of text at high density.
 local MAX_GLYPH_CACHE_BYTES = 32 * 1024 * 1024
@@ -109,6 +113,8 @@ local BUS_RESPONSE_TIMEOUT_MS = 250
 --:   create_dbus_bus = Function({ dbus_bus_constructors.DbusConnectionDependencies }, { dbus_services.Bus }),
 --:   create_polled_dbus_connector = Function({ polled_connection.PolledConnectionOptions }, { polled_connection.PolledConnector }),
 --:   create_shared_gpu_image_pool = Function({ gpu_image_sharing.GpuImageExporter, gpu_image_sharing.GpuImageImporter }, { card_drawer.SharedGpuImagePool }),
+--:   create_wayland_gpu_image_buffers = window.CreateWaylandGpuImageBuffers,
+--:   create_x11_desktop = Function({ x11_window.X11WindowDependencies, x11_server_connectors.X11ServerConnector }, { x11_desktops.X11Desktop }),
 --:   create_socket_event_loop = Function({ libc.Library, memories.Memory, Function({ String }, {}) }, { socket_event_loops.SocketEventLoop }),
 --:   create_image_encoder = Function({ file_system.FileSystem, memories.Memory, String, Function({ sandboxed_process.SandboxedProcessOptions }, { Optional(sandboxed_process.SandboxedProcess), Optional(String) }), String, Optional(String) }, { image_encoder.ImageEncoder }),
 --: }
@@ -298,7 +304,7 @@ function M.create_computer(options)
 	local function connect_to_compositor()
 		--: returns(Optional(socket_event_loops.Socket), Optional(String))
 		local socket_path = get_nonempty_variable("WAYLAND_DISPLAY")
-		if not socket_path then return nil, "no Wayland compositor: WAYLAND_DISPLAY isn't set" end
+		if not socket_path then return nil, "no Wayland compositor and no X server: neither WAYLAND_DISPLAY nor DISPLAY is set" end
 		if not path.is_absolute(socket_path) then
 			local runtime_folder_path = get_nonempty_variable("XDG_RUNTIME_DIR")
 			if not runtime_folder_path then return nil, "no Wayland compositor: XDG_RUNTIME_DIR isn't set" end
@@ -332,7 +338,7 @@ function M.create_computer(options)
 		return popup_mode == "part_of_window" or popup_mode == "by_desktop" and other_desktop ~= nil and other_desktop.has_popups_above_all_windows
 	end
 
-	local function find_window_role_error(window_role_to_check)
+	local function find_wayland_window_role_error(window_role_to_check)
 		--: is(window_role_to_check, window_role.WindowRole)
 		--: returns(Optional(String))
 		local connection, connect_error = connect_to_compositor()
@@ -387,44 +393,94 @@ function M.create_computer(options)
 		end
 		return has_clipboard_content
 	end
+	local compose_options = { locale_name = locale, read_file = read_file,
+		get_environment_variable = create_variable_reader("XCOMPOSEFILE XLOCALEDIR XDG_DATA_DIRS XDG_CONFIG_HOME HOME"),
+		decompress = function(compressed_data, max_bytes) return (decompressor.decompress(compressed_data, max_bytes)) end, bundled_locale_folder = options.root .. "/data/x11-locale" }
+	--: is(compose_options, compose_files.ComposeFileOptions)
+	local function read_keymap(keymap_text)
+		--: is(keymap_text, String)
+		--: returns(Optional(keyboard.Keyboard), Optional(String))
+		return keyboard.keyboard_from_keymap_text(keymap_text, function()
+			local compose_table, compose_error = compose_files.load_compose_table(compose_options)
+			if not compose_table then log("no Compose sequences: " .. tostring(compose_error)) end
+			return compose_table
+		end)
+	end
+	local cursor_variables = "XCURSOR_THEME XCURSOR_SIZE XCURSOR_PATH HOME XDG_DATA_HOME XDG_DATA_DIRS"
+	-- display_variable: The one that names the display.
+	local function create_input_method(callbacks, display_variable, has_screen_caret_positions)
+		--: is(callbacks, input_method.InputMethodCallbacks); is(display_variable, String); is(has_screen_caret_positions, Boolean)
+		--: returns(input_method.InputMethodClient)
+		return input_method.create_client({
+			program_name = options.app_id, has_screen_caret_positions = has_screen_caret_positions, now_ms = process_functions.now_ms,
+			connect_session_bus = connect_input_session_bus,
+			connect_ibus = function()
+				local get_ibus_variable = create_variable_reader("IBUS_ADDRESS IBUS_ADDRESS_FILE XDG_CONFIG_HOME HOME " .. display_variable)
+				return connect_input_bus(ibus_address(function(name)
+					if name ~= display_variable and name:find("DISPLAY$") then return nil end
+					return get_ibus_variable(name)
+				end, file_functions.read_file, process_functions.is_process_alive))
+			end,
+		}, callbacks)
+	end
 	local function open_window_on_connection(connection, window_options, role, has_reconnected)
 		--: is(connection, wayland_connection.Connection); is(has_reconnected, Boolean)
 		--: is(window_options, windows.WindowOptions)
 		--: is(role, Optional(window_role.WindowRole))
 		connection:wait_until_ready()
-		local compose_options = { locale_name = locale, read_file = read_file,
-			get_environment_variable = create_variable_reader("XCOMPOSEFILE XLOCALEDIR XDG_DATA_DIRS XDG_CONFIG_HOME HOME"),
-			decompress = function(compressed_data, max_bytes) return (decompressor.decompress(compressed_data, max_bytes)) end, bundled_locale_folder = options.root .. "/data/x11-locale" }
-		--: is(compose_options, compose_files.ComposeFileOptions)
 		return window.open_window({
 			app_id = options.app_id, hyprland = desktops.get_hyprland(has_reconnected), desktop_adapter = desktops.get_other_desktop(), can_attach_popups = attaches_popups_to_window, can_read_toplevel_tags = is_pinning_extension_running, connection = connection, descriptors = descriptor_functions, memory = memory, now_ms = process_functions.now_ms, log = log,
-			glyph_images = glyph_cache, card = get_window_gpu_process(), pixel_row_blender = options.pixel_row_blender,
-			read_keymap = function(keymap_text)
-				return keyboard.keyboard_from_keymap_text(keymap_text, function()
-					local compose_table, compose_error = compose_files.load_compose_table(compose_options)
-					if not compose_table then log("no Compose sequences: " .. tostring(compose_error)) end
-					return compose_table
-				end)
-			end,
-			load_cursor_image = cursor_theme.create_cursor_loader(
-				create_variable_reader("XCURSOR_THEME XCURSOR_SIZE XCURSOR_PATH HOME XDG_DATA_HOME XDG_DATA_DIRS"), read_file),
-			create_input_method = function(callbacks)
-				return input_method.create_client({
-					program_name = options.app_id, now_ms = process_functions.now_ms,
-					connect_session_bus = connect_input_session_bus,
-					connect_ibus = function()
-						local get_ibus_variable = create_variable_reader("IBUS_ADDRESS IBUS_ADDRESS_FILE WAYLAND_DISPLAY XDG_CONFIG_HOME HOME")
-						return connect_input_bus(ibus_address(get_ibus_variable, file_functions.read_file, process_functions.is_process_alive))
-					end,
-				}, callbacks)
-			end,
+			glyph_images = glyph_cache, card = get_window_gpu_process(), create_gpu_image_buffers = options.create_wayland_gpu_image_buffers, pixel_row_blender = options.pixel_row_blender,
+			read_keymap = read_keymap,
+			load_cursor_image = cursor_theme.create_cursor_loader(create_variable_reader(cursor_variables), read_file),
+			create_input_method = function(callbacks) return create_input_method(callbacks, "WAYLAND_DISPLAY", false) end,
 		}, { title = window_options.title, width = window_options.width, height = window_options.height, min_width = window_options.min_width, min_height = window_options.min_height, compute_initial_size = window_options.compute_initial_size, constrain_size = window_options.constrain_size, session = window_options.session,
 			should_report_touch_events = window_options.should_report_touch_events, is_undecorated_and_transparent = window_options.is_undecorated_and_transparent, prefers_floating = window_options.prefers_floating }, role)
 	end
 	--: is(open_window_on_connection, reconnecting_window.OpenWindowFunction)
+	-- Returns whether DISPLAY names a display, and there is no Wayland compositor, which has priority.
+	local function is_x11_session()
+		--: returns(Boolean)
+		if not get_nonempty_variable("DISPLAY") then return false end
+		local compositor_socket = connect_to_compositor()
+		if compositor_socket then compositor_socket:close() end
+		return compositor_socket == nil
+	end
+	local function create_x11_desktop(x11_server_connector)
+		--: is(x11_server_connector, x11_server_connectors.X11ServerConnector)
+		--: returns(x11_desktops.X11Desktop)
+		local get_cursor_variable = create_variable_reader(cursor_variables)
+		-- The desktop's theme and size apply if the environment doesn't set them.
+		local function create_cursor_image_loader(theme_name, cursor_size_px)
+			--: is(theme_name, Optional(String)); is(cursor_size_px, Number)
+			local load_cursor_image = cursor_theme.create_cursor_loader(function(name)
+				local value = get_cursor_variable(name) or ""
+				if value == "" and name == "XCURSOR_THEME" then return theme_name end
+				if value == "" and name == "XCURSOR_SIZE" then return ("%d"):format(cursor_size_px) end
+				return value
+			end, read_file)
+			local function load_cursor_image_by_shape(shape) return load_cursor_image(shape, 1) end
+			--: is(load_cursor_image_by_shape, x11_pointer_cursors.LoadDeviceCursorImage)
+			return load_cursor_image_by_shape
+		end
+		return options.create_x11_desktop({ x11_program_windows = require("x11.program_windows").create_program_windows(),
+			x11_application_id = options.app_id, x11_process_id = options.c.getpid(),
+			x11_host_name = ((read_file("/proc/sys/kernel/hostname") or ""):gsub("%s+$", "")), x11_frame_pixel_memory = memory,
+			read_window_clock_ms = process_functions.now_ms, log_x11_problem = log, find_descriptor_path = function(descriptor)
+				return (files.realpath(("/proc/self/fd/%d"):format(descriptor:get_number())))
+			end, close_x11_descriptor = descriptor_functions.close, x11_glyph_images = glyph_cache, get_x11_window_gpu_process = get_window_gpu_process,
+			create_x11_frame_memory = function(size) return descriptor_functions.create_shared_memory("frame", size) end,
+			read_x11_keymap = read_keymap, create_cursor_image_loader = create_cursor_image_loader,
+			create_x11_input_method = function(callbacks) return create_input_method(callbacks, "DISPLAY", true) end,
+			pixel_row_blender = options.pixel_row_blender }, x11_server_connector)
+	end
+	local x11_server_connector = is_x11_session() and require("linux.x11_server_connector").create_x11_server_connector(get_nonempty_variable,
+		files, socket_event_loop, descriptor_functions, log) or nil
+	local x11_desktop = x11_server_connector and create_x11_desktop(x11_server_connector)
 	local function open_window(window_options, role)
 		--: is(window_options, windows.WindowOptions)
 		--: is(role, Optional(window_role.WindowRole))
+		if x11_desktop then return x11_desktop.open_x11_window(window_options, role) end
 		return reconnecting_window({ connect = connect_to_wayland, open = open_window_on_connection, now_ms = process_functions.now_ms, wait = socket_event_loop.wait_for_events }, window_options, role)
 	end
 
@@ -474,23 +530,23 @@ function M.create_computer(options)
 		glyphs = glyph_cache,
 		locale = locale,
 		open_window = open_window,
-		find_window_role_error = find_window_role_error,
-		get_desktop_window_service = desktops.get_desktop_window_service,
-		set_windows_hidden = desktops.set_windows_hidden,
-		list_desktop_windows = desktops.list_desktop_windows,
+		find_window_role_error = x11_desktop and x11_desktop.find_x11_window_role_error or find_wayland_window_role_error,
+		get_desktop_window_service = x11_desktop and x11_desktop.get_x11_desktop_window_service or desktops.get_desktop_window_service,
+		set_windows_hidden = x11_desktop and x11_desktop.set_x11_windows_hidden or desktops.set_windows_hidden,
+		list_desktop_windows = x11_desktop and x11_desktop.list_x11_desktop_windows or desktops.list_desktop_windows,
 		replace_file = file_functions.replace_file,
 		replace_file_without_sync = file_functions.replace_file_without_sync,
 		open_object_store = open_object_store,
-		system_clipboards = linux_clipboards.create_system_clipboards({ app_id = options.app_id, other_desktop = desktops.get_other_desktop(), c = options.c, memory = memory, socket_event_loop = socket_event_loop, getenv = get_nonempty_variable, files = files, log = log, connect_to_wayland = connect_to_wayland, descriptor_functions = descriptor_functions, now_ms = process_functions.now_ms }),
+		system_clipboards = linux_clipboards.create_system_clipboards({ app_id = options.app_id, is_x11_desktop = x11_desktop ~= nil, other_desktop = desktops.get_other_desktop(), c = options.c, memory = memory, socket_event_loop = socket_event_loop, getenv = get_nonempty_variable, files = files, log = log, connect_to_wayland = connect_to_wayland, descriptor_functions = descriptor_functions, now_ms = process_functions.now_ms }),
 		open_index = index_opener.open,
 		start_computer_worker_process = start_worker_process,
 		open_database = databases.create_database_opener({ c = options.c, memory = memory, architecture = options.architecture, root = options.root, socket = socket_event_loop, now_ms = process_functions.now_ms, log = log }),
 		libarchive = require("linux.libarchive_process").create_system_libarchive({ c = options.c, memory = memory, architecture = options.architecture, root = options.root, socket = socket_event_loop, now_ms = process_functions.now_ms, log = log }, get_nonempty_variable),
 		get_storage_properties = get_storage_properties,
-		popup_mode_selector = { select_popup_mode = function(selected_popup_mode)
+		popup_mode_selector = not x11_desktop and { select_popup_mode = function(selected_popup_mode)
 			--: is(selected_popup_mode, String)
 			popup_mode = selected_popup_mode
-		end },
+		end } or nil,
 		gpu_selector = {
 			list_gpus = function() return gpu_list.list({ list_directory = file_functions.list_directory, read_file = file_functions.read_file }) end,
 			is_gpu_rendering = function() return window_gpu_process ~= nil and window_gpu_process:can_share_images(nil, nil) end,
@@ -577,12 +633,14 @@ function M.create_computer(options)
 		connect_global_shortcuts = function() return portal_global_shortcuts({ now_ms = process_functions.now_ms, schedule = socket_event_loop.schedule }, connect_dbus("session").service("org.freedesktop.portal.Desktop"), options.app_id) end,
 		capture_all_screens = function(callback)
 			--: is(callback, Function({ Optional(Map(String, pixel_images.PixelImage)), Optional(String) }, {}))
+			if x11_desktop then return x11_desktop.capture_all_x11_screens(callback) end
 			local connection, connect_error = connect_to_wayland()
 			if not connection then return callback(nil, connect_error) end
 			require("wayland.screen_pictures").capture_screens({ connection = connection, create_shared_memory = function(size) return descriptor_functions.create_shared_memory("screen", size) end, memory = memory }, callback)
 		end,
-		is_serving_clipboard = is_serving_clipboard,
+		is_serving_clipboard = x11_server_connector and x11_server_connector.is_serving_x11_clipboard or is_serving_clipboard,
 		create_screen_capturer = function()
+			if x11_desktop then return x11_desktop.create_capturer_of_x11_screens() end
 			return require("wayland.screen_pictures").create_screen_capturer(connect_to_wayland, function(size) return descriptor_functions.create_shared_memory("screen", size) end, memory)
 		end,
 		pick_color = function(callback)
@@ -633,7 +691,7 @@ function M.create_computer(options)
 		acquire_single_instance = single_instance.create_single_instance_function(options.c, memory, socket_event_loop, log),
 		serve_requests = require("linux.request_socket").create_request_server(options.c, memory, socket_event_loop, log),
 		random_bytes = random_bytes,
-		find_launch_token = function() return get_nonempty_variable("XDG_ACTIVATION_TOKEN") end,
+		find_launch_token = function() return require("linux.launch_token").find_launch_token(options.getenv) end,
 		now_unix_seconds = process_functions.now_unix_seconds,
 		connect_accessibility_bus = connect_accessibility_bus,
 		create_desktop_tray = function()

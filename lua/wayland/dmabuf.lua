@@ -2,6 +2,7 @@
 -- The formats that the compositor supports are tested once with a small image before they're used.
 local cards = require("linux.gpu_process")
 local gpu_image_sharing = require("linux.gpu_image_sharing")
+--: local shared_gpu_image_buffers = require("linux.shared_gpu_image_buffers")
 local connections = require("wayland.connection")
 local libc = require("c.libc")
 local wire = require("wayland.wire_format")
@@ -161,7 +162,7 @@ end
 
 -- Returns nil if the compositor doesn't support such buffers.
 -- read_and_close, close_descriptor: As in linux.descriptors.
-return function(connection, read_and_close, close_descriptor)
+local function create_dmabuf(connection, read_and_close, close_descriptor)
 	--: is(connection, connections.Connection); is(read_and_close, Function({ Descriptor, Number }, { Optional(String) }))
 	--: is(close_descriptor, Function({ Descriptor }, {}))
 	--: returns(Optional(Dmabuf))
@@ -190,4 +191,19 @@ return function(connection, read_and_close, close_descriptor)
 		end)
 	end
 	return self
+end
+
+-- Takes the arguments of create_dmabuf. Returns nil if the compositor doesn't support such buffers.
+return function(connection, read_and_close, close_descriptor)
+	--: is(connection, connections.Connection); is(read_and_close, Function({ Descriptor, Number }, { Optional(String) }))
+	--: is(close_descriptor, Function({ Descriptor }, {}))
+	--: returns(Optional(shared_gpu_image_buffers.SharedGpuImageBuffers))
+	local dmabuf = create_dmabuf(connection, read_and_close, close_descriptor)
+	if not dmabuf then return nil end
+	return { list_supported_format_modifiers = function() return dmabuf.modifiers end, close_image_descriptor = close_descriptor,
+		prepare_image_sharing = function(card) dmabuf:prepare(card) end,
+		can_share_images_of_size = function(card, width, height) return dmabuf:can_share_images(card, width, height) end,
+		create_buffer_from_image = function(export, width, height, is_translucent, on_release)
+			return dmabuf:create_buffer(export, width, height, is_translucent, on_release)
+		end, stop_image_sharing = function() dmabuf:close() end }
 end

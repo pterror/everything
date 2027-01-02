@@ -72,7 +72,9 @@ harmless.
 - **A web service** is implemented as the interface that fits it, such as `Mailbox` or `Store`. `Page` is the fallback.
 - **Files of games** (`lua/game_engine_files/`; concluded by an LLM): a change replaces only the bytes of the changed values in a save, script or
   JSON file, because writing the whole file again would change number formats, shared objects or what we don't understand. GameMaker's `data.win`
-  doesn't say reliably which version wrote it, so its reader takes a layout only if it explains every byte of a chunk, and otherwise fails.
+  doesn't say reliably which version wrote it, so its reader takes a layout only if it explains every byte of a chunk, and otherwise fails. A changed
+  `data.win` is written again as a whole, as a value of another size moves everything after it. Before that, its unchanged values have to give exactly
+  the bytes that it has.
 
 ## From elsewhere
 

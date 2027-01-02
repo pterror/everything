@@ -300,11 +300,12 @@ local function authenticate(options, socket, timeout_ms)
 	for digit in tostring(options.user_id):gmatch("%d") do user_id_parts[#user_id_parts + 1] = "3" .. digit end
 	local is_sent, error_message = socket:send("\0AUTH EXTERNAL " .. table.concat(user_id_parts) .. "\r\n")
 	if not is_sent then return nil, error_message end
-	local response = ""
+	local response, answer_deadline_ms = "", options.now_ms() + timeout_ms
 	while not response:find("\r\n") do
-		local received, receive_error = socket:receive(512, timeout_ms)
+		local remaining_ms = math.max(0, math.ceil(answer_deadline_ms - options.now_ms()))
+		local received, receive_error = socket:receive(512, remaining_ms)
 		if not received then return nil, receive_error end
-		if received.data == "" then return nil, "no answer to authentication" end
+		if received.data == "" and (not received.has_served_others or remaining_ms == 0) then return nil, "no answer to authentication" end
 		response = response .. received.data
 	end
 	if not response:find("^OK ") then return nil, "authentication refused: " .. response:gsub("%s+$", "") end

@@ -1,4 +1,4 @@
--- The interface of a window, implemented by lua/wayland and lua/windows.
+-- The interface of a window, implemented by lua/wayland, lua/x11 and lua/windows.
 local memory = require("bind.memory")
 local display_list = require("draw.display_list")
 local input_methods = require("input.input_method")

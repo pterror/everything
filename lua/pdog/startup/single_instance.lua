@@ -113,9 +113,8 @@ local function passing(outside)
 		local few = outside.few(nil)
 		local files = require("linux.files")(few.c, few.memory)
 		local on_disk, join = files.get_file_system(), require("path").join
-		local state_home, token = outside.getenv("XDG_STATE_HOME") or "", outside.getenv("XDG_ACTIVATION_TOKEN")
+		local state_home, token = outside.getenv("XDG_STATE_HOME") or "", require("linux.launch_token").find_launch_token(outside.getenv)
 		if state_home == "" then state_home = join(outside.getenv("HOME") or "/", ".local/state") end
-		if token == "" then token = nil end
 		local directory = join(state_home, "pdog")
 		local wanted, not_there = asks.files_in(named, on_disk)
 		if (#named == 0 or #wanted > 0) and on_disk.find_file_type(directory) == "dir" then

@@ -90,29 +90,34 @@ return function(memory)
 		--: returns(Optional(layouts.ReadDataChunk), String)
 		local chunk, chunk_start = source.loaded_chunk_bytes, source.first_chunk_byte_offset
 		local loaded_end, chunk_end = chunk_start + #chunk, chunk_start + source.full_chunk_byte_count
-		if #chunk == 0 then return { chunk_value = { discriminator = "null" }, chunk_data_losses = {} }, "" end
+		if #chunk == 0 then return { chunk_value = { discriminator = "null" }, chunk_data_losses = {}, read_layout_version_number = source.minimum_version_number, is_read_as_long_term_support = false }, "" end
 		-- 1 for each byte that was read.
 		local coverage = memory.Bytes(#chunk)
 		local tried_value_count, reason = 0, OTHER_LAYOUT
 
+		-- nil if the chunk doesn't have the layout of this context.
 		local function try_layout(context)
 			--: is(context, layouts.DataLayoutContext)
-			--: returns(layouts.ReadDataChunk)
+			--: returns(Optional(layouts.ReadDataChunk))
 			coverage:fill(0, #chunk, 0)
+			-- Once the layout has failed, nothing more is read: numbers are 0, and nothing is moved or marked.
+			local has_data_layout_failed = false
 			local position, run_start, value_count, item_end, highest_read_end, depth = chunk_start, chunk_start, 0, chunk_end, chunk_start, 0
+			local stated_byte_count_by_range = {} --: is(stated_byte_count_by_range, Map(json.JsonObject, Number))
 			local first_following_byte, following_data_ranges = nil, {} --: is(first_following_byte, Optional(Number)); is(following_data_ranges, List(json.JsonObject))
 			local shared_ranges, unread_ranges, data_losses = {}, {}, {} --: is(shared_ranges, List({ Number, Number })); is(unread_ranges, List({ Number, Number })); is(data_losses, List(results.DataLoss))
 			local unread_item_count_by_description = {} --: is(unread_item_count_by_description, Map(String, Number))
 
 			local function fail_as_other_layout()
 				--: returns()
-				error(OTHER_LAYOUT, 0)
+				has_data_layout_failed = true
 			end
 			local function check_loaded(end_byte)
 				--: is(end_byte, Number)
 				--: returns()
+				-- Only the first failure of a layout gives the reason.
 				if end_byte > chunk_end then fail_as_other_layout() end
-				if end_byte > loaded_end then
+				if not has_data_layout_failed and end_byte > loaded_end then
 					reason = "its tables are too large"
 					fail_as_other_layout()
 				end
@@ -120,8 +125,11 @@ return function(memory)
 			local function mark_as_read(start_byte, end_byte)
 				--: is(start_byte, Number); is(end_byte, Number)
 				--: returns()
-				if end_byte <= start_byte then return end
-				if coverage:text(start_byte - chunk_start, end_byte - start_byte):find("\1", 1, true) then fail_as_other_layout() end
+				if has_data_layout_failed or end_byte <= start_byte then return end
+				if coverage:text(start_byte - chunk_start, end_byte - start_byte):find("\1", 1, true) then
+					fail_as_other_layout()
+					return
+				end
 				coverage:fill(start_byte - chunk_start, end_byte - start_byte, 1)
 				highest_read_end = max(highest_read_end, end_byte)
 			end
@@ -130,12 +138,14 @@ return function(memory)
 				--: returns()
 				mark_as_read(run_start, position)
 				if new_position < chunk_start or new_position > chunk_end then fail_as_other_layout() end
+				if has_data_layout_failed then return end
 				position, run_start = new_position, new_position
 			end
 			local function decode_number(number_encoding)
 				--: is(number_encoding, layouts.DataNumberEncoding)
 				--: returns(json.Json)
 				check_loaded(position + (BYTE_COUNT_BY_ENCODING[number_encoding] or 0))
+				if has_data_layout_failed then return 0 end
 				local b0, b1, b2, b3 = byte(chunk, position - chunk_start + 1, position - chunk_start + 4)
 				if number_encoding == "u8" then return b0 or 0 end
 				local low_half = (b0 or 0) + (b1 or 0) * 256
@@ -154,10 +164,12 @@ return function(memory)
 			local function read_number_value(number_encoding)
 				--: is(number_encoding, layouts.DataNumberEncoding)
 				--: returns(json.Json)
+				if has_data_layout_failed then return 0 end
 				value_count, tried_value_count = value_count + 1, tried_value_count + 1
 				if value_count > MAX_VALUES_PER_CHUNK or tried_value_count > MAX_TRIED_VALUES_PER_CHUNK then
 					reason = "it has too many values"
 					fail_as_other_layout()
+					return 0
 				end
 				if value_count % 4096 == 0 then pause() end
 				local value = decode_number(number_encoding)
@@ -172,26 +184,41 @@ return function(memory)
 			end
 			local function check_count(count, minimum_item_bytes)
 				--: is(count, Number); is(minimum_item_bytes, Number)
-				--: returns()
+				--: returns(Boolean)
 				if count < 0 or count * minimum_item_bytes > chunk_end - position then fail_as_other_layout() end
+				return not has_data_layout_failed
+			end
+			local function count_expanded_values(expanded_value_count)
+				--: is(expanded_value_count, Number)
+				--: returns()
+				if has_data_layout_failed then return end
+				value_count, tried_value_count = value_count + expanded_value_count, tried_value_count + expanded_value_count
+				if value_count > MAX_VALUES_PER_CHUNK or tried_value_count > MAX_TRIED_VALUES_PER_CHUNK then
+					reason = "it has too many values"
+					fail_as_other_layout()
+				end
 			end
 			local cursor = {
-				read_data_number = read_data_number, peek_data_number = function(number_encoding)
+				count_expanded_values = count_expanded_values, read_data_number = read_data_number, peek_data_number = function(number_encoding)
 					local value = decode_number(number_encoding)
 					return type(value) == "number" and value or 0
 				end, get_read_position = function() return position end, align_read_position = function() move_to(position + -position % 4) end, claim_shared_bytes = function(start_byte, byte_count)
 					if start_byte < chunk_start or start_byte + byte_count > chunk_end then fail_as_other_layout() end
+					if has_data_layout_failed then return end
 					shared_ranges[#shared_ranges + 1] = { start_byte, start_byte + byte_count }
-				end, get_item_end = function() return item_end end, fail_as_other_layout = fail_as_other_layout,
+				end, get_item_end = function() return item_end end, fail_as_other_layout = fail_as_other_layout, has_data_layout_failed = function() return has_data_layout_failed end,
 			} --: is(cursor, layouts.DataChunkCursor)
 
 			local read_value = nil --: is(read_value, Optional(Function({ layouts.DataLayout }, { json.Json })))
 			local function read_nested_value(layout)
 				--: is(layout, layouts.DataLayout)
 				--: returns(json.Json)
-				if depth >= MAX_LAYOUT_DEPTH or not read_value then fail_as_other_layout() end
+				-- false is a value, so this can't be `read_value(layout) or null`.
+				local value = { discriminator = "null" } --: is(value, json.Json)
+				if depth >= MAX_LAYOUT_DEPTH then fail_as_other_layout() end
+				if has_data_layout_failed then return value end
 				depth = depth + 1
-				local value = read_value and read_value(layout) or { discriminator = "null" } --: is(value, json.Json)
+				if read_value then value = read_value(layout) end
 				depth = depth - 1
 				return value
 			end
@@ -210,8 +237,12 @@ return function(memory)
 					for _, field in ipairs(layout.record_layout_fields) do
 						local find_is_present = field.find_is_present
 						if not find_is_present or find_is_present(context) then
-							context.read_fields[field.layout_field_name] = read_nested_value(field.field_layout)
-							field_order[#field_order + 1] = field.layout_field_name
+							local field_layout = field.field_layout
+							if field_layout.discriminator == "padding to alignment" then move_to(position + -position % field_layout.alignment_bytes)
+							else
+								context.read_fields[field.layout_field_name] = read_nested_value(field_layout)
+								field_order[#field_order + 1] = field.layout_field_name
+							end
 						end
 					end
 					local fields = context.read_fields
@@ -219,12 +250,13 @@ return function(memory)
 					return { discriminator = "object", fields = fields, field_order = field_order }
 				elseif layout.discriminator == "list" then
 					local count, items = read_data_number(layout.has_16_bit_count and "u16" or "u32"), {} --: is(items, List(json.Json))
-					check_count(count, 4)
-					for index = 1, count do items[index] = read_nested_value(layout.list_item_layout) end
+					if check_count(count, 4) then
+						for index = 1, count do items[index] = read_nested_value(layout.list_item_layout) end
+					end
 					return { discriminator = "list", items = items }
 				elseif layout.discriminator == "pointer list" then
 					local count, addresses, items = read_data_number("u32"), {}, {} --: is(addresses, List(Number)); is(items, List(json.Json))
-					check_count(count, 4)
+					if not check_count(count, 4) then return { discriminator = "list", items = items } end
 					for index = 1, count do addresses[index] = read_data_number("u32") end
 					local outer_item_end, next_address = item_end, item_end
 					local item_ends = {} --: is(item_ends, Map(Number, Number))
@@ -257,12 +289,13 @@ return function(memory)
 					return value
 				elseif layout.discriminator == "repeated" then
 					local count, items = layout.find_repetition_count(context, cursor), {} --: is(items, List(json.Json))
-					check_count(count, 4)
-					for index = 1, count do items[index] = read_nested_value(layout.repeated_layout) end
+					if check_count(count, 4) then
+						for index = 1, count do items[index] = read_nested_value(layout.repeated_layout) end
+					end
 					return { discriminator = "list", items = items }
 				elseif layout.discriminator == "byte range" then
 					local byte_count, start_byte = layout.find_range_byte_count(context), position
-					check_count(byte_count, 1)
+					if not check_count(byte_count, 1) then return range_value(start_byte, 0) end
 					check_loaded(position + byte_count)
 					position = position + byte_count
 					return range_value(start_byte, byte_count)
@@ -278,19 +311,40 @@ return function(memory)
 					unread_ranges[#unread_ranges + 1] = { position, item_end }
 					unread_item_count_by_description[layout.unread_data_description] = (unread_item_count_by_description[layout.unread_data_description] or 0) + 1
 					return range_value(position, item_end - position)
+				elseif layout.discriminator == "texture item address" then
+					local address = read_data_number("u32")
+					if address == 0 then return { discriminator = "null" } end
+					local item_index = source.find_texture_item_index(address)
+					if not item_index then fail_as_other_layout() end
+					return item_index or 0
+				elseif layout.discriminator == "code address" then return read_number_value("i32")
+				elseif layout.discriminator == "data address" then return read_number_value("u32")
+				elseif layout.discriminator == "padding to alignment" then
+					move_to(position + -position % layout.alignment_bytes)
+					return { discriminator = "null" }
+				elseif layout.discriminator == "obfuscated text" then
+					local byte_count, start_byte = context.read_fields[layout.text_byte_count_field_name], position
+					if type(byte_count) ~= "number" then fail_as_other_layout() end
+					local count = type(byte_count) == "number" and byte_count or 0
+					if not check_count(count, 1) then return "" end
+					check_loaded(position + count)
+					position = position + count
+					return layouts.decode_obfuscated_text(chunk:sub(start_byte - chunk_start + 1, position - chunk_start))
 				elseif layout.discriminator == "address of following data" then
 					local address = read_data_number("u32")
 					if address == 0 then return { discriminator = "null" } end
 					if address < chunk_start or address >= chunk_end then fail_as_other_layout() end
 					first_following_byte = min(first_following_byte or address, address)
-					local following_range = range_value(address, 0)
+					local following_range, stated_byte_count = range_value(address, 0), context.read_fields[layout.following_data_byte_count_field_name]
 					following_data_ranges[#following_data_ranges + 1] = following_range
+					if type(stated_byte_count) == "number" then stated_byte_count_by_range[following_range] = stated_byte_count end
 					return following_range
 				else return layout.read_special_value(context, cursor) end
 			end
 
 			local chunk_value = read_nested_value(chunk_layout.chunk_root_layout)
 			move_to(position)
+			if has_data_layout_failed then return nil end
 			-- The contents of files follow each other without their sizes.
 			local starts = {} --: is(starts, List(Number))
 			for index, following_range in ipairs(following_data_ranges) do
@@ -308,7 +362,11 @@ return function(memory)
 			end
 			for _, following_range in ipairs(following_data_ranges) do
 				local start_byte = following_range.fields.range_start_byte
-				if type(start_byte) == "number" then following_range.fields.range_byte_count = (end_by_start[start_byte] or start_byte) - start_byte end
+				if type(start_byte) == "number" then
+					-- Without a stated size, the range includes the zeros up to the next one.
+					local available_byte_count = (end_by_start[start_byte] or start_byte) - start_byte
+					following_range.fields.range_byte_count = min(stated_byte_count_by_range[following_range] or available_byte_count, available_byte_count)
+				end
 			end
 
 			-- Several functions can be parts of the same instructions. Merged, each byte is only visited once.
@@ -321,6 +379,7 @@ return function(memory)
 				elseif shared_range[2] > merged_end then mark_as_read(merged_end, shared_range[2]) end
 				merged_end = max(merged_end, shared_range[2])
 			end
+			if has_data_layout_failed then return nil end
 			for _, unread_range in ipairs(unread_ranges) do
 				local start_byte, end_byte = unread_range[1], min(unread_range[2], loaded_end)
 				if end_byte > start_byte then coverage:fill(start_byte - chunk_start, end_byte - start_byte, 1) end
@@ -329,9 +388,9 @@ return function(memory)
 			local covered_end = first_following_byte or chunk_end
 			if covered_end > loaded_end then
 				reason = "its tables are too large"
-				fail_as_other_layout()
+				return nil
 			end
-			if first_following_byte and highest_read_end > first_following_byte then fail_as_other_layout() end
+			if first_following_byte and highest_read_end > first_following_byte then return nil end
 			local gap_start = nil --: is(gap_start, Optional(Number))
 			local block_start = chunk_start
 			while block_start < covered_end do
@@ -343,7 +402,7 @@ return function(memory)
 						local read_position = block_coverage:find("\1", block_position, true)
 						if not read_position then break end
 						local gap_end = block_start + read_position - 1
-						if not is_alignment_padding(gap_start, gap_end) then fail_as_other_layout() end
+						if not is_alignment_padding(gap_start, gap_end) then return nil end
 						gap_start, block_position = nil, read_position
 					else
 						local unread_position = block_coverage:find("\0", block_position, true)
@@ -351,18 +410,18 @@ return function(memory)
 						gap_start, block_position = block_start + unread_position - 1, unread_position
 					end
 				end
-				if gap_start and block_end - gap_start >= LARGEST_ALIGNMENT_BYTES then fail_as_other_layout() end
+				if gap_start and block_end - gap_start >= LARGEST_ALIGNMENT_BYTES then return nil end
 				-- The unread bytes of this block have to be zero.
 				local unread_from = block_coverage:find("\0", 1, true)
 				while unread_from do
 					local unread_to = (block_coverage:find("\1", unread_from, true) or #block_coverage + 1) - 1
 					local block_offset = block_start - chunk_start
-					if chunk:sub(block_offset + unread_from, block_offset + unread_to):find("[^%z]") then fail_as_other_layout() end
+					if chunk:sub(block_offset + unread_from, block_offset + unread_to):find("[^%z]") then return nil end
 					unread_from = block_coverage:find("\0", unread_to + 1, true)
 				end
 				block_start = block_end
 			end
-			if gap_start and not is_alignment_padding(gap_start, covered_end) then fail_as_other_layout() end
+			if gap_start and not is_alignment_padding(gap_start, covered_end) then return nil end
 
 			local descriptions = {} --: is(descriptions, List(String))
 			for description in pairs(unread_item_count_by_description) do descriptions[#descriptions + 1] = description end
@@ -370,7 +429,7 @@ return function(memory)
 			for _, description in ipairs(descriptions) do
 				data_losses[#data_losses + 1] = { lost_item_description = ("contents of %.0f items in the chunk"):format(unread_item_count_by_description[description] or 0), reason = "reading " .. description .. " isn't supported" }
 			end
-			return { chunk_value = chunk_value, chunk_data_losses = data_losses }
+			return { chunk_value = chunk_value, chunk_data_losses = data_losses, read_layout_version_number = context.layout_version_number, is_read_as_long_term_support = context.is_long_term_support }
 		end
 
 		local first_version_2_number, last_shared_version_number = layouts.create_version_number(2), layouts.create_version_number(2023, 1)
@@ -392,13 +451,9 @@ return function(memory)
 			for _, is_long_term_support in ipairs({ false, true }) do
 				-- Of the versions since 2023.2, only the one with long-term support lacks the chunk for particles.
 				if is_long_term_support and source.can_be_long_term_support and version_number >= last_shared_version_number or not is_long_term_support and (not source.can_be_long_term_support or version_number <= last_shared_version_number) then
-					local succeeded, result = pcall(function()
-						return try_layout({ layout_version_number = version_number, is_long_term_support = is_long_term_support, code_format_version = source.source_code_format_version, engine_build_number = source.source_engine_build_number, read_fields = {} })
-					end)
-					--: is(result, OneOf(layouts.ReadDataChunk, String))
-					if succeeded and type(result) == "table" then
+					local result = try_layout({ layout_version_number = version_number, is_long_term_support = is_long_term_support, code_format_version = source.source_code_format_version, engine_build_number = source.source_engine_build_number, read_fields = {} })
+					if result then
 						if not read_chunk then read_chunk = result elseif not is_ambiguous then is_ambiguous = not is_same_value(read_chunk.chunk_value, result.chunk_value) end
-					elseif result ~= OTHER_LAYOUT then error(result, 0)
 					elseif reason ~= OTHER_LAYOUT and not read_chunk then return nil, reason end
 				end
 			end

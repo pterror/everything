@@ -146,20 +146,21 @@ M.software = { id = "software", label = "Installed software", has_folders = fals
 	default_filter = { reason = "requested probably_requested unknown" } }
 --: is(M.software, arranging.Kind)
 
--- An app is chosen by its command, as extensions.vscode_relatives knows it.
+-- An app is chosen by its program_id (extensions.extensible).
 M.extensions = { id = "extensions", label = "Extensions", has_folders = false, can_items_have_thumbnails = false, words_in = nil,
 	parts = {
-		{ id = "app", name = "app", label = "App", wide = 10, begins_down = false },
+		{ id = "app", name = "app", label = "App", wide = 12, begins_down = false },
 		{ id = "version", name = "version", label = "Version", wide = 7, begins_down = false },
-		{ id = "note", name = "note", label = "Description", wide = 24, begins_down = false },
-		{ id = "identifier", name = "identifier", label = "ID", wide = 16, begins_down = false },
+		{ id = "available_update", name = "available_update", label = "Update", wide = 20, begins_down = false },
+		{ id = "note", name = "note", label = "Description", wide = 22, begins_down = false },
+		{ id = "identifier", name = "identifier", label = "ID", wide = 17, begins_down = false },
 		{ id = "fixed", name = "fixed", label = "Can't be changed", wide = 13, begins_down = false },
 		{ id = "folder", name = "folder", label = "Folder", wide = 20, begins_down = false },
 	},
 	sort = { by = "name", direction = "ascending", names = "natural", folders = "mixed" },
-	layout = { as = "list", tiles = "app version", list = "app version note identifier fixed", preview = "false", preview_wide = "320" },
+	layout = { as = "list", tiles = "app version", list = "app version available_update note identifier fixed", preview = "false", preview_wide = "320" },
 	groups = {
-		{ id = "app", label = "App", name = "program", discriminator = "text", choices = { choice("code", "VS Code", nil, nil), choice("codium", "VSCodium", nil, nil), choice("openvscode-server", "OpenVSCode Server", nil, nil), choice("code-server", "code-server", nil, nil) } },
+		{ id = "app", label = "App", name = "program", discriminator = "text", choices = { choice("code", "VS Code", nil, nil), choice("codium", "VSCodium", nil, nil), choice("openvscode-server", "OpenVSCode Server", nil, nil), choice("code-server", "code-server", nil, nil), choice("gnome-shell", "GNOME Shell", nil, nil) } },
 	} }
 --: is(M.extensions, arranging.Kind)
 

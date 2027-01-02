@@ -485,7 +485,9 @@ local function update_repeat_click_popup(self)
 	local placed_popup = self.popups_by_key[clicked_popup_button.clicked_control_key]
 	if not repeat_click_popup and placed_popup and placed_popup.is_position_final and placed_popup.popup:get_box() then
 		local clicked_button_box = placed_popup.popup:find_element_box_in_window(clicked_popup_button.clicked_element_path)
-		if not clicked_button_box or abs(clicked_button_box.x - clicked_popup_button.clicked_button_left_device_px) > 1 or abs(clicked_button_box.y - clicked_popup_button.clicked_button_top_device_px) > 1 then
+		-- It isn't in the control anymore, such as "Edit" after a click on it.
+		if not clicked_button_box then return forget_clicked_popup_button(self) end
+		if abs(clicked_button_box.x - clicked_popup_button.clicked_button_left_device_px) > 1 or abs(clicked_button_box.y - clicked_popup_button.clicked_button_top_device_px) > 1 then
 			open_repeat_click_popup(self)
 		end
 	end

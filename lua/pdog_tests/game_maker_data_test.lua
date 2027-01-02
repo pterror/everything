@@ -33,7 +33,7 @@ local function encode_uint32(value)
 end
 local FLOAT_1 = 0x3F800000
 -- chunks: { name, words }. A word is a Number, { text = "..." } for the address of a string, { at = N } for the address of word N of the chunk, counting from 0, { bytes = "..." }, or
--- { code_word = N } for the address of word N of the chunk "CODE".
+-- { code_word = N } for the address of word N of the chunk "CODE". options.are_texts_last: The chunk "STRG" comes after the others, as in the files of games.
 local function create_data_file(strings, chunks, options)
 	local address_by_string, addresses, list, contents = {}, {}, "", {}
 	local function add_chunk(chunk_start, name, content)
@@ -45,6 +45,13 @@ local function create_data_file(strings, chunks, options)
 	local chunk_start = 16
 	local strings_start = chunk_start + information_word_count * 4
 	strings_start = strings_start + -strings_start % 16 + 8
+	if options.are_texts_last then
+		for _, chunk in ipairs(chunks) do
+			local byte_count = 0
+			for _, word in ipairs(chunk[2]) do byte_count = byte_count + (type(word) == "table" and word.bytes and #word.bytes or 4) end
+			strings_start = strings_start + byte_count + -(strings_start + byte_count) % 16 + 8
+		end
+	end
 	local text_start = strings_start + 4 + #strings * 4
 	for index, text in ipairs(strings) do
 		addresses[index] = encode_uint32(text_start + #list)
@@ -57,7 +64,8 @@ local function create_data_file(strings, chunks, options)
 	for index = 34, information_word_count do information[index] = index == 44 and FLOAT_1 or 0 end
 	for index, word in ipairs(information) do information[index] = encode_uint32(word) end
 	chunk_start = add_chunk(chunk_start, "GEN8", table.concat(information))
-	chunk_start = add_chunk(chunk_start, "STRG", encode_uint32(#strings) .. table.concat(addresses) .. list)
+	local strings_content = encode_uint32(#strings) .. table.concat(addresses) .. list
+	if not options.are_texts_last then chunk_start = add_chunk(chunk_start, "STRG", strings_content) end
 	local code_chunk_start = nil
 	for _, chunk in ipairs(chunks) do
 		if chunk[1] == "CODE" then code_chunk_start = chunk_start end
@@ -71,6 +79,7 @@ local function create_data_file(strings, chunks, options)
 		end
 		chunk_start = add_chunk(chunk_start, chunk[1], table.concat(parts))
 	end
+	if options.are_texts_last then add_chunk(chunk_start, "STRG", strings_content) end
 	local content = table.concat(contents)
 	return "FORM" .. encode_uint32(#content) .. content
 end
@@ -78,7 +87,7 @@ end
 local function instruction(operation, type_byte, low_half) return operation * 2 ^ 24 + type_byte * 65536 + low_half % 65536 end
 -- A game of version 2.3 with an object whose code says show_message("Hello"), and a room with that object.
 local STRINGS = { "game", "obj_sign", "gml_Object_obj_sign_Create_0", "Hello", "show_message", "x", "rm_start", "Instances", "arguments", "Grüße" }
-local function create_game(changes)
+local function create_game(changes, options)
 	local chunks = {
 		{ "SEQN", { 1, 0 } },
 		{ "ROOM", {
@@ -92,7 +101,7 @@ local function create_game(changes)
 		{ "FUNC", { 1, { text = "show_message" }, 1, { code_word = 5 }, 1, 1, { text = "gml_Object_obj_sign_Create_0" }, 0, { text = "arguments" } } },
 	}
 	for _, chunk in ipairs(changes or {}) do chunks[#chunks + 1] = chunk end
-	return create_data_file(STRINGS, chunks, {})
+	return create_data_file(STRINGS, chunks, options or {})
 end
 local function read_data_file(content)
 	return wait_for_value(function(callback) data_format.read_data_file(create_memory_file(event_loop, content), callback) end)
@@ -194,6 +203,140 @@ T["damaged files fail without an error in the program"] = function()
 	end
 end
 
+local function encode_changed_data_file(data_file, changed_data_chunk_values, changed_data_strings, changed_code_instructions)
+	return wait_for_result(function(callback)
+		data_file.encode_changed_data_file({ changed_chunk_values = changed_data_chunk_values or {}, changed_data_strings = changed_data_strings or {}, changed_code_instructions = changed_code_instructions or {} }, callback)
+	end)
+end
+
+T["reads the size of a font, which can be stored negated, and writes it as it was stored"] = function()
+	local function font(size_word) return { { text = "x" }, { text = "Hello" }, size_word, 0, 0, 32, 127, 0, FLOAT_1, FLOAT_1, 0, 0 } end
+	-- -6 as a floating-point number, and 12 as an integer.
+	local words = { 2, { at = 3 }, { at = 15 } }
+	for _, font_words in ipairs({ font(0xC0C00000), font(12) }) do
+		for _, word in ipairs(font_words) do words[#words + 1] = word end
+	end
+	words[#words + 1] = { bytes = ("\0"):rep(512) }
+	local content = create_game({ { "FONT", words } })
+	local data_file = read_data_file(content)
+	local fonts = read_chunk(data_file, "FONT")
+	eq(fonts.fields.items.items[1].fields.size, 6)
+	eq(fonts.fields.items.items[1].fields.is_font_size_stored_as_float, true)
+	eq(fonts.fields.items.items[2].fields.size, 12)
+	eq(fonts.fields.items.items[2].fields.is_font_size_stored_as_float, false)
+	local unchanged = encode_changed_data_file(data_file)
+	eq(unchanged.error_message, nil)
+	eq(unchanged.value, content)
+	fonts.fields.items.items[1].fields.size = 7.5
+	local changed = encode_changed_data_file(data_file, { FONT = fonts })
+	eq(changed.error_message, nil)
+	eq(read_chunk(read_data_file(changed.value), "FONT").fields.items.items[1].fields.size, 7.5)
+	fonts.fields.items.items[1].fields.size = -6
+	eq(encode_changed_data_file(data_file, { FONT = fonts }).error_message, "the data file can't be written: the size of a font isn't a positive number")
+end
+
+T["writes an unchanged file with the same bytes"] = function()
+	for _, content in ipairs({ create_game(), create_game(nil, { are_texts_last = true }), "MZ" .. ("\0"):rep(100) .. create_game() .. "after it" }) do
+		local result = encode_changed_data_file(read_data_file(content))
+		eq(result.error_message, nil)
+		eq(result.value, content)
+	end
+end
+
+T["writes changed texts, records and instructions"] = function()
+	local data_file = read_data_file(create_game(nil, { are_texts_last = true }))
+	local rooms = read_chunk(data_file, "ROOM")
+	rooms.items[1].fields.caption = "a caption that the file didn't have"
+	local code = wait_for_value(function(callback) data_file.read_game_code(callback) end)
+	local instructions = assert(code.decode_code_instructions(1, function() end))
+	local variable_instruction = instructions[3]
+	for _, instruction in ipairs({
+		{ instruction_offset = 0, instruction_operation = "push", first_value_type = "float", pushed_value = 2.5 },
+		{ instruction_offset = 0, instruction_operation = "push", first_value_type = "boolean", pushed_value = 1 },
+		{ instruction_offset = 0, instruction_operation = "push", first_value_type = "string", pushed_value = "a new text in the code" },
+		variable_instruction,
+	}) do instructions[#instructions + 1] = instruction end
+	local result = encode_changed_data_file(data_file, { ROOM = rooms }, { [4] = "Hello, and much longer than before" }, { instructions })
+	eq(result.error_message, nil)
+	local changed_data_file = read_data_file(result.value)
+	eq(read_chunk(changed_data_file, "ROOM").items[1].fields.caption, "a caption that the file didn't have")
+	local changed_code = wait_for_value(function(callback) changed_data_file.read_game_code(callback) end)
+	eq(#changed_code.unread_code_losses, 0)
+	local changed_instructions = assert(changed_code.decode_code_instructions(1, function() end))
+	eq(#changed_instructions, 7)
+	eq(changed_instructions[1].pushed_value, "Hello, and much longer than before")
+	eq(changed_instructions[2].referenced_function_name, "show_message")
+	eq(changed_instructions[3].referenced_variable_name, "x")
+	eq(changed_instructions[4].pushed_value, 2.5)
+	eq(changed_instructions[5].pushed_value, 1)
+	eq(changed_instructions[6].pushed_value, "a new text in the code")
+	eq(changed_instructions[7].referenced_variable_name, "x")
+	eq(read_chunk(changed_data_file, "VARI").fields.variables.items[1].fields.occurrence_count, 2)
+	eq(encode_changed_data_file(changed_data_file).value, result.value)
+end
+
+T["writes vector drawings and Flash animations"] = function()
+	-- One sprite of the format of version 2 without images.
+	local content = create_game({ { "SPRT", { 1, { at = 2 }, { text = "obj_sign" }, 8, 8, 0, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0xFFFFFFFF, 1, 0, FLOAT_1, 0, 0, 0 } } }, { are_texts_last = true })
+	local data_file = read_data_file(content)
+	local function record(fields) return { discriminator = "object", fields = fields } end
+	local function list(...) return { discriminator = "list", items = { ... } } end
+	local function replaced(bytes) return record({ replacement_bytes = bytes }) end
+	local bounds = { minimum_x = -1.5, maximum_x = 2, minimum_y = -3, maximum_y = 4 }
+	local function with_bounds(fields)
+		for name, value in pairs(bounds) do fields[name] = value end
+		return record(fields)
+	end
+	local matrix = list(1, 2, 3, 4, 5, 6, 7, 8, 9)
+	local style_groups = list(record({
+		fill_styles = list(record({ fill_type = 1, fill = record({ color = record({ red = 1, green = 2, blue = 3, alpha = 4 }) }) })), line_styles = list(),
+		subshapes = list(record({
+			first_fill_style = 1, second_fill_style = 0, line_style = 0, unused_first_count = 0, unused_second_count = 0, unused_third_count = 0, unused_fourth_count = 0, unused_fifth_count = 0,
+			points = list(record({ x = 1.5, y = 2 })), point_colors = list(7), triangles = list(list(0, 0, 0)), antialiasing_lines = list(), antialiasing_vectors = list(),
+		})),
+	}))
+	local drawing = record({
+		vector_format_version = 4, texture_item_indices = list(), frame_to_shape_indices = list(0), shapes = list(with_bounds({ shape_format_version = 4, style_groups = style_groups })),
+		vector_mask_width = 5, vector_mask_height = 1, run_length_encoded_masks = list(record({ bytes = replaced("mask!") })),
+	})
+	local animation = with_bounds({
+		flash_format_version = 7, jpeg_table_byte_count_with_flag = 0, timeline_format_version = 8, jpeg_table = replaced("jpeg tables"), used_items = list(), frames_per_second = 30,
+		timeline_mask_width = 0, timeline_mask_height = 0, frames = list(with_bounds({ objects = list() })), timeline_masks = list(),
+	})
+	for sprite_type, special in pairs({ [1] = { field_name = "flash_animation", value = animation }, [3] = { field_name = "vector_drawing", value = drawing } }) do
+		local sprites = read_chunk(data_file, "SPRT")
+		local fields = sprites.items[1].fields
+		fields.sprite_type, fields[special.field_name] = sprite_type, special.value
+		fields.image_count, fields.texture_item_indices, fields.collision_mask_count, fields.collision_masks = nil, nil, nil, nil
+		local result = encode_changed_data_file(data_file, { SPRT = sprites })
+		eq(result.error_message, nil)
+		local changed_data_file = read_data_file(result.value)
+		local read_special = read_chunk(changed_data_file, "SPRT").items[1].fields[special.field_name].fields
+		if sprite_type == 1 then
+			eq(read_special.jpeg_table.fields.range_byte_count, 11)
+			eq(read_special.frames.items[1].fields.minimum_y, -3)
+		else eq(read_special.shapes.items[1].fields.style_groups.items[1].fields.subshapes.items[1].fields.point_colors.items[1], 7) end
+		eq(encode_changed_data_file(changed_data_file).value, result.value)
+	end
+end
+
+T["writes Spine animations' texts"] = function()
+	local layouts = require("game_engine_files.game_maker_data_layouts")
+	local text = ("{\"skeleton\":1}"):rep(1000)
+	eq(layouts.decode_obfuscated_text(layouts.encode_obfuscated_text(text)), text)
+	eq(layouts.encode_obfuscated_text("aa"), string.char((97 + 42) % 256, (97 + 42 * 43) % 256))
+end
+
+T["refuses to move a chunk whose layout is unknown"] = function()
+	local data_file = read_data_file(create_game({ { "WHAT", { 1 } } }, { are_texts_last = true }))
+	local rooms = read_chunk(data_file, "ROOM")
+	rooms.items[1].fields.instances.items = {}
+	rooms.items[1].fields.layers.items[1].fields.content.fields.instance_ids.items = {}
+	local result = encode_changed_data_file(data_file, { ROOM = rooms })
+	eq(result.discriminator, "failed")
+	assert(result.error_message:find("WHAT", 1, true), result.error_message)
+end
+
 T["decodes numbers"] = function()
 	local digits = little_endian_numbers.decode_little_endian_int64_digits
 	eq(digits(("\255"):rep(8), 1, false), "18446744073709551615")
@@ -204,6 +347,12 @@ T["decodes numbers"] = function()
 	eq(little_endian_numbers.decode_little_endian_float32("\205\204\204\61", 1), 13421773 / 2 ^ 27)
 	eq(little_endian_numbers.decode_little_endian_float64("\154\153\153\153\153\153\185\63", 1), 0.1)
 	eq(little_endian_numbers.decode_little_endian_float64("\0\0\0\0\0\0\240\255", 1), -math.huge)
+	for _, number in ipairs({ 0, 1, -1, 0.1, 13421773 / 2 ^ 27, 2 ^ -149, 2 ^ -126, -math.huge, 16777217 }) do
+		local single = little_endian_numbers.decode_little_endian_float32(little_endian_numbers.encode_little_endian_float32(number), 1)
+		eq(single, number == 0.1 and 13421773 / 2 ^ 27 or number == 16777217 and 16777216 or number)
+		eq(little_endian_numbers.decode_little_endian_float64(little_endian_numbers.encode_little_endian_float64(number), 1), number)
+	end
+	for _, number_digits in ipairs({ "0", "-1", "4294967296", "-9223372036854775808" }) do eq(digits(little_endian_numbers.encode_little_endian_int64_digits(number_digits), 1, true), number_digits) end
 end
 
 return T

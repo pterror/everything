@@ -1,4 +1,4 @@
--- Decodes the instructions of the virtual machine of GameMaker. There is no specification: this follows UndertaleModTool (UndertaleModLib/Models/UndertaleCode.cs).
+-- Decodes and encodes the instructions of the virtual machine of GameMaker. There is no specification: this follows UndertaleModTool (UndertaleModLib/Models/UndertaleCode.cs).
 --
 -- An instruction is a 32-bit word with the operation in its highest byte, and sometimes an operand.
 local game_maker_data = require("game_engine_files.game_maker_data")
@@ -6,10 +6,19 @@ local little_endian_numbers = require("game_engine_files.little_endian_numbers")
 
 local M = {}
 
--- find_reference_names(offset): The names of the variable and the function that the instruction at this offset uses.
+-- find_instruction_references(offset): The names of the variable and the function that the instruction at this offset uses, and their indices, from 1.
 -- find_string_by_index(index): From 0.
---: InstructionsSource = { instruction_bytes = String, has_old_operation_numbers = Boolean, find_string_by_index = Function({ Number }, { Optional(String) }), find_reference_names = Function({ Number }, { Optional(String), Optional(String) }) }
+--: OperationNumbering = { has_old_operation_numbers = Boolean }
+--: InstructionsSource = { instruction_bytes = String, has_old_operation_numbers = Boolean, find_string_by_index = Function({ Number }, { Optional(String) }), find_instruction_references = Function({ Number }, { Optional(String), Optional(String), Optional(Number), Optional(Number) }) }
 --: is_data_type(InstructionsSource)
+--: extends(InstructionsSource, OperationNumbering)
+-- find_index_of_string(text): From 0.
+--: InstructionsToEncode = { encoded_instructions = List(game_maker_data.GameMakerInstruction), has_old_operation_numbers = Boolean, find_index_of_string = Function({ String }, { Number }) }
+--: is_data_type(InstructionsToEncode)
+--: extends(InstructionsToEncode, OperationNumbering)
+-- A place where the instructions use a variable or function. Its operand is filled in by the writer of the data file. reference_owner_index: From 1.
+--: InstructionReferenceSite = { referencing_instruction_offset = Number, is_function_reference = Boolean, reference_owner_index = Number }
+--: is_data_type(InstructionReferenceSite)
 
 -- The largest scripts of large games have about 100,000.
 M.MAX_INSTRUCTIONS_PER_CODE_ENTRY = 2 ^ 19
@@ -38,6 +47,9 @@ local VARIABLE_REFERENCE_KINDS = { [0x00] = "array", [0x10] = "array for push", 
 -- Without a target: it ends the loop of a "with" statement that is left early.
 local POPENV_WITHOUT_TARGET = 0xF00000
 
+-- The types whose constants push can have. A float or a boolean takes one word, as measured on runners (reincarnate, docs/gamemaker-runner-probes.md).
+local PUSHED_VALUE_TYPES = { double = true, float = true, int32 = true, int64 = true, boolean = true, variable = true, string = true, int16 = true } --: is(PUSHED_VALUE_TYPES, Map(String, Boolean))
+
 -- Returns nil and the reason if something isn't a known instruction.
 function M.decode_instructions(source, pause)
 	--: is(source, InstructionsSource); is(pause, Function({}, {}))
@@ -59,7 +71,7 @@ function M.decode_instructions(source, pause)
 		elseif operand_kind == "pop" then operand_bytes = first_type == "int16" and 0 or 4
 		elseif operand_kind == "push" then operand_bytes = (first_type == "double" or first_type == "int64") and 8 or first_type == "int16" and 0 or 4
 		elseif operand_kind == "extended" then operand_bytes = first_type == "int32" and 4 or 0 end
-		if operand_kind == "push" and first_type ~= "double" and first_type ~= "int64" and first_type ~= "int32" and first_type ~= "variable" and first_type ~= "string" and first_type ~= "int16" then
+		if operand_kind == "push" and not PUSHED_VALUE_TYPES[first_type or ""] then
 			return nil, ("the code has an unknown instruction at byte %.0f"):format(offset)
 		end
 		if offset + 4 + operand_bytes > #instruction_bytes then return nil, "the code ends in an instruction" end
@@ -67,9 +79,10 @@ function M.decode_instructions(source, pause)
 		local signed_operand = operand < 2 ^ 31 and operand or operand - 2 ^ 32
 
 		local pushed_value, variable_name, function_name, variable_scope, reference_kind, jump_target, operation_number, extended_operand = nil, nil, nil, nil, nil, nil, nil, nil
+		local variable_index, function_index = nil, nil --: is(variable_index, Optional(Number)); is(function_index, Optional(Number))
 		--: is(pushed_value, Optional(OneOf(String, Number))); is(variable_name, Optional(String)); is(function_name, Optional(String)); is(variable_scope, Optional(Number))
 		--: is(reference_kind, Optional(String)); is(jump_target, Optional(Number)); is(operation_number, Optional(Number)); is(extended_operand, Optional(Number))
-		if operand_bytes == 4 and first_type ~= "string" then variable_name, function_name = source.find_reference_names(offset) end
+		if operand_bytes == 4 and first_type ~= "string" then variable_name, function_name, variable_index, function_index = source.find_instruction_references(offset) end
 		if operand_kind == "jump" then
 			local distance = word % 2 ^ 24
 			if distance ~= POPENV_WITHOUT_TARGET or operation.instruction_operation_name ~= "popenv" then
@@ -94,6 +107,8 @@ function M.decode_instructions(source, pause)
 		elseif first_type == "int32" then
 			if not variable_name and not function_name then pushed_value = signed_operand end
 		elseif first_type == "int16" then pushed_value = signed_low_half
+		elseif first_type == "float" then pushed_value = little_endian_numbers.decode_little_endian_float32(instruction_bytes, offset + 5)
+		elseif first_type == "boolean" then pushed_value = operand
 		elseif first_type == "string" then
 			local text = source.find_string_by_index(operand)
 			if not text then return nil, ("the code uses a text that the file doesn't have, at byte %.0f"):format(offset) end
@@ -101,11 +116,98 @@ function M.decode_instructions(source, pause)
 		else variable_scope, reference_kind = signed_low_half, VARIABLE_REFERENCE_KINDS[math.floor(operand / 2 ^ 27) * 8] end
 		instructions[#instructions + 1] = {
 			instruction_offset = offset, instruction_operation = operation.instruction_operation_name, first_value_type = first_type, second_value_type = operand_kind ~= "push" and operand_kind ~= "extended" and second_type or nil, pushed_value = pushed_value, referenced_variable_name = variable_name,
-			referenced_function_name = function_name, variable_scope = variable_scope, variable_reference_kind = reference_kind, jump_target_offset = jump_target, operation_number = operation_number, extended_operand = extended_operand,
+			referenced_function_name = function_name, referenced_variable_index = variable_index, referenced_function_index = function_index, variable_scope = variable_scope, variable_reference_kind = reference_kind, jump_target_offset = jump_target, operation_number = operation_number, extended_operand = extended_operand,
 		}
 		offset = offset + 4 + operand_bytes
 	end
 	return instructions, ""
+end
+
+local OPERATION_NUMBERS = {} --: is(OPERATION_NUMBERS, Map(String, Number))
+for operation_byte, operation in pairs(OPERATIONS) do OPERATION_NUMBERS[operation.instruction_operation_name] = operation_byte end
+local OLD_BY_NEW_NUMBER = {} --: is(OLD_BY_NEW_NUMBER, Map(Number, Number))
+for old_number, new_number in pairs(NEW_BY_OLD_NUMBER) do OLD_BY_NEW_NUMBER[new_number] = old_number end
+local VALUE_TYPE_NUMBERS = {} --: is(VALUE_TYPE_NUMBERS, Map(String, Number))
+for type_number, type_name in pairs(VALUE_TYPES) do VALUE_TYPE_NUMBERS[type_name] = type_number end
+local REFERENCE_KIND_BITS = {} --: is(REFERENCE_KIND_BITS, Map(String, Number))
+for kind_byte, kind_name in pairs(VARIABLE_REFERENCE_KINDS) do REFERENCE_KIND_BITS[kind_name] = kind_byte * 2 ^ 24 end
+
+-- The bytes of the instructions of one code entry. The offsets of the instructions follow from their order, so jump_target_offset has to be given in the new
+-- bytes, and instruction_offset is ignored. Returns nil and the reason if an instruction can't be encoded.
+function M.encode_instructions(source, pause)
+	--: is(source, InstructionsToEncode); is(pause, Function({}, {}))
+	--: returns(Optional(String), List(InstructionReferenceSite), String)
+	local parts, sites, offset = {}, {}, 0 --: is(parts, List(String)); is(sites, List(InstructionReferenceSite))
+	local encode_uint32 = little_endian_numbers.encode_little_endian_uint32
+	for index, instruction in ipairs(source.encoded_instructions) do
+		if index % 1024 == 0 then pause() end
+		local name = instruction.instruction_operation
+		local function refuse(reason)
+			--: is(reason, String)
+			--: returns(String)
+			return ("instruction %d (%s) %s"):format(index, name, reason)
+		end
+		local operation_byte = OPERATION_NUMBERS[name]
+		local operation = operation_byte and OPERATIONS[operation_byte]
+		if not operation_byte or not operation then return nil, {}, refuse("is unknown") end
+		local operand_kind, operation_number = operation.operand_kind, instruction.operation_number or 0
+		local first_type = instruction.first_value_type
+		local type_byte = (VALUE_TYPE_NUMBERS[first_type or "double"] or 0) + (VALUE_TYPE_NUMBERS[instruction.second_value_type or "double"] or 0) * 16
+		local low_half, operand = 0, nil --: is(operand, Optional(String))
+		local referenced_index = instruction.referenced_variable_index or instruction.referenced_function_index
+		-- The writer fills in the rest of the operand of a reference.
+		local reference_word = encode_uint32(REFERENCE_KIND_BITS[instruction.variable_reference_kind or ""] or 0)
+		if operand_kind == "jump" then
+			local distance = POPENV_WITHOUT_TARGET
+			local target = instruction.jump_target_offset
+			if target then
+				local limit = source.has_old_operation_numbers and 2 ^ 23 or 2 ^ 22
+				distance = (target - offset) / 4
+				if distance % 1 ~= 0 or distance < -limit or distance >= limit then return nil, {}, refuse("can't jump there") end
+				distance = distance % (limit * 2)
+			elseif name ~= "popenv" then return nil, {}, refuse("needs a target") end
+			type_byte, low_half = math.floor(distance / 65536), distance % 65536
+		elseif operand_kind == "types" then
+			if name == "cmp" then
+				if not source.has_old_operation_numbers then low_half = operation_number * 256 end
+			elseif name == "dup" or name == "callv" then low_half = operation_number end
+		elseif operand_kind == "pop" then
+			low_half = (instruction.variable_scope or 0) % 65536
+			if first_type ~= "int16" then operand = reference_word end
+		elseif operand_kind == "call" then
+			low_half, operand = operation_number, reference_word
+		elseif operand_kind == "extended" then
+			low_half = operation_number % 65536
+			local extended_operand = instruction.extended_operand
+			if first_type == "int32" then operand = referenced_index and reference_word or encode_uint32(extended_operand or 0) end
+		else
+			local value = instruction.pushed_value
+			if first_type == "variable" then
+				low_half, operand = (instruction.variable_scope or 0) % 65536, reference_word
+			elseif referenced_index and first_type == "int32" then operand = reference_word
+			elseif first_type == "string" and type(value) == "string" then operand = encode_uint32(source.find_index_of_string(value))
+			elseif first_type == "int64" and type(value) == "string" then operand = little_endian_numbers.encode_little_endian_int64_digits(value)
+			elseif type(value) ~= "number" then return nil, {}, refuse("needs a constant of its type")
+			elseif first_type == "double" then operand = little_endian_numbers.encode_little_endian_float64(value)
+			elseif first_type == "float" then operand = little_endian_numbers.encode_little_endian_float32(value)
+			elseif first_type == "int16" then low_half = value % 65536
+			elseif first_type == "int32" or first_type == "boolean" then operand = encode_uint32(value) end
+			if first_type ~= "int16" and not operand then return nil, {}, refuse("needs a constant of its type") end
+		end
+		if referenced_index then
+			if not operand then return nil, {}, refuse("can't use a variable or function") end
+			sites[#sites + 1] = { referencing_instruction_offset = offset, is_function_reference = instruction.referenced_function_index ~= nil, reference_owner_index = referenced_index }
+		end
+		local new_byte = source.has_old_operation_numbers and OLD_BY_NEW_NUMBER[operation_byte] or operation_byte
+		if source.has_old_operation_numbers then
+			if name == "cmp" then new_byte = 0x10 + operation_number end
+			if not OLD_BY_NEW_NUMBER[operation_byte] then return nil, {}, refuse("doesn't exist in this version of the code format") end
+		end
+		parts[#parts + 1] = encode_uint32(new_byte * 2 ^ 24 + type_byte * 65536 + low_half % 65536)
+		parts[#parts + 1] = operand
+		offset = offset + 4 + (operand and #operand or 0)
+	end
+	return table.concat(parts), sites, ""
 end
 
 return M

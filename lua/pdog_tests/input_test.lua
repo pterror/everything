@@ -75,6 +75,11 @@ function T.where_ibus_is()
 			function(pid) return running and pid == 77 end)
 	end
 	eq(find(true), "unix:path=/run/ibus,guid=1") eq(find(false), nil)
+	vars.WAYLAND_DISPLAY = nil
+	eq(find(true), nil)
+	files["/h/.config/ibus/bus/abc-unix-2"] = file
+	vars.DISPLAY = ":2.0"
+	eq(find(true), "unix:path=/run/ibus,guid=1", "of an X11 display")
 	vars.IBUS_ADDRESS = "unix:path=/other"
 	eq(find(false), "unix:path=/other")
 end
@@ -99,6 +104,22 @@ function T.a_bus_that_refuses_or_is_silent()
 	conn, why = bus.open_connection("unix:path=/a%2fb", 100)
 	eq(conn, nil) eq(why, "no answer to authentication") eq(closed, 2)
 	eq(bus.open_connection("tcp:host=x", 100), nil)
+end
+
+function T.other_sockets_are_served_while_a_bus_authenticates()
+	local now, receive_count, answer_at_ms = 0, 0, 30
+	local bus = unix_socket_polled_dbus_connection.create_unix_socket_polled_dbus_connector({ user_id = 1000, memory = support.memory, watch_descriptor = function() end, now_ms = function() return now end,
+		connect_socket = function()
+			return { fd = -1, send = function() return true end, close = function() end, receive = function()
+				now, receive_count = now + 10, receive_count + 1
+				return { data = now >= answer_at_ms and "REJECTED\r\n" or "", received_descriptors = {}, has_served_others = now < answer_at_ms }
+			end }
+		end })
+	local connection, why = bus.open_connection("unix:path=/bus", 100)
+	eq(connection, nil) assert(why:find("authentication refused", 1, true), why) eq(receive_count, 3)
+	now, receive_count, answer_at_ms = 0, 0, 1000
+	connection, why = bus.open_connection("unix:path=/bus", 100)
+	eq(connection, nil) eq(why, "no answer to authentication") eq(now <= 110, true, "not longer than allowed")
 end
 
 -- fake_dbus_connection: A PolledConnection. The other fields are what it was told. answer(member, args) returns the reply, or nil for none.
@@ -129,9 +150,9 @@ end
 
 local STATE = { text = "né", cursor_byte = 3, anchor_byte = 3, scale = 1.5, caret_rect = { x = 1.5, y = 2, width = 1, height = 20 } }
 
-local function open(session, ibus)
+local function open(session, ibus, has_screen_caret_positions)
 	local got = { events = {}, forwarded = {}, now = 0 }
-	local im = input_method.create_client({ program_name = "org.example.Test", now_ms = function() return got.now end,
+	local im = input_method.create_client({ program_name = "org.example.Test", has_screen_caret_positions = has_screen_caret_positions or false, now_ms = function() return got.now end,
 		connect_session_bus = function() return session end, connect_ibus = function() return ibus end },
 		{ on_update = function(e) table.insert(got.events, e) end, on_key_forwarded = function(...) table.insert(got.forwarded, { ... }) end })
 	im:set_window_focused(true)
@@ -193,6 +214,27 @@ function T.ibus()
 	-- Without a session bus too, IBus' connection is closed.
 	im:close()
 	eq(bus.fake_dbus_connection.dbus_disconnect_reason, "closed")
+end
+
+function T.caret_positions_on_the_screen()
+	local function answer(member)
+		if member == "GetNameOwner" then return { is_success = true, body = { text(":1.5") } } end
+		if member == "CreateInputContext" then return { is_success = true, body = { text("/ic") } } end
+	end
+	local function open_ibus(has_screen_caret_positions)
+		local bus = fake_bus(answer)
+		open(nil, bus.fake_dbus_connection, has_screen_caret_positions)
+		return bus
+	end
+	local function read_fcitx_capabilities(has_screen_caret_positions)
+		local bus = fake_bus(answer)
+		open(bus.fake_dbus_connection, nil, has_screen_caret_positions)
+		return bus:last("SetCapability").args[1].number
+	end
+	local screen_bus, surface_bus = open_ibus(true), open_ibus(false)
+	assert(screen_bus:last("SetCursorLocation")) eq(screen_bus:last("SetCursorLocationRelative"), nil)
+	assert(surface_bus:last("SetCursorLocationRelative")) eq(surface_bus:last("SetCursorLocation"), nil)
+	eq(read_fcitx_capabilities(false) - read_fcitx_capabilities(true), 2 ^ 24, "FCITX_RELATIVE_RECT")
 end
 
 -- A bus that answers Hello, then whatever is put in received.

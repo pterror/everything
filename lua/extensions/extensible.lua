@@ -10,8 +10,13 @@
 --     remove_extension(id, told). It also removes what the extension `takes_along`
 --     update_extension(id, told): the program itself fetches the newest version from where it gets its extensions, which can also be the one that is there
 --     pack_extension(extension, path, told): writes what is installed into a new file at this path, which install_file takes
+--     find_extension_updates(installed_extensions, told): which of these have a newer version that this program can run, asked of the marketplace that it gets its extensions from. That sends the
+--       list to a server, so it's only called when the person asks for it or has turned checking on. nil: updates can't be found out, and update_check_unavailable_reason says why, as a
+--       sentence without a period
 --     Each is nil where the program can't. "done" says that the program didn't report a failure: whoever has to know what is installed by then lists again
---   InstalledThere: extensions. program_fixed: why nothing can be installed or changed there, as a clause ("its extensions are managed by Nix"); nil: as far as is known, it can. A folder that
+--   AvailableExtensionUpdate: updatable_extension_id, as it was asked about. available_version. is_from_prerelease_channel: it was found among pre-releases, as the installed version is one.
+--     extension_package_url: where its marketplace has the package; nil: the program fetches it itself
+--   InstalledThere: extensions. installed_program_version: the version of the program that has them; nil: unknown. program_fixed: why nothing can be installed or changed there, as a clause ("its extensions are managed by Nix"); nil: as far as is known, it can. A folder that
 --     isn't known before something is in it can still refuse
 --   InstalledExtension: extension_id: unique in its program. extension_name, extension_about: as it describes itself. extension_version: nil if it doesn't say. extension_folder: where it is
 --     takes_along: the ids of other installed extensions that are removed with it. extension_fixed: why this one can't be changed or removed ("it's managed by Nix"); nil: it can
@@ -28,8 +33,15 @@ local results = require("results")
 --:   also_removed_extension_ids = List(String),
 --:   extension_fixed = Optional(String),
 --: }
+--: AvailableExtensionUpdate = {
+--:   updatable_extension_id = String,
+--:   available_version = String,
+--:   is_from_prerelease_channel = Boolean,
+--:   extension_package_url = Optional(String),
+--: }
 --: InstalledThere = {
 --:   extensions = List(InstalledExtension),
+--:   installed_program_version = Optional(String),
 --:   program_fixed = Optional(String),
 --: }
 local ExtensibleProgram = {} --: is_interface(ExtensibleProgram)
@@ -46,6 +58,9 @@ ExtensibleProgram.install_file = {} --: is_interface_field(ExtensibleProgram.ins
 ExtensibleProgram.remove_extension = {} --: is_interface_field(ExtensibleProgram.remove_extension, Optional(Function({ String, results.ResultCallback(Nothing) }, { Running })))
 ExtensibleProgram.update_extension = {} --: is_interface_field(ExtensibleProgram.update_extension, Optional(Function({ String, results.ResultCallback(Nothing) }, { Running })))
 ExtensibleProgram.pack_extension = {} --: is_interface_field(ExtensibleProgram.pack_extension, Optional(Function({ InstalledExtension, String, results.ResultCallback(Nothing) }, { Running })))
+
+ExtensibleProgram.find_extension_updates = {} --: is_interface_field(ExtensibleProgram.find_extension_updates, Optional(Function({ List(InstalledExtension), results.ResultCallback(results.WithDataLosses(List(AvailableExtensionUpdate))) }, { Running })))
+ExtensibleProgram.update_check_unavailable_reason = {} --: is_interface_field(ExtensibleProgram.update_check_unavailable_reason, Optional(String))
 
 local extensible_program_function_effects = {
 	[ExtensibleProgram.list_extensions] = { changes_nothing_observable = true },

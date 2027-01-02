@@ -104,12 +104,15 @@ local function loop()
 	--: returns(Loop)
 	local near, far = support.socket_pair()
 	far:send(WELCOME)
-	local named = false
+	local is_hello_answered = false
 	local bus = unix_socket_polled_dbus_connection.create_unix_socket_polled_dbus_connector({ user_id = 1000, memory = support.memory, watch_descriptor = function() end, connect_socket = function() return near, nil end,
 		now_ms = function()
-			-- It first asks for the time when it waits for its name.
-			if not named then far:send(NAMED) end
-			named = true
+			-- The connection asks for the time while it waits. Like a bus, this only answers Hello once it has arrived.
+			local received = not is_hello_answered and far:receive(65536, 0)
+			if received and received.data:find("Hello", 1, true) then
+				far:send(NAMED)
+				is_hello_answered = true
+			end
 			return 0
 		end })
 	local conn, why = bus.open_connection("unix:path=/loop", 1000)

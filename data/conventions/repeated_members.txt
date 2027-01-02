@@ -197,7 +197,6 @@ lua/bind/core.lua Outside: uncompiled
 lua/bind/core.lua Core: state digest count open load view memory share result_of tools channel_test all
 lua/bind/core.lua Taken: from size is_written
 lua/bind/core.lua Lent: memory index link before cell
-lua/bind/core.lua State: is_in_use
 lua/bind/declarations.lua Attribute: name arguments
 lua/bind/declarations.lua Function_: name type symbol from to attributes is_inline
 lua/bind/declarations.lua Declarator: name type at
@@ -479,9 +478,7 @@ lua/commands/argument_list.lua Argument: words
 lua/commands/argument_list.lua Call: program arguments
 lua/commands/path_capabilities.lua PathCapability: path access
 lua/wayland/background_blur.lua BackgroundBlurOptions: connection compositor_id
-lua/wayland/buffer_pool.lua SurfaceBuffer: id width height shared_memory pixels card painter is_in_use
 lua/wayland/buffer_pool.lua BufferPoolOptions: connection shm_id memory glyph_images card dmabuf is_translucent create_shared_memory
-lua/wayland/buffer_pool.lua GpuImage: card id width height painter
 lua/wayland/layer.lua LayerSurfaceOptions: connection surface_id on_closed namespace
 lua/wayland/other_windows.lua WindowIdentity: title process_id application_id
 lua/wayland/sway.lua ContainerPosition: next_id
@@ -847,7 +844,7 @@ lua/draw/png_decoder.lua InterlacePass: width height layout
 lua/draw/png_decoder.lua ImageHeader: width height bit_depth color_type passes
 lua/draw/png_decoder.lua SampleFormat: color_type bit_depth palette
 lua/draw/png_decoder.lua PngDecoder: decode
-lua/draw/raster.lua Surface: x0 y0 x1 y1 coverage_factory deferred_render_tasks painter
+lua/draw/raster.lua Surface: x0 y0 x1 y1 coverage_factory deferred_render_tasks
 lua/draw/raster.lua Segment: top bottom end_x start_x start_y
 lua/draw/resampled_image.lua TileImage: tile image tile_placement
 lua/draw/resampled_image.lua ImagePyramid: is_animated width height changes tile
@@ -4266,7 +4263,6 @@ lua/wayland/touch.lua QueuedTouchEvent: event
 lua/wayland/touch.lua TouchHandlerOptions: get_pressed_modifiers emit
 lua/wayland/window.lua EventQueue: events callbacks
 lua/wayland/window.lua Seat: id version
-lua/wayland/window.lua ModifierState: group
 lua/wayland/window.lua HeldKey: keycode
 lua/wayland/window.lua ToplevelSession: manager_id session_id desktop_session_id
 lua/wayland/window.lua PendingConfigure: width height is_size_determined_by_desktop is_maximized

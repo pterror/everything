@@ -673,7 +673,7 @@ function Desktop.read(at)
 		global_search_shortcut = setting(at, "global_search_shortcut", SWITCH, false, "Ask the desktop for a global shortcut that opens the search window."),
 		tray_icon = setting(at, "tray_icon", SWITCH, true, "An icon in the tray while the app runs. Not every desktop has a tray: GNOME needs an extension for it."),
 
-		controls_beside_windows = setting(at, "controls_beside_windows", choice({ "by_desktop", "popups", "part_of_window" }), "by_desktop", "Controls beside a window. popups: popups; some desktops draw them above all windows. part_of_window: part of a floating window, stacked with it; needs a desktop that reports window positions. by_desktop: part_of_window on Sway, popups elsewhere."),
+		controls_beside_windows = setting(at, "controls_beside_windows", choice({ "by_desktop", "popups", "part_of_window" }), "by_desktop", "Controls beside a window. popups: popups; some desktops draw them above all windows. part_of_window: part of a floating window, stacked with it; needs a desktop that reports window positions. by_desktop: part_of_window on Sway, popups elsewhere. On X11, they are always popups."),
 		global_shortcuts = setting(at, "global_shortcuts", TEXTS, {}, "Actions that get a global shortcut from the desktop, such as [\"shelf\", \"capture_screen\"]. On a desktop without global shortcuts, bind a key to a command such as: pdog do shelf"),
 	}, Desktop)
 end
@@ -695,6 +695,16 @@ end
 
 local NOTATIONS, SHOWN = {}, {} --: is(NOTATIONS, List(String)); is(SHOWN, List(String))
 for i, one in ipairs(notations.all_notations) do NOTATIONS[i], SHOWN[i] = one.id, one.id .. ": " .. one.label end
+
+local ExtensionSettings = {}
+ExtensionSettings.__index = ExtensionSettings
+function ExtensionSettings.read(at)
+	--: is(at, At)
+	--: returns(ExtensionSettings)
+	return setmetatable({
+		check_for_extension_updates_daily = setting(at, "check_for_extension_updates_daily", SWITCH, false, "Check for extension updates once a day. This sends the list of your extensions to their marketplaces. Updates are marked in the Extensions list and not installed."),
+	}, ExtensionSettings)
+end
 
 local Settings = {}
 Settings.__index = Settings
@@ -723,6 +733,7 @@ function Settings.read(at)
 		text_checking = TextChecking.read(section(at, "text_checking", "Installed programs that check a text while it's open, such as ShellCheck.")),
 		code_help = CodeHelp.read(section(at, "code_help", "Installed programs that know a programming language, such as clangd.")),
 		clipboard_history = ClipboardHistory.read(section(at, "clipboard_history", "Clipboard history.")),
+		extensions = ExtensionSettings.read(section(at, "extensions", "Extensions of other apps.")),
 		sharing = Sharing.read(section(at, "sharing", "Sharing with other devices.")),
 		search_index = SearchIndex.read(section(at, "search_index", "Search in file contents.")),
 		notebooks = named(at, "notebooks", Notebook.read, {}, "Folders with notes, with the path as the name."),

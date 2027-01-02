@@ -558,8 +558,9 @@ return function(outside, start)
 	searches_early = saved_searches or nil
 	local kind_of = set_properties and set_properties.kind_of or nil
 	local extensions = require("pdog.startup.extensions").start(disk_addresses, { open_archive = opener.open_inside, folder_on_disk = disk.get_folder, new_archives = require("pdog.startup.archive_writers")(tools_, sys.now_unix_seconds, sys.memory, sys.libarchive), person_home = home,
-		shows_at = function(at, title) app().open(at, title) end, address_on_disk = function(path) return disk_addresses.entry_address_from_path(reach, path) end, asks_person = function(asked) app().confirm(asked) end, tells_person = function(text) app().say(text) end },
-		sys.files, tools_, sys.find_app_folder_path, sys.getenv, sys.installed_programs, sys.create_command_runner)
+		shows_at = function(at, title) app().open(at, title) end, address_on_disk = function(path) return disk_addresses.entry_address_from_path(reach, path) end, asks_person = function(asked) app().confirm(asked) end, tells_person = function(text) app().say(text) end,
+		is_daily_update_check_on = function() return settings.now().extensions.check_for_extension_updates_daily.value end },
+		sys.files, tools_, sys.find_app_folder_path, sys.getenv, sys.installed_programs, sys.create_command_runner, sys.network, sys.now_unix_seconds, sys.cpu_architecture, outside.is_linux)
 	local function find_index_of_path(path) return indexes_early and indexes_early.folders.place(path) end
 	local screenshot_draft_storage = require("pdog.startup.screenshot_draft_storage")(sys.start_computer_worker_process, sys.memory, tools_, sys.random_bytes, sys.files, function(why) app().say("Can't save the screenshot draft: " .. why) end)
 	local file_property_readers = require("pdog.startup.file_property_readers")(saving, disk_addresses.path_from_address, function(path) return disk.get_folder(path) end, find_index_of_path,

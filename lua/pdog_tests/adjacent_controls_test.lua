@@ -3,6 +3,7 @@
 -- each side, where the window is at that moment of its animation, only when it's asked to, and never tells of a move.
 local adjacent_controls = require("ui.adjacent_controls")
 local attached_popup = require("ui.attached_popup")
+local change_tracking = require("object_store.change_tracking")
 local persistent_state = require("ui.persistent_state")
 local placed = require("window.saved_position")
 local user_preferences = require("ui.user_preferences")
@@ -49,7 +50,7 @@ local function draw_box(list, w, h) list:fill(0, 0, w, h, 0xff336699) end
 
 -- options: does_tell_positions: whether the desktop says where the window is. answer_ms: how long that takes.
 local function create_desktop(x, y, options)
-	local desk = { x = x, y = y, goal_x = x, goal_y = y, monitors = MONITORS, questions = 0, answers = {} }
+	local desk = { x = x, y = y, goal_x = x, goal_y = y, monitors = MONITORS, questions = 0, answers = {}, repeat_click_popup_request_count = 0 }
 	local comp = compositor.new({ globals = { wl_seat = 8, xdg_wm_base = 7 }, fit_popup = function(popup)
 		local p = popup.placed
 		local w, h, rx, ry, rw, rh = read_i32(p[1], 0), read_i32(p[1], 4), read_i32(p[2], 0), read_i32(p[2], 4), read_i32(p[2], 8), read_i32(p[2], 12)
@@ -80,10 +81,17 @@ local function create_desktop(x, y, options)
 	if options.does_tell_positions then win.hyprland_window, win.window_positioner = positioner, positioner end
 
 	local size = { copy = { 24, 24 }, save = { 60, 24 }, name = { 110, 40 }, items = { 0, 24 }, edit = { 60, 24 }, sort = { 90, 24 }, handle = { 20, 30 } }
+	local control_change_log = change_tracking.create_change_log()
+	local function press_edit_button()
+		desk.is_edit_button_replaced = desk.does_press_replace_edit_button
+		control_change_log:record_change("edit")
+	end
 	local function control(key, placement)
 		return { key = key, placement = placement, receives_raw_pointer_input = false, is_always_visible = true, create_content = function()
 			local drawing = { discriminator = "drawing", width = key == "items" and WIDTH or size[key][1], height = size[key][2], draw = draw_box, draw_arguments = {} }
-			if key == "edit" then drawing.key, drawing.control = "edit_button", { role = "button", name = "Edit", press = function() end } end
+			control_change_log:record_read(key)
+			if key == "edit" and desk.is_edit_button_replaced then drawing.key, drawing.control = "done_button", { role = "button", name = "Done editing", press = function() end }
+			elseif key == "edit" then drawing.key, drawing.control = "edit_button", { role = "button", name = "Edit", press = press_edit_button } end
 			return drawing
 		end }
 	end
@@ -107,7 +115,10 @@ local function create_desktop(x, y, options)
 			end,
 			find_inner_row = function() return nil end, has_open_popup = function() return false end, on_pointer_event = function() end,
 			find_adjacent_control_line_width_limit_px = function() return desk.adjacent_control_line_width_limit_px end,
-			open_popup = function(one, placement, on_pointer_event, only_shown_element_path) return attached_popup.open(popup_options(one, placement, on_pointer_event, only_shown_element_path)) end,
+			open_popup = function(one, placement, on_pointer_event, only_shown_element_path)
+				if only_shown_element_path then desk.repeat_click_popup_request_count = desk.repeat_click_popup_request_count + 1 end
+				return attached_popup.open(popup_options(one, placement, on_pointer_event, only_shown_element_path))
+			end,
 			released_adjacent_control_popups = released_adjacent_control_popups,
 			replace_popup_content = function(one, popup, on_pointer_event, only_shown_element_path) return attached_popup.replace_popup_content(popup, popup_options(one, popup.placement, on_pointer_event, only_shown_element_path)) end })
 	end
@@ -303,11 +314,7 @@ function T.a_control_beyond_the_line_width_limit_starts_a_line()
 	eq(box_of("sort").y, box_of("edit").y, "in one line again")
 end
 
-function T.the_clicked_button_stays_under_the_pointer_when_the_parent_window_moves()
-	local desk = create_desktop(HOME_X, HOME_Y, { does_tell_positions = true })
-	desk.bars:set_pointer_over_content(true)
-	desk.run(2000)
-	local button_box = desk.bars:find_attached_popup("edit"):get_box()
+local function click_edit_button(desk)
 	local pointer = desk.comp:id("wl_pointer")
 	-- The pointer is put on one popup after the other, until it's on the one of "edit".
 	for _, compositor_popup in ipairs(desk.comp.popups) do
@@ -324,6 +331,27 @@ function T.the_clicked_button_stays_under_the_pointer_when_the_parent_window_mov
 	desk.comp:event(pointer, 3, u32(11) .. u32(0) .. u32(0x110) .. u32(0))
 	desk.comp:event(pointer, 5)
 	desk.run(100)
+end
+
+function T.a_clicked_button_that_was_replaced_is_not_shown_by_itself()
+	local desk = create_desktop(HOME_X, HOME_Y, { does_tell_positions = true })
+	desk.does_press_replace_edit_button = true
+	desk.bars:set_pointer_over_content(true)
+	desk.run(2000)
+	click_edit_button(desk)
+	eq(desk.is_edit_button_replaced, true)
+	desk.run(500, function() desk.comp:release() end)
+	eq(desk.bars:find_attached_popup("edit"):find_element_box_in_window("/near/edit_button"), nil)
+	eq(desk.repeat_click_popup_request_count, 0)
+	eq(desk.bars:find_control_key_with_repeat_click_popup(), nil)
+end
+
+function T.the_clicked_button_stays_under_the_pointer_when_the_parent_window_moves()
+	local desk = create_desktop(HOME_X, HOME_Y, { does_tell_positions = true })
+	desk.bars:set_pointer_over_content(true)
+	desk.run(2000)
+	local button_box = desk.bars:find_attached_popup("edit"):get_box()
+	click_edit_button(desk)
 	eq(desk.bars:find_control_key_with_repeat_click_popup(), nil, "the window hasn't moved")
 	local popup_count_before_move = #desk.comp.popups
 	desk.bars:notify_parent_window_origin_moved(-32, -16)

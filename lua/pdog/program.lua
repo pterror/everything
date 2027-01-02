@@ -2875,6 +2875,10 @@ function M.new(folder_change_json_codecs, disk_addresses, expected_content_size_
 			local searches = o.searches
 			local words = searches and searches.words_at(from.resource.address)
 			if searches and words and searches.has(words) then out[#out + 1] = { id = "remove_saved_search", run = function() searches.remove(words, function(change, why) from.on_action_finished(change, why) end) end } end
+			local extensions = o.started_extensions
+			for _, one in ipairs(extensions and extensions.extension_list_actions(from.resource.address) or {}) do
+				out[#out + 1] = { id = one.id, run = one.run }
+			end
 			return out
 		end,
 		pick_folder = function(from, got) open_finder(from, "folder", "", function(at) got(at) end, nil) end,

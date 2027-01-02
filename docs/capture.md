@@ -89,7 +89,7 @@ that asks once, then one that asks each time. Existing programs can be implement
 | KDE | `org.kde.KWin.ScreenShot2`: screen, all screens, area or window, with pointer and native resolution as options | No, if the program's `.desktop` file lists the interface in `X-KDE-DBUS-Restricted-Interfaces` (secondary sources) | No HDR (bug 495111) |
 | Portal Screenshot | Writes a PNG and returns its URI: the whole screen, or with `interactive` the desktop's own tool. A `target` argument (1.21.2) isn't in Debian 13 or Ubuntu 26.04 | Non-interactive: once per program (programs without an app id share one answer). Interactive: no | No pointer, no choice of screen, window or rectangle without the user |
 | Portal ScreenCast | One frame of a PipeWire stream: screens or windows | A dialog each time, unless a `restore_token` with `persist_mode` 2 is kept | Needs a PipeWire video client, which the app lacks |
-| X11 (unverified) | `GetImage` or MIT-SHM on the root window, Composite for a window, XFixes for the pointer | No | Covered parts of a window need a compositing manager |
+| X11 | `GetImage` or MIT-SHM on the root window (built: `lua/x11/screen_pictures.lua`), Composite for a window, XFixes for the pointer | No | Covered parts of a window need a compositing manager |
 | Windows 10 1903+ | `Windows.Graphics.Capture`, one item per monitor or window; HDR | Draws a yellow border; removing it (Windows 11) needs consent and a manifest capability. Behavior for programs without a package is unknown | |
 | Windows 8+ | DXGI Desktop Duplication: per output, not rotated, pointer separate; `DuplicateOutput1` for HDR | No | Not the secure desktop; at most four duplications at once |
 | Any Windows | GDI `BitBlt` | No | HDR probably washed out (unverified) |
@@ -116,7 +116,7 @@ On Windows, offering only `image/png` gives the registered "PNG" format, and man
 |---|---|
 | KDE, GNOME ≥ 48, Hyprland | The portal GlobalShortcuts: the program proposes a key, the desktop or the user decides. The program needs an installed `.desktop` file. On Hyprland the user binds the key in their configuration |
 | Sway, niri, COSMIC, labwc, river, GNOME < 48 | No portal: the user binds a key to `pdog do capture_screen` |
-| X11 (unverified) | `XGrabKey` on the root window; fails if the key is taken |
+| X11 (not built) | The portal if the desktop has one; `XGrabKey` on the root window; fails if the key is taken |
 | Windows (not built) | `RegisterHotKey`; fails if another program has the key. Print Screen opens the Snipping Tool on Windows 11 unless turned off in Settings, Accessibility, Keyboard |
 | macOS (not built) | Carbon `RegisterEventHotKey` (no permission, unverified); an event tap needs a permission |
 

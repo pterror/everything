@@ -4,7 +4,7 @@
 --   vscode_manifest.read(text, translations) -> an ExtensionManifest, or nil and why not. text: of package.json. translations: of package.nls.json, which has the texts that stand as "%key%" there; nil: none
 --   ExtensionManifest:
 --     claimed_id: "publisher.name", by which programs know it. claimed_name: what it calls itself. claimed_publisher, claimed_version, claimed_about, claimed_license, claimed_homepage, claimed_repository
---     made_for: the versions of VS Code it's made for. has_code: whether the program runs code of it
+--     made_for_program_name: the program it's an extension of. made_for: the versions of that program it's made for. has_code: whether the program runs code of it
 --     can_do: what it can do on the computer, a sentence each. begins_when: when its code begins to run, likewise
 --     contributions: what it adds to the program: point_label, point_count, and point_items, of which there are at most MOST. {}: nothing
 --     needed_ids: the extensions that it needs. brought_ids: those that are installed and removed with it. The program fetches either from its marketplace
@@ -26,9 +26,10 @@ local M = {}
 --: ExtensionManifest = {
 --:   claimed_id = String,
 --:   claimed_name = String,
---:   claimed_publisher = String,
+--:   claimed_publisher = Optional(String),
 --:   claimed_version = String,
 --:   claimed_about = Optional(String),
+--:   made_for_program_name = String,
 --:   made_for = Optional(String),
 --:   claimed_license = Optional(String),
 --:   claimed_homepage = Optional(String),
@@ -274,7 +275,7 @@ function M.read(text, translations)
 	end
 
 	local manifest = { claimed_id = publisher .. "." .. called, claimed_name = said(own.displayName) or called, claimed_publisher = publisher, claimed_version = said(version) or version, claimed_about = said(own.description),
-		made_for = said(fields_of(own.engines).vscode), claimed_license = said(own.license), claimed_homepage = said(own.homepage), claimed_repository = said(repository) or said(fields_of(repository).url), has_code = has_code,
+		made_for_program_name = "VS Code", made_for = said(fields_of(own.engines).vscode), claimed_license = said(own.license), claimed_homepage = said(own.homepage), claimed_repository = said(repository) or said(fields_of(repository).url), has_code = has_code,
 		capability_descriptions = can, activation_descriptions = starts, contributions = adds, needed_ids = needs, brought_ids = brings } --: is(manifest, ExtensionManifest)
 	return manifest, nil
 end

@@ -646,7 +646,6 @@ lua/video/container_metadata.lua: lua/files/file_search.lua
 lua/video/ffmpeg_libraries.lua: lua/files/file_system.lua
 lua/video/media_source.lua: lua/files/file_system.lua
 lua/video/video_reader.lua: lua/files/file_system.lua
-lua/wayland/buffer_pool.lua: lua/linux/gpu_process.lua
 lua/wayland/data_exchange.lua: lua/clipboard/system_clipboard.lua
 lua/wayland/desktop_script_positions.lua: lua/wayland/window_positions.lua
 lua/wayland/dmabuf.lua: lua/linux/gpu_process.lua

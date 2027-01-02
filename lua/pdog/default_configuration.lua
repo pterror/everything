@@ -329,7 +329,7 @@ M.people = {
 	pause = { label = "Pause", slot_group = "pausing", words = "stop suspend freeze", of_interface = true },
 	go_on = { label = "Continue", slot_group = "pausing", words = "resume unfreeze", of_interface = true },
 	ask_to_end = { label = "End", shows_danger = true, words = "quit terminate close stop", of_interface = true },
-	app_extensions = { label = "Extensions", words = "apps vscode visual studio code vscodium codium openvscode code-server addons plugins vsix installed versions", is_here = true },
+	app_extensions = { label = "Extensions", words = "apps vscode visual studio code vscodium codium openvscode code-server gnome shell addons plugins vsix installed versions updates", is_here = true },
 	installed_software = { label = "Installed software", alternative_action_names = { "Package manager" }, words = "packages apps programs nix flatpak apt dpkg pacman apk appimage versions", is_here = true },
 	drives = { label = "Drives", words = "disks volumes usb stick sd card partitions devices storage mount eject removable", is_here = true },
 	mount_drive = { label = "Mount", words = "attach connect open volume", slot_group = "mounting", of_interface = true },
@@ -427,7 +427,8 @@ M.people = {
 	uninstall_font = { label = "Uninstall…", shows_danger = true, words = "font remove delete system", is_here = true },
 	install_extension = { label = "Install…", words = "extension vsix vscode codium add addon plugin", is_here = true },
 	uninstall_extension = { label = "Uninstall…", shows_danger = true, words = "extension remove delete vscode codium addon plugin" },
-	update_extension = { label = "Update…", words = "extension newer version upgrade vscode codium addon plugin" },
+	update_extension = { label = "Update…", words = "extension newer version upgrade vscode codium gnome shell addon plugin" },
+	check_extension_updates = { label = "Check for updates", words = "extension newer versions upgrade marketplace vscode codium gnome shell addons plugins", is_here = true },
 	font_usual = { label = "Reset axes and features", words = "font default variable opentype", is_here = true },
 	turn_left = { label = "Turn left", words = "model rotate orbit", is_here = true },
 	model_light_stronger = { label = "Stronger directional light", words = "model brighter lighting sun", is_here = true },
@@ -825,6 +826,8 @@ M.slots = {
 	trash = { "copy_path", "reload", "redo", "close", "filter", "sort", "undo", "find" },
 	-- A saved search itself, with nothing chosen in it.
 	saved_search = { "remove_saved_search", "reload", "redo", "close", "filter", "sort", "undo", "find" },
+	-- The list of extensions itself, with nothing chosen in it.
+	extensions = { "check_extension_updates", "reload", "redo", "close", "filter", "sort", "undo", "find" },
 	["pdog.history_rows.Row"] = { "copy_path", "rename", "go_to_step", "close", "open", "undo_from_step", "undo", "find" },
 }
 --: is(M.slots, Map(String, List(String)))
@@ -1043,6 +1046,7 @@ M.groups = {
 		install_font
 		uninstall_font
 		install_extension
+		check_extension_updates
 		update_extension
 		uninstall_extension
 		turn_left
