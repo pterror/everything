@@ -29,6 +29,10 @@
 --   card:let_go(picture): it isn't needed any more
 --   card:give_back(one): nor is this buffer or room, and it can't be used
 --     again. Its memory is taken for the next once the card is done with it
+--   card:release_unused_spare_memory(): frees memory that was given back and that nothing has taken since the last call
+--   card:has_unused_spare_memory() -> whether later calls of that will free something
+--   card.uncollected_bytes: how much memory let_go, give_back and release_unused_spare_memory have freed that can exist until Lua's collector has run, which
+--     doesn't know these sizes. After running it, call card:end_collected_objects()
 --   card:run(steps) -> a Ticket, or nil and why not. What they need stays
 --     there until they're finished, whether somebody still mentions it or not.
 --     Steps, one after the other:
@@ -92,8 +96,8 @@ local floor, min, max = math.floor, math.min, math.max
 --:     frames = Map(Boolean, vulkan.VkFramebuffer), use = Optional(Use), is_whole = Boolean, is_shared_with_process = Boolean, is_imported = Boolean, depth = Optional(Picture),
 --:     solid_frames = Map(Boolean, vulkan.VkFramebuffer) }
 --: Buffer = { discriminator = "buffer", size = Number, buffer = vulkan.VkBuffer, memory = vulkan.VkDeviceMemory }
--- Memory that both see. ticket: of the last order that uses it
---: Shared = { buffer = vulkan.VkBuffer, memory = vulkan.VkDeviceMemory, mapped = Bytes, size = Number, usage = Number, ticket = Optional(Ticket) }
+-- Memory that both see. ticket: of the last order that uses it. was_spare_at_last_release: nothing has taken it since release_unused_spare_memory was called
+--: Shared = { buffer = vulkan.VkBuffer, memory = vulkan.VkDeviceMemory, mapped = Bytes, size = Number, usage = Number, ticket = Optional(Ticket), was_spare_at_last_release = Boolean }
 --: Room = { discriminator = "room", size = Number, buffer = vulkan.VkBuffer, ticket = Optional(Ticket), bytes = Method({}, { Bytes }) }
 --: Ticket = { state = String, wait = Method({ Number }, { String }) }
 --: Part = { at = Number, x = Number, y = Number, w = Number, h = Number }
@@ -113,8 +117,8 @@ local floor, min, max = math.floor, math.min, math.max
 
 -- Whatever a newer driver's own limit is, it isn't below this.
 local MOST_BYTES = 2 ^ 30
--- How much memory that was given back waits for the next that need some, and the least that is asked for at once.
-local SPARE, LEAST = 8, 65536
+-- How many buffers that were given back wait for the next that need some, how many bytes these have at most, and the least that is asked for at once.
+local SPARE, MAX_SPARE_BYTES, LEAST = 8, 2 ^ 26, 65536
 
 -- Item 0 of these records covers everything and is transparent: what clears.
 local CLEARING = { 0, 0, 1e6, 1e6 }
@@ -280,7 +284,7 @@ return function(vk, memory, shaders, close_descriptor)
 			pEnabledFeatures = {}, ppEnabledExtensionNames = names })
 		if not device then return nil, "it can't be opened: " .. (code or 0) end
 		local card = setmetatable({ physical = physical, shares = #names > 0, device = device, queue = vk.vkGetDeviceQueue(device, family), family = family, limits = limits, most = most,
-			memories = vk.vkGetPhysicalDeviceMemoryProperties(physical), passes = {}, pipelines = {}, nothing = {}, clearing = nil, spare = {},
+			memories = vk.vkGetPhysicalDeviceMemoryProperties(physical), passes = {}, pipelines = {}, nothing = {}, clearing = nil, spare = {}, spare_bytes = 0, uncollected_bytes = 0,
 			solid_passes = {}, solid_clears = nil, solid_covers = nil, solid_blends = nil, solid_shrinks = nil, solid_layout = nil, costs = nil }, Card)
 		local why = card:prepare()
 		if why then return nil, why end
@@ -330,7 +334,8 @@ return function(vk, memory, shaders, close_descriptor)
 			local ticket = one.ticket
 			if one.usage == usage and one.size >= size and one.size <= 4 * max(size, LEAST) and (not ticket or ticket:wait(0) == "done") then
 				table.remove(self.spare, index)
-				one.ticket = nil
+				self.spare_bytes = self.spare_bytes - one.size
+				one.ticket, one.was_spare_at_last_release = nil, false
 				return one
 			end
 		end
@@ -346,7 +351,7 @@ return function(vk, memory, shaders, close_descriptor)
 		if code ~= 0 then return nil, "no buffer: " .. code end
 		local mapped, other = vk.vkMapMemory(self.device, own, needs.size)
 		if not mapped then return nil, "no buffer: " .. (other or 0) end
-		return { buffer = buffer, memory = own, mapped = mapped, size = size, usage = usage, ticket = nil }
+		return { buffer = buffer, memory = own, mapped = mapped, size = size, usage = usage, ticket = nil, was_spare_at_last_release = false }
 	end
 
 	function Card:give_back(one)
@@ -355,8 +360,42 @@ return function(vk, memory, shaders, close_descriptor)
 		local own = inside[one]
 		if not own then return end
 		inside[one] = nil
-		self.spare[#self.spare + 1] = own
-		if #self.spare > SPARE then table.remove(self.spare, 1) end
+		self.spare[#self.spare + 1], self.spare_bytes = own, self.spare_bytes + own.size
+		while #self.spare > SPARE or self.spare_bytes > MAX_SPARE_BYTES do self:free_spare(1) end
+	end
+
+	-- The card may still use it: it ends after that.
+	function Card:free_spare(index)
+		--: is(index, Number)
+		--: returns()
+		local one = table.remove(self.spare, index)
+		if not one then return end
+		self.spare_bytes, self.uncollected_bytes = self.spare_bytes - one.size, self.uncollected_bytes + one.size
+		vk.vkDestroyBuffer(one.buffer)
+		vk.vkFreeMemory(one.memory)
+	end
+
+	function Card:release_unused_spare_memory()
+		--: returns()
+		for index = #self.spare, 1, -1 do
+			local one = self.spare[index]
+			if one and one.size > LEAST then
+				if one.was_spare_at_last_release then self:free_spare(index) else one.was_spare_at_last_release = true end
+			end
+		end
+	end
+
+	function Card:has_unused_spare_memory()
+		--: returns(Boolean)
+		for _, one in ipairs(self.spare) do if one.size > LEAST then return true end end
+		return false
+	end
+
+	function Card:end_collected_objects()
+		--: returns()
+		-- Each call of Vulkan first ends what the collector has found.
+		vk.vkGetPhysicalDeviceMemoryProperties(self.physical)
+		self.uncollected_bytes = 0
 	end
 
 	function Card:filled(size, fill)
@@ -1104,6 +1143,8 @@ return function(vk, memory, shaders, close_descriptor)
 		if view then vk.vkDestroyImageView(view) end
 		vk.vkDestroyImage(picture.image)
 		vk.vkFreeMemory(picture.memory)
+		-- Each descriptor set that it's in needs it until it's collected.
+		self.uncollected_bytes = self.uncollected_bytes + picture.w * picture.h * 4
 	end
 
 	return M

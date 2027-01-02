@@ -96,7 +96,7 @@ function T.a_title_bar_where_the_compositor_draws_none()
 		return true
 	end
 	local system = { now_ms = function() return comp.now end,
-		open_window = function() return comp:open({ width = 300, height = 200 }), nil end }
+		open_window = function() return comp:open({ width = 300, height = 200 }), nil end, garbage_collection_scheduler = support.never_collecting_garbage_collection_scheduler }
 	--: is(system, shows.WindowSystem)
 	local shown, closed = shows.new(system), 0
 	local ok = shown:open_window({ title = "Test", user_preferences = persons.new(support.style(16).fonts, 1, false), ui_state = keeping.new(nil),
@@ -201,7 +201,7 @@ function T.a_wheel_with_ctrl_and_shift()
 	local person = persons.new(support.style(16).fonts, 1, false)
 	local system = { now_ms = function() return comp.now end, open_window = function()
 		return comp:open({ width = 300, height = 800, read_keymap = function(text) return keyboards.keyboard_from_keymap_text(text, function() return nil end) end }), nil
-	end }
+	end, garbage_collection_scheduler = support.never_collecting_garbage_collection_scheduler }
 	--: is(system, shows.WindowSystem)
 	local all = shows.new(system)
 	all:open_window({ title = "Test", user_preferences = person, ui_state = kept, wrap_in_frame = frame, on_focus_lost = function() end, on_closed = function() end, log = function(message) error(message, 0) end,
@@ -257,7 +257,7 @@ function T.a_window_that_comes_after_all_were_closed_does_not_open()
 	local system = { now_ms = function() return comp.now end, open_window = function()
 		opened = opened + 1
 		return comp:open({ width = 300, height = 200 }), nil
-	end } --: is(system, shows.WindowSystem)
+	end, garbage_collection_scheduler = support.never_collecting_garbage_collection_scheduler } --: is(system, shows.WindowSystem)
 	local shown = shows.new(system)
 	shown:close_all()
 	local ok, why = shown:open_window({ title = "Late", user_preferences = persons.new(support.style(16).fonts, 1, false), ui_state = keeping.new(nil),

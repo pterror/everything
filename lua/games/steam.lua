@@ -87,13 +87,18 @@ local function create_steam_library(options)
 	local function create_session(running_game)
 		--: is(running_game, RunningSteamGame)
 		--: returns(games.GameSession)
+		local function is_running()
+			--: returns(Boolean)
+			for _, current_game in ipairs(running_steam_games and running_steam_games.list_running_games() or {}) do if current_game.process_id == running_game.process_id and current_game.app_id == running_game.app_id then return true end end
+			return false
+		end
 		local function wait_for_end(callback)
 			--: is(callback, results.ResultCallback(results.NoValue))
 			--: returns(Operation)
 			local is_canceled = false
 			local function check_for_end()
 				if is_canceled then return end
-				for _, current_game in ipairs(running_steam_games and running_steam_games.list_running_games() or {}) do if current_game.process_id == running_game.process_id and current_game.app_id == running_game.app_id then return event_loop.schedule(check_for_end, event_loop.now_ms() + POLL_INTERVAL_MS) end end
+				if is_running() then return event_loop.schedule(check_for_end, event_loop.now_ms() + POLL_INTERVAL_MS) end
 				callback(results.success_without_value)
 			end
 			event_loop.schedule(check_for_end, event_loop.now_ms())
@@ -101,8 +106,18 @@ local function create_steam_library(options)
 		end
 		return { wait_for_end = wait_for_end, quit = function(callback)
 			--: is(callback, results.ResultCallback(results.NoValue))
-			if running_steam_games then running_steam_games.request_quit(running_game.process_id) end
-			return wait_for_end(callback)
+			local is_canceled = false
+			-- Steam starts its launcher first. Until that has started the game, there is no process to ask.
+			local function request_quit()
+				if is_canceled or not running_steam_games or not is_running() then return end
+				if not running_steam_games.request_quit(running_game.process_id) then event_loop.schedule(request_quit, event_loop.now_ms() + POLL_INTERVAL_MS) end
+			end
+			request_quit()
+			local wait_operation = wait_for_end(callback)
+			return { cancel = function()
+				is_canceled = true
+				wait_operation.cancel()
+			end }
 		end }
 	end
 	local function list_sessions(app_id)

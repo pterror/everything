@@ -528,7 +528,7 @@ Its declaration says `returns(True, T); returns(False, LuaErrorMessage)`. `True`
 | `select` | a list |
 | coroutines | `create_step_function(f)` |
 | `1LL`, `2i` | `Number` |
-| weak tables through `__mode` | `weak_map()`, with weak keys |
+| weak tables through `__mode` | `weak_map()`, with weak keys. An entry whose value refers to its key, also indirectly or in a closure, is never garbage: LuaJIT has no ephemerons |
 | generic classes | a function that returns a table of functions, annotated with a generic type |
 | `ffi` | not available in checked files |
 

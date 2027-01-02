@@ -1,4 +1,5 @@
--- Previews of things for lists. Each is made when it's first shown, by the first Way that supports it, a few at a time. Only a limited number is kept.
+-- Previews of things for lists. Each is made when it's first shown, by the first Way that supports it, a few at a time. A limited number with a limited size is kept, and those of a folder are
+-- released a while after nothing shows a preview from it anymore.
 --
 --   smalls({ reach, types, ways, side, most_bytes, target_of }) -> { small, small_at, of_bytes, again, forget }
 --     of_bytes(name, begins, bytes, told): the preview of a file with this content (begins: its first way.BEGINS bytes) that doesn't exist yet: told(small), or told(nil)
@@ -11,6 +12,8 @@
 --     target_of(at): as in pdog.program: a link looks like what it leads to
 --     glance: of pdog.local_folder_snapshot; nil: folders are listed
 --     kept: where the pictures of Ways with keeps_small are kept on the disk between two starts (pdog.startup.thumbnails), or nil
+--     schedule_thumbnail_release(callback, delay_ms): calls callback once after the delay
+--     on_thumbnails_released(): previews were released, which is garbage now
 --   Folders aren't watched for their previews: there is a new preview once the list with a folder was read again and its date is another one.
 local changes = require("object_store.change_tracking")
 local described = require("web.type_descriptions")
@@ -37,20 +40,27 @@ function Kept.finish_forgetting_thumbnails()
 	--: returns()
 end
 
---: Options = { disk_cache = Optional(Kept), glance = Optional(Function({ String, Number, Function({ Optional(listed.Glance) }, {}) }, {})), resource_client = reaching.ResourceClient, types = described.TypeDescriptions, viewers = List(way.Viewer), get_max_size_px = Function({}, { Number }), most_bytes = Number, target_of = Function({ String }, { String }),
+--: Options = { schedule_thumbnail_release = Function({ Function({}, {}), Number }, {}), on_thumbnails_released = Function({}, {}), disk_cache = Optional(Kept), glance = Optional(Function({ String, Number, Function({ Optional(listed.Glance) }, {}) }, {})), resource_client = reaching.ResourceClient, types = described.TypeDescriptions, viewers = List(way.Viewer), get_max_size_px = Function({}, { Number }), most_bytes = Number, target_of = Function({ String }, { String }),
 --:     get_preview_settings_key = Function({ thing.Resource }, { String }), follow_look = Function({ Function({}, {}) }, { Function({}, {}) }) }
 --: is_data_type(Options)
 -- looked(one): the settings that its preview depends on, as a text; "" for none. follow_look(hear): hear() when settings changed.
---: One = { at = String, small = Optional(way.Thumbnail), number = Number, ask = Optional(Function({}, {})) }
+-- was_unused_at_last_release: no preview of its folder was shown at the last release_unused_thumbnails, and this one hasn't been shown since.
+--: One = { at = String, small = Optional(way.Thumbnail), number = Number, ask = Optional(Function({}, {})), was_unused_at_last_release = Boolean }
 --: Smalls = { forget = Function({ List(String) }, {}), of_bytes = Function({ String, String, String, Function({ Optional(way.Thumbnail) }, {}) }, {}), find_thumbnail = Function({ thing.Resource }, { Optional(way.Thumbnail) }), find_thumbnail_by_address = Function({ String }, { Optional(way.Thumbnail) }), refresh_thumbnails = Function({ List(thing.Resource) }, {}), again_where = Function({ Function({ String }, { Boolean }) }, {}) }
 
 local KEPT, AT_ONCE = 600, 4
+-- About 600 pictures of 320 x 200 pixels. What is shown now is kept in any case.
+local MAX_KEPT_PICTURE_BYTES = 160 * 2 ^ 20
+-- The previews of a closed folder are kept for one to two times as long, for somebody who goes back to it.
+local RELEASE_INTERVAL_MS = 10000
 -- The maximum number of names in the preview of a folder.
 local NAMES = 12
 
 return function(file_byte_range_codec, o)
 	--: is(file_byte_range_codec, json_codec_types.FileByteRangeCodec); is(o, Options)
-	local reach, noted, known, count, last, waiting, busy = o.resource_client, changes.create_change_log(), {}, 0, 0, {}, 0
+	local schedule_release = nil --: is(schedule_release, Optional(Function({}, {})))
+	local reach, known, count, last, waiting, busy = o.resource_client, {}, 0, 0, {}, 0
+	local noted = changes.create_change_log(function() if schedule_release then schedule_release() end end)
 	--: is(known, Map(String, One)); is(waiting, List(Function({ Function({}, {}) }, {}))); is(busy, Number)
 	local function go_on()
 		--: returns()
@@ -211,6 +221,33 @@ return function(file_byte_range_codec, o)
 	-- By address: the key of the preview that was made last.
 	local latest = {} --: is(latest, Map(String, String))
 	local leads = {} --: is(leads, Map(String, String))
+	local function release_thumbnail(key, one)
+		--: is(key, String); is(one, One)
+		--: returns()
+		known[key], count = nil, count - 1
+		if latest[one.at] == key then latest[one.at] = nil end
+	end
+	local function calculate_picture_bytes(one)
+		--: is(one, One)
+		--: returns(Number)
+		local picture = one.small and one.small.picture
+		return picture and picture.width * picture.height * 4 or 0
+	end
+	-- If there are too many, releases a bit more than necessary, so that this isn't needed for each new one, but nothing that is shown.
+	local function release_least_recently_shown()
+		--: returns()
+		local picture_bytes = 0
+		for _, one in pairs(known) do picture_bytes = picture_bytes + calculate_picture_bytes(one) end
+		if count <= KEPT and picture_bytes <= MAX_KEPT_PICTURE_BYTES then return end
+		local hidden_thumbnails, key_by_hidden_thumbnail = {}, {} --: is(hidden_thumbnails, List(One)); is(key_by_hidden_thumbnail, Map(One, String))
+		for key, one in pairs(known) do if not noted:is_key_read(key) then hidden_thumbnails[#hidden_thumbnails + 1], key_by_hidden_thumbnail[one] = one, key end end
+		table.sort(hidden_thumbnails, function(a, b) return a.number < b.number end)
+		for _, hidden_thumbnail in ipairs(hidden_thumbnails) do
+			if count <= KEPT * 7 / 8 and picture_bytes <= MAX_KEPT_PICTURE_BYTES * 7 / 8 then break end
+			picture_bytes = picture_bytes - calculate_picture_bytes(hidden_thumbnail)
+			release_thumbnail(key_by_hidden_thumbnail[hidden_thumbnail] or "", hidden_thumbnail)
+		end
+	end
 	local small_at
 	local function small_of(one)
 		--: is(one, thing.Resource)
@@ -226,13 +263,13 @@ return function(file_byte_range_codec, o)
 		local there = known[key]
 		last = last + 1
 		if there then
-			there.number = last
+			there.number, there.was_unused_at_last_release = last, false
 			return there.small
 		end
 		-- What it looked like before is shown until the new one is there.
 		local before = known[latest[one.address] or ""]
 		latest[one.address] = key
-		local new = { at = one.address, small = before and before.small, number = last, ask = nil } --: is(new, One)
+		local new = { at = one.address, small = before and before.small, number = last, ask = nil, was_unused_at_last_release = false } --: is(new, One)
 		local function ask()
 			--: returns()
 			waiting[#waiting + 1] = function(done)
@@ -242,11 +279,14 @@ return function(file_byte_range_codec, o)
 					-- A better one that comes later takes its place.
 					if is_done then
 						new.small = small
+						release_least_recently_shown()
 						noted:record_change(key)
 					end
 				end, function()
 					is_done = true
 					new.small = found
+					-- Scrolling asks for previews faster than they're made, so their size is often only known here.
+					release_least_recently_shown()
 					noted:record_change(key)
 					done()
 				end)
@@ -255,22 +295,46 @@ return function(file_byte_range_codec, o)
 		end
 		new.ask = ask
 		known[key], count = new, count + 1
-		if count > KEPT then
-			local all = {} --: is(all, List(Number))
-			for _, each in pairs(known) do all[#all + 1] = each.number end
-			table.sort(all)
-			local least = all[KEPT / 2] or 0
-			for name, each in pairs(known) do
-				if each.number < least then
-					known[name], count = nil, count - 1
-					if latest[each.at] == name then latest[each.at] = nil end
-				end
-			end
-		end
+		release_least_recently_shown()
 		ask()
 		return new.small
 	end
 	local by_at, asked = {}, {} --: is(by_at, Map(String, thing.Resource)); is(asked, Set(String))
+	local function folder_address_from_address(at)
+		--: is(at, String)
+		--: returns(String)
+		return at:match("^(.*)/[^/]*$") or at
+	end
+	local is_release_scheduled = false
+	local function release_unused_thumbnails()
+		--: returns()
+		is_release_scheduled = false
+		local is_folder_shown, was_folder_shown, has_released, has_unused = {}, {}, false, false --: is(is_folder_shown, Set(String)); is(was_folder_shown, Set(String))
+		for key, one in pairs(known) do
+			local folder_address = folder_address_from_address(one.at)
+			if noted:is_key_read(key) then is_folder_shown[folder_address] = true end
+			if not one.was_unused_at_last_release then was_folder_shown[folder_address] = true end
+		end
+		for key, one in pairs(known) do
+			local folder_address = folder_address_from_address(one.at)
+			if is_folder_shown[folder_address] then one.was_unused_at_last_release = false
+			elseif was_folder_shown[folder_address] then one.was_unused_at_last_release, has_unused = true, true
+			else
+				release_thumbnail(key, one)
+				has_released = true
+			end
+		end
+		for at in pairs(by_at) do if not noted:is_key_read("at " .. at) and not latest[at] then by_at[at] = nil end end
+		for at in pairs(asked) do if not noted:is_key_read("at " .. at) then asked[at] = nil end end
+		for at, to in pairs(leads) do if not by_at[to] then leads[at] = nil end end
+		if has_released then o.on_thumbnails_released() end
+		if has_unused and schedule_release then schedule_release() end
+	end
+	schedule_release = function()
+		if is_release_scheduled then return end
+		is_release_scheduled = true
+		o.schedule_thumbnail_release(release_unused_thumbnails, RELEASE_INTERVAL_MS)
+	end
 	local function look_at(at)
 		--: is(at, String)
 		--: returns()

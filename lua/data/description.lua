@@ -90,14 +90,17 @@ function plain(type_, names, depth)
 	return #out == 1 and out[1] or { discriminator = "any_of", member_types = out }
 end
 
-local known = weak_map() --: is(known, Map(Type, Type))
+local known, is_plain = weak_map(), weak_map() --: is(known, Map(Type, Type)); is(is_plain, Map(Type, Boolean))
 function M.plain(type_, names)
 	--: is(type_, Type); is(names, Names)
 	--: returns(Type)
+	if is_plain[type_] then return type_ end
 	local there = known[type_]
 	if there then return there end
 	local new = plain(type_, names, 0)
-	known[type_], known[new] = new, new
+	is_plain[new] = true
+	-- An entry whose value is its key would never be removed.
+	if new ~= type_ then known[type_] = new end
 	return new
 end
 

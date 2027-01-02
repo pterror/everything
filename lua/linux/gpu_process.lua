@@ -532,6 +532,16 @@ function GpuProcess:submit_commands(target, callback)
 	self:send_message("order", self.submission_count, { target ~= nil, command_byte_count }, descriptors)
 end
 
+-- Call this after a garbage collection. Releases the images of what was collected, and the memory of large commands.
+function GpuProcess:release_unreachable_memory()
+	--: returns()
+	for _, command_file in ipairs(self.unused_command_files) do
+		if command_file.size > MAX_KEPT_FILE_BYTES and self.options.c.ftruncate(command_file.fd, 0) then command_file.size = 0 end
+	end
+	local painter = self.painter
+	if painter and painter:release_unreachable_images() then self:submit_commands(nil, function() end) end
+end
+
 -- Ends the process. Open requests aren't answered.
 function GpuProcess:close()
 	--: returns()

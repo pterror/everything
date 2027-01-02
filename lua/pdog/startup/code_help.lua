@@ -34,7 +34,7 @@ local PATIENCE_MS = 30000
 local SHARE, MOST_FOLLOWED = 1 / 8, 4096
 
 -- A text that is open. helped_by: how to take away the LanguageAssistant of each entry, by its name in the settings
---: HelpedField = { helped = fields.Field, field_helps = field_help.Help, around_it = way.ViewerContext, in_language = String, helped_by = Map(String, Function({}, {})) }
+--: HelpedField = { field_helps = field_help.Help, around_it = way.ViewerContext, in_language = String, helped_by = Map(String, Function({}, {})) }
 
 return function(app_settings, built_in_languages, get_path_from_address, get_folder, file_system, event_loop, get_current_unix_seconds, installed_programs, create_command_runner, cpu_architecture, home_folder_path, get_max_watched_folders)
 	--: is(app_settings, own_settings.Settings); is(built_in_languages, List(languages.Language)); is(get_path_from_address, Function({ String }, { Optional(String) })); is(get_folder, left_out.GetFolder)
@@ -77,10 +77,7 @@ return function(app_settings, built_in_languages, get_path_from_address, get_fol
 	local function each_open(run)
 		--: is(run, Function({ HelpedField }, {}))
 		--: returns()
-		local left = {} --: is(left, List(HelpedField))
-		for _, one in ipairs(open_ones) do if one.helped.help == one.field_helps then left[#left + 1] = one end end
-		open_ones = left
-		for _, one in ipairs(left) do run(one) end
+		for _, one in ipairs({ unpack(open_ones) }) do run(one) end
 	end
 
 	-- The LanguageAssistant of an entry for a folder. It's looked for anew whenever a text is opened there, as it may have been installed meanwhile.
@@ -162,8 +159,9 @@ return function(app_settings, built_in_languages, get_path_from_address, get_fol
 		if around.is_derived or around.is_draft then return end
 		local language = languages.find_language_by_file(built_in_languages, around.resource.name, field.edited_text:get_text_range(0, 4096))
 		if not language then return end
-		local new = { helped = field, field_helps = text_help(around, tools, field, "text"), around_it = around, in_language = language.name, helped_by = {} } --: is(new, HelpedField)
+		local new = { field_helps = text_help(around, tools, field, "text"), around_it = around, in_language = language.name, helped_by = {} } --: is(new, HelpedField)
 		open_ones[#open_ones + 1] = new
+		new.field_helps:add_close_listener(function() for i, one in ipairs(open_ones) do if one == new then table.remove(open_ones, i) break end end end)
 		update(new)
 	end
 end

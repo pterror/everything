@@ -6,7 +6,7 @@
 --     path_of(at) -> the path of a file on a disk, peaks_of: pdog.sound_peaks' Service.of: where the file's waveform met clipping, for the columns that
 --       don't have all their samples looked at
 --     other: the Other. It's offered for a file with sound and without video
---     plays(around, playing): the film's view in the window with this `around` is open: a Playing
+--     plays(around, playing): the film's view in the window with this `around` is open: a Playing. Returns a function to call when that view closes
 --     restyle(): look() gives something else
 --   Playing: view: the film's View, whose controls and actions this one has, too. changes: "now" is written when it plays, pauses or is somewhere else
 --     open(done): another video.video_reader Film of the file. track(): which of its sounds is heard; nil: it has none, or it has video
@@ -65,7 +65,7 @@ end
 --: is_data_type(Options)
 --: Spectrograms = {
 --:   other = also.AlternativeView,
---:   plays = Function({ way.ViewerContext, Playing }, {}),
+--:   plays = Function({ way.ViewerContext, Playing }, { Function({}, {}) }),
 --:   restyle = Function({}, {}),
 --: }
 
@@ -305,6 +305,10 @@ return function(o)
 		local playing = playing_of[around]
 		hear(playing ~= nil and playing.track() ~= nil)
 	end, shares = false, blocked = "", cant = "Can't show the file as a spectrogram: the audio can't be read.", is_initial_view = function(around) return kind_of(around) ~= nil and o.view_of() == "spectrogram" end, kind = kind_of } --: is(other, also.AlternativeView)
-	local own = { other = other, plays = function(around, playing) playing_of[around] = playing end, restyle = function() styles:record_change("") end } --: is(own, Spectrograms)
+	local own = { other = other, plays = function(around, playing)
+		playing_of[around] = playing
+		-- A Playing leads back to its `around`, so a weak key alone would never let go of it.
+		return function() if playing_of[around] == playing then playing_of[around] = nil end end
+	end, restyle = function() styles:record_change("") end } --: is(own, Spectrograms)
 	return own
 end

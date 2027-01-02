@@ -91,9 +91,10 @@ function M.new(options)
 	local edited_text, on_help_changed = options.edited_text, options.on_help_changed
 	local assistants = assisted_text.new({ event_loop = options.event_loop, get_current_text = function() return edited_text.content end, on_problems_changed = on_help_changed })
 	local popup, cancel_request, hovered_byte = nil, do_nothing, nil --: is(popup, Optional(HelpPopupContent)); is(cancel_request, Function({}, {})); is(hovered_byte, Optional(Number))
+	local close_listeners = {} --: is(close_listeners, List(Function({}, {})))
 	-- cancel_request: cancels the request whose result opens the next popup. hover_change_count: changes whenever the pointer moves to
 	-- something else.
-	local self = setmetatable({ options = options, edited_text = edited_text, assisted_text = assistants, popup = popup, cancel_request = cancel_request, hovered_byte = hovered_byte, hover_change_count = 0, is_popup_hovered = false, has_unhandled_edit = false, stop_following_edits = do_nothing, changes = change_tracking.create_change_log() }, Help)
+	local self = setmetatable({ options = options, edited_text = edited_text, assisted_text = assistants, popup = popup, cancel_request = cancel_request, hovered_byte = hovered_byte, hover_change_count = 0, is_popup_hovered = false, has_unhandled_edit = false, close_listeners = close_listeners, stop_following_edits = do_nothing, changes = change_tracking.create_change_log() }, Help)
 	self.stop_following_edits = edited_text:subscribe_to_changes(function(start_byte, end_byte, text)
 		assistants:on_text_replaced(start_byte, end_byte, text)
 		self.has_unhandled_edit = true
@@ -636,6 +637,14 @@ function Help:close()
 	self.hover_change_count, self.popup = self.hover_change_count + 1, nil
 	self.stop_following_edits()
 	self.assisted_text:close()
+	for _, on_help_closed in ipairs(self.close_listeners) do on_help_closed() end
+end
+
+-- on_help_closed(): called when this help is closed, for whoever keeps something for as long as it's open.
+function Help:add_close_listener(on_help_closed)
+	--: is(on_help_closed, Function({}, {}))
+	--: returns()
+	self.close_listeners[#self.close_listeners + 1] = on_help_closed
 end
 
 M.Help = Help

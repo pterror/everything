@@ -24,6 +24,7 @@ local installed_programs = require("commands.installed_programs")
 local global_shortcuts = require("keys.global_shortcuts")
 local languages = require("writing.languages")
 local previews = require("image.preview_cache")
+local idle_garbage_collection = require("computer.idle_garbage_collection")
 local memories = require("bind.memory")
 local pixel_row_blenders = require("draw.pixel_row_blender")
 local model_reader = require("model_3d.model_reader")
@@ -244,10 +245,7 @@ function Computer.wait_for_events(timeout_ms)
 	--: is(timeout_ms, Number)
 	--: returns(Boolean)
 end
-function Computer.create_idle_garbage_collector(has_something_closed)
-	--: is(has_something_closed, Boolean)
-	--: returns(Optional(Function({ Number }, { Boolean })))
-end
+Computer.garbage_collection_scheduler = {} --: is_interface_field(Computer.garbage_collection_scheduler, idle_garbage_collection.GarbageCollectionScheduler)
 function Computer.collect_garbage_for_ms(collection_duration_ms)
 	--: is(collection_duration_ms, Number)
 	--: returns(Boolean)
@@ -435,6 +433,6 @@ Computer.create_process_listing = {} --: is_interface_field(Computer.create_proc
 function Computer.find_power_supply()
 	--: returns(Optional(power_supply.PowerSupply))
 end
---: extends(Computer, pixel_row_blenders.PixelRowBlenderHolder)
+--: extends(Computer, pixel_row_blenders.PixelRowBlenderHolder); extends(Computer, idle_garbage_collection.GarbageCollectionSchedulerHolder)
 
 return { GpuSelector = GpuSelector, FileAssociation = FileAssociation, Computer = Computer }

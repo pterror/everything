@@ -19,7 +19,8 @@ local wire = require("terminals.protocol")
 --: Take = Function({ Optional(wire.From), Optional(results.ErrorResult) }, {})
 -- changes: whether it can have done something without an answer. goes_on: it's asked again after a break. is_sent: over the way that is there now
 --: Question = { put = Function({ wire.Out }, {}), take = Take, changes = Boolean, is_sent = Boolean, follows = Boolean }
---: Own = { number = Number, terminal = Terminal, instance = String }
+--: Own = { number = Number, instance = String }
+--: OwnTerminal = { identity_of_own_terminal = Own, own_terminal = Terminal }
 --: Listener = { follower = results.EventListener(List(Terminal)), has_begun = Boolean }
 
 return function(options)
@@ -28,7 +29,8 @@ return function(options)
 	local instance, list, last = nil, nil, 0
 	--: is(instance, Optional(String)); is(list, Optional(List(Terminal)))
 	local questions, owns, listening, waiting = {}, {}, {}, {}
-	--: is(questions, Map(Number, Question)); is(owns, List(Own)); is(listening, List(Listener)); is(waiting, List(Function({ results.Result(List(Terminal)) }, {})))
+	--: is(questions, Map(Number, Question)); is(owns, List(OwnTerminal)); is(listening, List(Listener)); is(waiting, List(Function({ results.Result(List(Terminal)) }, {})))
+	-- An Own doesn't have its terminal, as its entry would then never be removed.
 	local own_of = weak_map() --: is(own_of, Map(Terminal, Own))
 	local way = nil --: is(way, Optional(message_streams.ReconnectingMessageStream))
 	local function say(out)
@@ -173,9 +175,9 @@ return function(options)
 		local number, name = from:number(), from:text()
 		local can_point, can_focus, can_resize, can_rename, has_history, can_forget = from:flag(), from:flag(), from:flag(), from:flag(), from:flag(), from:flag()
 		for _, one in ipairs(owns) do
-			if one.number == number and one.instance == now then
-				one.terminal.name = name
-				return one.terminal
+			if one.identity_of_own_terminal.number == number and one.identity_of_own_terminal.instance == now then
+				one.own_terminal.name = name
+				return one.own_terminal
 			end
 		end
 		local own = nil --: is(own, Optional(Own))
@@ -268,9 +270,10 @@ return function(options)
 			} or nil,
 		}
 		--: is(new_one, Terminal)
-		local entry = { number = number, terminal = new_one, instance = now } --: is(entry, Own)
+		local entry = { number = number, instance = now } --: is(entry, Own)
 		own = entry
-		owns[#owns + 1], own_of[new_one] = entry, entry
+		local new_own_terminal = { identity_of_own_terminal = entry, own_terminal = new_one } --: is(new_own_terminal, OwnTerminal)
+		owns[#owns + 1], own_of[new_one] = new_own_terminal, entry
 		return new_one
 	end
 
@@ -299,8 +302,8 @@ return function(options)
 			local all = wire.take_list(from, function() return made(from, now) end)
 			-- Those that are gone needn't be known any more.
 			local still = {}
-			--: is(still, List(Own))
-			for _, one in ipairs(owns) do for _, own in ipairs(all) do if own == one.terminal then still[#still + 1] = one end end end
+			--: is(still, List(OwnTerminal))
+			for _, one in ipairs(owns) do for _, own in ipairs(all) do if own == one.own_terminal then still[#still + 1] = one end end end
 			owns, list = still, all
 			local asked = waiting
 			waiting = {}

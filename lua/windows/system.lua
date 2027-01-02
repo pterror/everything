@@ -239,11 +239,11 @@ return function(options)
 	end
 	--: is(get_storage_properties, indexed_sources.GetStorageProperties)
 
-	local garbage = garbage_collection.create_idle_garbage_collection(options.collector, now_ms)
+	local garbage = garbage_collection.create_idle_garbage_collection(options.collector, now_ms, function() end)
 
 	local computer = {
 		getenv = options.getenv,
-		create_idle_garbage_collector = garbage.create_idle_garbage_collector,
+		garbage_collection_scheduler = garbage.garbage_collection_scheduler,
 		collect_garbage_for_ms = garbage.collect_garbage_for_ms,
 		set_frequent_garbage_collection = garbage.set_frequent_garbage_collection,
 		now_ms = now_ms,

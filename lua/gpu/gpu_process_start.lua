@@ -43,6 +43,10 @@ C.card_prctl(15, ffi.cast("uintptr_t", ffi.cast("const char *", own_name)))
 local SOCKET, EINTR, NO_SIGNAL, CLOSE_ON_EXEC = 3, 4, 0x4000, 0x40000000
 -- An order that takes longer has hung the card.
 local LONGEST_MS = 4000
+-- The collector runs as soon as so much freed memory waits for it. A collection takes a few milliseconds.
+local MAX_UNCOLLECTED_BYTES = 2 ^ 26
+-- Memory that nothing used for one to two times as long is freed.
+local RELEASE_INTERVAL_MS = 2000
 
 local values = require("library_process.protocol")
 
@@ -157,7 +161,7 @@ say("ready", 0, about.name, { shares = card.shares, importable_format_modifiers 
 
 -- Descriptors of the pictures that the compositor shows.
 local exported = {}
-local POLLOUT, LONGEST_READ_MS = 4, 1000
+local POLLIN, POLLOUT, LONGEST_READ_MS = 1, 4, 1000
 
 local function export(message)
 	local id, asked, wanted = message.id, message.values[1].fields, {}
@@ -215,7 +219,34 @@ local function draw(message)
 	return true
 end
 
+if costs then
+	-- The measurement leaves about 140 MB of records, to which its compiled code refers, too.
+	jit.flush()
+	collectgarbage()
+	card:end_collected_objects()
+end
+
+local release_at_ms = nil
+-- Returns when there is a message, or when there is nothing to free and only the next message can change that.
+local function free_unused_memory_until_message()
+	while true do
+		local is_due = release_at_ms and now_ms() >= release_at_ms
+		if is_due then
+			card:release_unused_spare_memory()
+			release_at_ms = nil
+		end
+		if is_due and card.uncollected_bytes > 0 or card.uncollected_bytes > MAX_UNCOLLECTED_BYTES then
+			collectgarbage()
+			card:end_collected_objects()
+		end
+		if card.uncollected_bytes == 0 and not card:has_unused_spare_memory() then return end
+		release_at_ms = release_at_ms or now_ms() + RELEASE_INTERVAL_MS
+		if #heard > 0 or C.card_poll(ffi.new("CardPoll[1]", { { SOCKET, POLLIN, 0 } }), 1, math.max(0, math.ceil(release_at_ms - now_ms()))) > 0 then return end
+	end
+end
+
 while true do
+	free_unused_memory_until_message()
 	local message = hear()
 	if message.word == "export" then
 		local done, why = pcall(export, message)

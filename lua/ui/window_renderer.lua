@@ -639,7 +639,8 @@ function M.new(options)
 	-- Fields and choices -----------------------------------------------------------------------------
 
 	--: SearchableSection = { accessible_name = String, document_name = Optional(String), searchable_content = search_bars.SearchableContent }
-	local search_bar, field_searches = search_bars.new(options.ui_state), weak_map() --: is(field_searches, Map(text_fields.Field, search_bars.SearchableContent))
+	-- field_searches: a search refers to its field, so weak keys wouldn't release them. list_searchable_sections removes those of fields that aren't on the page anymore.
+	local search_bar, field_searches = search_bars.new(options.ui_state), {} --: is(field_searches, Map(text_fields.Field, search_bars.SearchableContent))
 	local function get_field_search(field)
 		--: is(field, text_fields.Field)
 		--: returns(search_bars.SearchableContent)
@@ -1117,6 +1118,7 @@ function M.new(options)
 		--: returns(List(SearchableSection))
 		local documents, searchable_sections, is_formatted_text_added = options.get_document_view, {}, {}
 		--: is(searchable_sections, List(SearchableSection)); is(is_formatted_text_added, Set(String))
+		local searches_of_page = {} --: is(searches_of_page, Map(text_fields.Field, search_bars.SearchableContent))
 		local function add_sections(page_elements)
 			--: is(page_elements, List(page_descriptions.PageElement))
 			--: returns()
@@ -1125,7 +1127,11 @@ function M.new(options)
 					local searchable_content = documents and documents(page_element.document_name).searchable_content
 					if searchable_content then searchable_sections[#searchable_sections + 1] = { accessible_name = page_element.accessible_name, document_name = page_element.document_name, searchable_content = searchable_content } end
 				elseif page_element.discriminator == "field" then
-					if page_element.text_field.edited_text.multiline and not page_element.text_field.edited_text.password then searchable_sections[#searchable_sections + 1] = { accessible_name = page_element.accessible_name, searchable_content = get_field_search(page_element.text_field) } end
+					if page_element.text_field.edited_text.multiline and not page_element.text_field.edited_text.password then
+						local searchable_content = get_field_search(page_element.text_field)
+						searches_of_page[page_element.text_field] = searchable_content
+						searchable_sections[#searchable_sections + 1] = { accessible_name = page_element.accessible_name, searchable_content = searchable_content }
+					end
 				elseif page_element.discriminator == "group" then add_sections(page_element.children)
 				elseif page_element.discriminator == "formatted_text" then
 					for path, text_view in pairs(formatted_text_views_by_path) do
@@ -1142,6 +1148,7 @@ function M.new(options)
 		add_sections({ page.main_element })
 		if page.sidebar then add_sections({ page.sidebar }) end
 		add_sections(page.header_elements)
+		field_searches = searches_of_page
 		return searchable_sections
 	end
 

@@ -588,6 +588,15 @@ client?": what is open is kept on the computer and can be listed and brought bac
   the compiler of LuaJIT on, LuaJIT ends the process ("runtime code generation failed, restricted kernel?"). Started with `-joff`, which the processes that pdog starts don't get,
   the process for disk access ends, and pdog crashes with a core dump before it shows the picture that it was started with. Vector operations themselves use plain Lua when
   they're refused memory.
+- **Keys, clicks and redraws wait while previews are made, for over a minute if the processor is busy** (January 2027, scrolling through a folder of 1,500 pictures with a key press every 50–100 ms,
+  pdog on four cores). With twelve other busy programs on these cores, `Window:poll` (`lua/wayland/window.lua`), called to wait 0 ms, returned after 71 s with 1,228 events, and before the
+  memory changes after 63 s with 1,155. With nothing else running it took at most 0.19 s (0.23 s before). Probable cause, from reading the code and not tried: `Window:process_pending_events`
+  repeats while events arrive, and each repetition also runs scheduled work, such as making previews. If that takes longer than the time until the next event, the loop doesn't end. Proposed: end it
+  once scheduled work has run.
+- **Memory that pdog can't return to the system:** LuaJIT's allocator only returns a region when nothing in it is in use, so a few small objects that stay keep a large region. After scrolling through
+  1,500 previews three times and closing the folder, pdog and its processes use 322 MB. LuaJIT's allocator in the main process has 265 MB of it, with 51 MB in use. After previews, 50 large pictures and
+  a film it's 478 MB, with 109 of 396 MB in use. It's used again and doesn't grow with each round: 247–255 MB after opening and closing 21 kinds of files 2 to 10 times. Collecting garbage more often
+  lowers it, but costs processor time. Options: store pixels outside of LuaJIT's heap, where freeing them returns them, or change LuaJIT's allocator. `lua/pdog_tests/memory_usage/measure.lua` measures it.
 - Automatic vectorization isn't planned ("Umm, err ... that's really tough", Pall).
 - Candidate, not asked for: compile `FNEW` for closures whose upvalues don't change (80 ns each today).
 

@@ -44,7 +44,8 @@ local floor, ceil, min, max, huge = math.floor, math.ceil, math.min, math.max, m
 -- Where a mask or an image is on the card.
 --: AtlasPlacement = { page = AtlasPage, x = Number, y = Number, width = Number, height = Number }
 -- An image that has a page of its own.
---: StandaloneImage = { pixels = Pixels, last_used_order = Number }
+-- pixels_reference: contains only the pixels, as a weak key. While the image is only referenced here, it's garbage.
+--: StandaloneImage = { pixels_reference = Map(Pixels, Boolean), last_used_order = Number }
 -- Where the samples of a video frame are in the order. offset_word_index: the word where their position in bytes has to be written, once it
 -- is known. first_pixel_index: where they begin in the pixels of the order.
 --: VideoFrameUpload = { offset_word_index = Number, first_pixel_index = Number }
@@ -141,6 +142,14 @@ function WordBuffer:reset()
 	self.count = 0
 end
 
+local function create_standalone_image(pixels, order_number)
+	--: is(pixels, Pixels); is(order_number, Number)
+	--: returns(StandaloneImage)
+	local pixels_reference = weak_map() --: is(pixels_reference, Map(Pixels, Boolean))
+	pixels_reference[pixels] = true
+	return { pixels_reference = pixels_reference, last_used_order = order_number }
+end
+
 local GpuPainter = {}
 GpuPainter.__index = GpuPainter
 
@@ -158,7 +167,7 @@ function M.new(memory, pixel_row_blender)
 	--: is(color_table_offsets, Map(paints.GradientColorTable, Number))
 	local pages_by_kind = { mask = {}, color = {} }
 	--: is(pages_by_kind, Map(String, List(AtlasPage)))
-	local scenes_by_movable, words = {}, create_word_buffer(memory, INITIAL_WORD_COUNT)
+	local scenes_by_movable, words = weak_map(), create_word_buffer(memory, INITIAL_WORD_COUNT)
 	--: is(scenes_by_movable, Map(movable_groups.MovableTransform, List(RecordedScene)))
 	local pending_scene_by_movable = weak_map() --: is(pending_scene_by_movable, Map(movable_groups.MovableTransform, PendingScene))
 	local uploaded_change_counts = weak_map() --: is(uploaded_change_counts, Map(Pixels, Number))
@@ -175,7 +184,8 @@ function M.new(memory, pixel_row_blender)
 	-- next_video_frame: likely drawn next, with next_frame_width and next_frame_height pixels.
 	-- height_by_image_id, is_completely_drawn_by_image_id: only for images that callers created.
 	-- epoch: incremented when something is released that scenes can refer to.
-	return setmetatable({ memory = memory, pixel_row_blender = pixel_row_blender, scenes_by_movable = scenes_by_movable, pending_scene_by_movable = pending_scene_by_movable, epoch = 0, float_words = memory.Floats(#gpu_interface.reals), bit_words = memory.UInt32s(#gpu_interface.reals), paint_renderer = paints.new(memory), mask_placements = mask_placements, image_placements = image_placements, pages_by_kind = pages_by_kind, standalone_images = standalone_images, color_table_offsets = color_table_offsets, weight_offsets = weight_offsets,
+	-- scene_image_ids: of all pieces and layers on the card. A scene can't refer strongly to its movable, which would then never be garbage.
+	return setmetatable({ memory = memory, pixel_row_blender = pixel_row_blender, scenes_by_movable = scenes_by_movable, scene_image_ids = {}, pending_scene_by_movable = pending_scene_by_movable, epoch = 0, float_words = memory.Floats(#gpu_interface.reals), bit_words = memory.UInt32s(#gpu_interface.reals), paint_renderer = paints.new(memory), mask_placements = mask_placements, image_placements = image_placements, pages_by_kind = pages_by_kind, standalone_images = standalone_images, color_table_offsets = color_table_offsets, weight_offsets = weight_offsets,
 		words = words, records = words, items = create_word_buffer(memory, INITIAL_ITEM_WORD_COUNT), reusable_buffers = { words = create_word_buffer(memory, INITIAL_WORD_COUNT), items = create_word_buffer(memory, INITIAL_ITEM_WORD_COUNT) }, setup_steps = {}, drawing_steps = {}, uploaded_change_counts = uploaded_change_counts, pixel_uploads = pixel_uploads, uploaded_pixel_count = 0, upload_offset_indexes = upload_offset_indexes, video_frame_uploads = video_frame_uploads, converted_video_frames = converted_video_frames, next_id = M.FIRST_INTERNAL_IMAGE_ID, order_number = 1, coverage_factory = nil,
 		unfinished_targets = {}, released_image_ids = {}, coverage_factory_width = 0, height_by_image_id = {}, is_completely_drawn_by_image_id = {}, next_video_frame = nil, next_frame_width = 0, next_frame_height = 0,
 		identity_image_by_shared_image = identity_image_by_shared_image, read_shared_images = {} }, GpuPainter)
@@ -324,9 +334,7 @@ function GpuPainter:upload_image(pixels, width, height)
 		placement = self:reserve_placement("color", width, height)
 	else
 		local page = self:create_page("color", width, height)
-		local standalone_image = { pixels = pixels, last_used_order = self.order_number }
-		--: is(standalone_image, StandaloneImage)
-		self.standalone_images[page.id] = standalone_image
+		self.standalone_images[page.id] = create_standalone_image(pixels, self.order_number)
 		placement = { page = page, x = 0, y = 0, width = width, height = height }
 	end
 	local new_placement = placement
@@ -357,11 +365,10 @@ function GpuPainter:convert_video_frame(frame, width, height)
 			if not other_placement or not self.image_placements[other_frame.image.pixels] then frames_by_size[other_size_key] = nil end
 		end
 		local page, identity_pixels = self:create_page("color", width, height), self.memory.UInt32s(1)
-		local standalone_image = { pixels = identity_pixels, last_used_order = self.order_number } --: is(standalone_image, StandaloneImage)
 		local new_placement, image = { page = page, x = 0, y = 0, width = width, height = height }, { pixels = identity_pixels, width = width, height = height }
 		--: is(new_placement, AtlasPlacement); is(image, PixelImage)
 		local new_frame = { image = image, change_count = change_count } --: is(new_frame, ConvertedVideoFrame)
-		self.standalone_images[page.id], self.image_placements[identity_pixels], self.uploaded_change_counts[identity_pixels] = standalone_image, new_placement, 0
+		self.standalone_images[page.id], self.image_placements[identity_pixels], self.uploaded_change_counts[identity_pixels] = create_standalone_image(identity_pixels, self.order_number), new_placement, 0
 		frames_by_size[size_key] = new_frame
 		placement, known_frame = new_placement, frames_by_size[size_key]
 		self.converted_video_frames[frame.sample_data] = frames_by_size
@@ -482,6 +489,57 @@ function GpuPainter:copy_pixels(image_id, destination_image_id, x, y, width, hei
 	command_protocol.code.copy(self.drawing_steps, image_id, destination_image_id, x, y, width, height, x, y)
 end
 
+function GpuPainter:release_standalone_image(id, standalone_image)
+	--: is(id, Number); is(standalone_image, StandaloneImage)
+	--: returns()
+	command_protocol.code.gone(self.setup_steps, id)
+	for pixels in pairs(standalone_image.pixels_reference) do self.image_placements[pixels] = nil end
+	self.standalone_images[id], self.epoch = nil, self.epoch + 1
+end
+
+-- Releases the images and scenes of what was garbage at the last collection. Returns whether an order has to be finished for that.
+function GpuPainter:release_unreachable_images()
+	--: returns(Boolean)
+	local has_released = false
+	for id, standalone_image in pairs(self.standalone_images) do
+		if next(standalone_image.pixels_reference) == nil then
+			self:release_standalone_image(id, standalone_image)
+			has_released = true
+		end
+	end
+	local is_page_used = {} --: is(is_page_used, Set(Number))
+	for _, placement in pairs(self.mask_placements) do is_page_used[placement.page.id] = true end
+	for _, placement in pairs(self.image_placements) do is_page_used[placement.page.id] = true end
+	for _, pages in pairs(self.pages_by_kind) do
+		for index = #pages, 1, -1 do
+			local page = pages[index]
+			if page and not is_page_used[page.id] then
+				command_protocol.code.gone(self.setup_steps, page.id)
+				table.remove(pages, index)
+				-- Scenes refer to pages by their ids.
+				self.epoch, has_released = self.epoch + 1, true
+			end
+		end
+	end
+	local reachable_image_ids = {} --: is(reachable_image_ids, Set(Number))
+	local function add_scene(scene)
+		--: is(scene, RecordedScene)
+		--: returns()
+		for _, piece in ipairs(scene.pieces) do reachable_image_ids[piece.id] = true end
+		for _, id in ipairs(scene.layer_image_ids) do reachable_image_ids[id] = true end
+	end
+	for _, recorded_scenes in pairs(self.scenes_by_movable) do for _, scene in ipairs(recorded_scenes) do add_scene(scene) end end
+	for _, pending_scene in pairs(self.pending_scene_by_movable) do for _, scene in pairs(pending_scene.finished_bands) do add_scene(scene) end end
+	for id in pairs(self.scene_image_ids) do
+		if not reachable_image_ids[id] then
+			self.scene_image_ids[id] = nil
+			self.released_image_ids[#self.released_image_ids + 1] = id
+			has_released = true
+		end
+	end
+	return has_released
+end
+
 -- Returns the order for gpu.command_protocol. It's only valid until the next call, which uses its memory again.
 function GpuPainter:finish_order()
 	--: returns(List(Bytes))
@@ -523,11 +581,7 @@ function GpuPainter:finish_order()
 		end
 	end
 	for id, standalone_image in pairs(self.standalone_images) do
-		if self.order_number - standalone_image.last_used_order > MAX_UNUSED_ORDERS then
-			command_protocol.code.gone(self.setup_steps, id)
-			self.image_placements[standalone_image.pixels], self.standalone_images[id] = nil, nil
-			self.epoch = self.epoch + 1
-		end
+		if self.order_number - standalone_image.last_used_order > MAX_UNUSED_ORDERS then self:release_standalone_image(id, standalone_image) end
 	end
 	for movable, recorded_scenes in pairs(self.scenes_by_movable) do
 		for index = #recorded_scenes, 1, -1 do
@@ -1216,8 +1270,13 @@ end
 function GpuPainter:drop_scene(scene)
 	--: is(scene, RecordedScene)
 	--: returns()
-	for _, id in ipairs(scene.layer_image_ids) do self.released_image_ids[#self.released_image_ids + 1] = id end
-	for _, piece in ipairs(scene.pieces) do self.released_image_ids[#self.released_image_ids + 1] = piece.id end
+	local function release_image(id)
+		--: is(id, Number)
+		--: returns()
+		self.released_image_ids[#self.released_image_ids + 1], self.scene_image_ids[id] = id, nil
+	end
+	for _, id in ipairs(scene.layer_image_ids) do release_image(id) end
+	for _, piece in ipairs(scene.pieces) do release_image(piece.id) end
 end
 
 function GpuPainter:drop_pending(movable)
@@ -1247,7 +1306,7 @@ end
 function GpuPainter:combine_finished_bands(pending_scene)
 	--: is(pending_scene, PendingScene)
 	--: returns(Optional(RecordedScene))
-	local pieces, layer_image_ids, change_counts_by_movable, versions_by_change_tracker, has_approximations = {}, {}, {}, {}, false
+	local pieces, layer_image_ids, change_counts_by_movable, versions_by_change_tracker, has_approximations = {}, {}, weak_map(), weak_map(), false
 	--: is(pieces, List(ScenePiece)); is(layer_image_ids, List(Number))
 	local shared_images = {} --: is(shared_images, List(shared_gpu_images.SharedGpuImage))
 	--: is(change_counts_by_movable, Map(movable_groups.MovableTransform, Number)); is(versions_by_change_tracker, Map(change_tracking.ChangeLog, Number))
@@ -1276,7 +1335,7 @@ function GpuPainter:record_scene(content_identity, placement, x0, y0, x1, y1, to
 	--: returns(RecordedScene)
 	local new_piece = { id = self:create_image_id(), first_item_offset = 0, draw_words = {} }
 	--: is(new_piece, ScenePiece)
-	local scene = { shared_images = {}, pieces = {}, content_identity = content_identity, placement = placement, x0 = x0, y0 = y0, x1 = x1, y1 = y1, layer_image_ids = {}, change_counts_by_movable = {}, versions_by_change_tracker = {}, has_approximations = false, is_moving = false, epoch = self.epoch,
+	local scene = { shared_images = {}, pieces = {}, content_identity = content_identity, placement = placement, x0 = x0, y0 = y0, x1 = x1, y1 = y1, layer_image_ids = {}, change_counts_by_movable = weak_map(), versions_by_change_tracker = weak_map(), has_approximations = false, is_moving = false, epoch = self.epoch,
 		last_used_order = self.order_number }
 	--: is(scene, RecordedScene)
 	-- end_draw looks up the piece in the scene while the contents are drawn.
@@ -1305,6 +1364,8 @@ function GpuPainter:record_scene(content_identity, placement, x0, y0, x1, y1, to
 	for index, value in ipairs(self.drawing_steps) do
 		if value == -piece.id - 0.5 then self.drawing_steps[index] = piece.first_item_offset end
 	end
+	self.scene_image_ids[piece.id] = true
+	for _, id in ipairs(scene.layer_image_ids) do self.scene_image_ids[id] = true end
 	return scene
 end
 

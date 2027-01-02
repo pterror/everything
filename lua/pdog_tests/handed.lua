@@ -18,6 +18,7 @@ local libc = require("c.libc")
 local memories = require("bind.memory")
 local linux_files = require("linux.files")
 local png = require("draw.png_decoder")
+local idle_garbage_collection = require("computer.idle_garbage_collection")
 local socket_event_loops = require("linux.socket_event_loop")
 local descriptors = require("linux.descriptors")
 local windows = require("window.window")
@@ -46,7 +47,7 @@ local windows = require("window.window")
 --:     architecture = String, platform = String, clock = Function({}, { Number }), now_ms = Function({}, { Number }), files = linux_files.M,
 --:     remove = Function({ Rest(String) }, {}), sqlite = c_sqlite.Library, harfbuzz = c_harfbuzz.Library, hb = harfbuzz.HarfBuzz,
 --:     fonts = Function({ Optional(String), Optional(fonts.SystemFonts) }, { fonts.Fonts }),
---:     pixel_row_blender = pixel_row_blenders.PixelRowBlender,
+--:     pixel_row_blender = pixel_row_blenders.PixelRowBlender, never_collecting_garbage_collection_scheduler = idle_garbage_collection.GarbageCollectionScheduler,
 --:     create_text_list_item_source = Function({ List(String), Optional(Function({ String }, { String })) }, { controls.ItemSource }) }
 --: extends(Support, pixel_row_blenders.PixelRowBlenderHolder)
 

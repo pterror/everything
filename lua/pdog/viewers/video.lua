@@ -58,7 +58,7 @@ local kinds = require("files.file_categories")
 --:   peaks_of = Optional(Function({ String, Optional(Function({}, {})) }, { Optional(films.WaveformPeaks), Boolean })),
 --:   wave_color = Optional(Function({}, { Number })),
 --:   peaks = Optional(Function({ String, Number, Optional(Function({}, {})) }, { Optional(toolbars.Waveform) })),
---:   shared = Optional(Function({ way.ViewerContext, spectrograms.Playing }, {})),
+--:   shared = Optional(Function({ way.ViewerContext, spectrograms.Playing }, { Function({}, {}) })),
 --: }
 --: is_data_type(Options)
 local Volumes = {} --: is_interface(Volumes)
@@ -857,7 +857,7 @@ return function(o)
 				return picture ~= nil and picture.has_alpha
 			end
 			-- After it was opened again, it can have pictures that it didn't have before.
-			local offered = nil --: is(offered, Optional(way.View))
+			local offered, stop_sharing = nil, nil --: is(offered, Optional(way.View)); is(stop_sharing, Optional(Function({}, {})))
 			load(function()
 				if is_closed then return end
 				local path = o.peaks and film and not film.video_track and o.path_of(around.get_address())
@@ -933,6 +933,7 @@ return function(o)
 					if stop_watching then stop_watching() end
 					close_film()
 					if tip_film then tip_film:close() end
+					if stop_sharing then stop_sharing() end
 					done()
 				end, is_paper = is_plain, closing_would_stop_playback_or_program = function() return player ~= nil and player.is_playing end } --: is(view, way.View)
 				offered = view
@@ -943,7 +944,7 @@ return function(o)
 							local own = film
 							return own and not own.video_track and own.sound_tracks[state.sound + 1] and state.sound + 1 or nil
 						end } --: is(playing, spectrograms.Playing)
-					share(around, playing)
+					stop_sharing = share(around, playing)
 				end
 				told(view)
 			end)
