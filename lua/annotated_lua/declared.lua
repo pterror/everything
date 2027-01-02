@@ -43,8 +43,9 @@ function M.start()
 				if value and files[value] then return files[value], node.key.value end
 			elseif node.type == "Name" then
 				local declaration = declarations[node]
+				if interfaces.tables[declaration] then return file, node.name end
 				if values[declaration] then return named(values[declaration]) end
-				if type(declaration) == "table" and (declaration.type == "Name" or interfaces.tables[declaration]) then return file, node.name end
+				if type(declaration) == "table" and declaration.type == "Name" then return file, node.name end
 			end
 			return nil
 		end

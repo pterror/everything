@@ -622,7 +622,7 @@ lua/disks/disk.lua RequestedVolume: size_bytes label volume_format
 lua/disks/disk.lua Disk: id name size_bytes is_removable volumes
 lua/disks/partitioning.lua ExistingPartition: volume offset_bytes size_bytes
 lua/disks/partitioning.lua PlannedPartition: offset_bytes size_bytes label volume_format
-lua/disks/drive_rows.lua Row: open_place key name properties
+lua/disks/drive_rows.lua Row: open_place
 lua/disks/drive_rows.lua ListChanges: changed_rows removed_keys
 lua/disks/drive_rows.lua Listing: list find_row_by_key subscribe_to_changes
 lua/disks/image_file.lua ImageFileDependencies: event_loop working_directory
@@ -887,7 +887,7 @@ lua/pdog/list_sorting.lua TypedPiece: from to conditions word
 lua/pdog/list_sorting.lua Suggestion: label note from_byte to_byte text
 lua/pdog/list_sorting.lua Reading: left all stop
 lua/pdog/list_sorting.lua Read: known want stop
-lua/pdog/list_sorting.lua Supply: name is_folder value said properties text want there reading is_read pieces suggest offers keys mark
+lua/pdog/list_sorting.lua Supply: name is_folder value said properties text want there reading is_read pieces suggest offers
 lua/pdog/list_sorting.lua Line: label text
 lua/pdog/list_sorting.lua Summed: kinds lines
 lua/pdog/list_sorting.lua Opened: supply again close
@@ -1097,7 +1097,7 @@ lua/pdog/sound_stream_list.lua Known: row sign
 lua/pdog/listing_source.lua Options: id label scope said kind shows written list at_of open
 lua/pdog/listing_source.lua Fitting: row fit
 lua/pdog/appearance.lua Options: first settings
-lua/pdog/appearance.lua Looks: blurs by_desktop redress follow holds note get_theme seen_in is_dark changes
+lua/pdog/appearance.lua Looks: blurs by_desktop redress follow holds note
 lua/pdog/appearance_changes.lua Options: fields write
 lua/pdog/appearance_changes.lua Step: back forth kept
 lua/pdog/appearance_changes.lua Part: names before after
@@ -1632,7 +1632,7 @@ lua/files/archive.lua ArchiveCodec: is_recognized name list_items
 lua/files/archive.lua ArchiveFormatOptions: event_loop codec
 lua/files/archive.lua ArchiveState: file listing problems
 lua/files/collection.lua NewCollectionFile: content properties
-lua/files/collection.lua Collection: add_file add_file_in_chunks find_items
+lua/files/collection.lua Collection: add_file add_file_in_chunks
 lua/files/disk_worker_tasks.lua RunningMeasurement: device_id is_done
 lua/files/disk_worker_tasks.lua TemporaryFile: status folder_path
 lua/files/disk_worker_tasks.lua CopiedItem: folder_path name status item_count
@@ -1650,7 +1650,7 @@ lua/files/formats/gzip_packer.lua GzipCompressorDependencies: now_unix_seconds
 lua/files/formats/libarchive_single_file.lua LibarchiveCompressionOptions: event_loop libarchive
 lua/files/formats/libarchive_archives.lua LibarchiveFormatOptions: event_loop libarchive
 lua/files/formats/libarchive_archives.lua ListedEntry: entry_index unpacked_bytes_before_item content_item is_encrypted
-lua/files/formats/tar.lua EventLoopWithUnixTime: now_unix_seconds now_ms schedule
+lua/files/formats/tar.lua EventLoopWithUnixTime: now_unix_seconds
 lua/files/formats/tar.lua TarEntry: content_item content_offset header next_entry_offset link_target
 lua/files/formats/tar.lua TarBlock: item
 lua/files/formats/windows_program.lua PeSection: from_byte
@@ -1817,7 +1817,7 @@ lua/search/index_source.lua IndexSource: list_changes find_items_by_keys subscri
 lua/search/index_source.lua ListSourceOptions: event_loop subscribe_to_item_changes is_notified_immediately check_interval_ms
 lua/search/indexes.lua IndexFileOpener: open close
 lua/folders/folder_search.lua FolderSearchResult: entry folder_names
-lua/folders/folder_search.lua FolderSearchEventLoop: now_unix_seconds now_ms schedule
+lua/folders/folder_search.lua FolderSearchEventLoop: now_unix_seconds
 lua/folders/folder_search.lua FolderSourceOptions: get_entry_skip_reasons event_loop folder read_text read_properties max_watched_folders
 lua/folders/folder_search.lua RemainingWork: folder_names list
 lua/folders/folder_search.lua FolderLookup: folder waiting_callbacks
@@ -2173,7 +2173,7 @@ lua/flashcards/anki.lua Entry: info tags is_due back
 lua/flashcards/deck.lua NewText: question answer
 lua/flashcards/deck.lua Card: question answer properties is_due is_same_as change remove
 lua/flashcards/deck.lua NewCard: question answer properties
-lua/flashcards/deck.lua Deck: name list_due find_items
+lua/flashcards/deck.lua Deck: name list_due
 lua/flashcards/note_flashcards.lua Options: tools clock tag rules
 lua/flashcards/note_flashcards.lua Schedule: written day
 lua/flashcards/note_flashcards.lua Side: question answer
@@ -2255,7 +2255,7 @@ lua/mail/mail.lua Reference: message_id
 lua/mail/mail.lua Mail: key sender recipients copy_recipients hidden_recipients subject reference is_read labels read move_to draft
 lua/mail/mail.lua Draft: read replace
 lua/mail/mail.lua NewMail: recipients copy_recipients hidden_recipients subject text html attachments
-lua/mail/mail.lua Mailbox: name is_for find_one rename find_items
+lua/mail/mail.lua Mailbox: name is_for find_one rename
 lua/mail/mail.lua FailedRecipient: person error_message
 lua/mail/mail.lua SentMail: reference
 lua/mail/mail.lua SentCopy: mail sent
@@ -2762,7 +2762,7 @@ lua/notes/notebook.lua Foreseen: pages count_others losses
 lua/notes/notebook.lua NoteAdded: discriminator note
 lua/notes/notebook.lua NoteChanged: discriminator note
 lua/notes/notebook.lua NoteRemoved: discriminator note
-lua/notes/notebook.lua Notebook: find_one name change add_file subscribe_to_changes find_items
+lua/notes/notebook.lua Notebook: find_one name change add_file subscribe_to_changes
 lua/notes/notion.lua Options: tools clock name connection poll_ms unfinished
 lua/notes/obsidian.lua HeadingThere: level text block
 lua/notes/obsidian.lua Options: clock settings boards
@@ -3304,7 +3304,7 @@ lua/processes/process_rows.lua Known: pid began key name command parent state us
 lua/processes/processes.lua Machine: process
 lua/processes/processes.lua Options: event_loop machine read_file watch signal user_id
 lua/processes/processes.lua Known: pid began
-lua/processes/program_rows.lua Row: pause go_on ask_to_end end_now key name properties
+lua/processes/program_rows.lua Row: pause go_on ask_to_end end_now
 lua/processes/program_rows.lua Changes: changed_rows removed_keys
 lua/processes/program_rows.lua Listing: list find_row_by_key subscribe_to_changes
 lua/processes/qmp.lua Waiting: answered lost
@@ -3328,7 +3328,7 @@ lua/schedules/local_times.lua Date: weekday
 lua/schedules/local_times.lua Moment: year month day hour minute
 lua/schedules/local_times.lua Zone: offset_seconds seconds
 lua/schedules/local_times.lua Change: at offset
-lua/schedules/runit_services.lua EventLoopWithUnixTime: now_unix_seconds now_ms schedule
+lua/schedules/runit_services.lua EventLoopWithUnixTime: now_unix_seconds
 lua/schedules/runit_services.lua Options: event_loop program folder
 lua/schedules/service.lua Counted: discriminator count
 lua/schedules/service.lua Uncounted: discriminator
@@ -4705,12 +4705,6 @@ lua/files/temporary_files.lua TemporaryFilesOptions: directory now_unix_seconds 
 lua/files/temporary_files.lua TemporaryFiles: create_file
 lua/linux/sandboxed_process.lua LinuxSandboxedProcessDependencies: read_file
 lua/linux/system.lua LinuxSystemOptions: log name mixer_name app_id root getenv architecture memory tls_library harfbuzz_library c index_keeping collector
-lua/pdog/history_rows.lua Row: key name properties
-lua/pdog/sound_rows.lua Row: key name properties
-lua/persistent_processes/persistent_process.lua KeptProgram: kept_id program_kind program_note runs_in_directory
-lua/schedules/service_rows.lua Row: key name properties
-lua/persistent_processes/persistent_process.lua ProgramAbout: kept_id program_kind program_note runs_in_directory
-lua/search/searchable.lua SearchableSource: find_items
 lua/files/restricted_file_reader.lua PathNotFound: discriminator
 lua/cancellation_signal.lua TaskCanceled: discriminator
 lua/declared_state/declared_state_target.lua DeclaredInteger: discriminator
