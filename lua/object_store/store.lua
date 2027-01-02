@@ -175,7 +175,7 @@ local M = {}
 --: ChangeHistoryReader = { read_object_ids_written_by_changes = Function({ Optional(ChangeHistoryReadPosition), String }, { Optional(ChangeHistoryObjectIds) }), get_latest_change_number = Function({}, { Number }) }
 --: extends(StoreManager, ChangeHistoryReader)
 --: ChangeHistoryReadPosition = { next_read_change_number = Number, next_read_byte_offset = Number, next_read_context_object_number = Number }
---: ChangeHistoryObjectIds = { changed_object_ids = List(String), following_change_history_position = ChangeHistoryReadPosition }
+--: ChangeHistoryObjectIds = { object_ids_written_by_changes = List(String), following_change_history_position = ChangeHistoryReadPosition }
 --: StoreOptions = { library = c_sqlite.Library, memory = memories.Memory, path = String, random_bytes = Function({ Number }, { String }), now_unix_seconds = Function({}, { Number }),
 --:     content_files = Optional(content_files.ContentFiles), now_ms = Function({}, { Number }), log = Function({ String }, {}), schedule_processing = Optional(Function({}, {})), store_worker = Optional(StoreWorker) }
 --: is_data_type(StoreOptions)
@@ -1705,7 +1705,7 @@ function M.open(options)
 			local ids = {}
 			--: is(ids, List(String))
 			for i, object_number in ipairs(written_objects_part.changed_object_numbers) do ids[i] = database:get_object_id(object_number) end
-			return { changed_object_ids = ids, following_change_history_position = { next_read_change_number = written_objects_part.following_change_number, next_read_byte_offset = written_objects_part.following_byte_offset, next_read_context_object_number = written_objects_part.following_context_object_number } }
+			return { object_ids_written_by_changes = ids, following_change_history_position = { next_read_change_number = written_objects_part.following_change_number, next_read_byte_offset = written_objects_part.following_byte_offset, next_read_context_object_number = written_objects_part.following_context_object_number } }
 		end,
 		get_latest_change_number = function()
 			database.changes:record_read("*")

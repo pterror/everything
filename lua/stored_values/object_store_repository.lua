@@ -208,8 +208,8 @@ function M.create_object_store_converted_stored_value_indexer(conversion_store, 
 					local written_object_batch = written_object_reader.read_object_ids_written_by_changes(current_conversion_progress.following_read_position, M.STORED_TYPE_CONVERSION_PROGRAM_NAME)
 					if not written_object_batch then break end
 					current_conversion_progress.following_read_position, current_conversion_progress.reads_since_save_count = written_object_batch.following_change_history_position, current_conversion_progress.reads_since_save_count + 1
-					if written_object_batch.changed_object_ids[1] then
-						current_conversion_progress.unconverted_object_ids, current_conversion_progress.next_unconverted_object_index, current_conversion_progress.is_progress_unsaved = written_object_batch.changed_object_ids, 1, true
+					if written_object_batch.object_ids_written_by_changes[1] then
+						current_conversion_progress.unconverted_object_ids, current_conversion_progress.next_unconverted_object_index, current_conversion_progress.is_progress_unsaved = written_object_batch.object_ids_written_by_changes, 1, true
 						break
 					end
 				end
