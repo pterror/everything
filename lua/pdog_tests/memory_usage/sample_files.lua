@@ -55,6 +55,25 @@ SAMPLE_FILE_GENERATORS["source.lua"] = function(script_host, path)
 	for index = 1, 3000 do lines[index] = ("local function calculate_%d(first, second)\n\tif first > second then return first - second end -- %d\n\treturn \"text\" .. second\nend\n"):format(index, index) end
 	script_host.replace_file(path, table.concat(lines))
 end
+local function to_little_endian_bytes(number) return string.char(number % 256, math.floor(number / 256) % 256, math.floor(number / 65536) % 256, math.floor(number / 16777216) % 256) end
+-- Version 3.0. Its index is a Python pickle of protocol 2, { path: [(start, size, "")] }, in zlib's format without compression.
+local function create_renpy_archive(file_count)
+	local HEADER_SIZE, contents, content_size = #"RPA-3.0 0000000000000000 00000000\n", {}, 0
+	local pickle_parts = { "\128\2}(" }
+	for index = 1, file_count do
+		local path, content = ("text/file %02d.txt"):format(index), ("Line of file %d.\n"):format(index):rep(20)
+		pickle_parts[#pickle_parts + 1] = "X" .. to_little_endian_bytes(#path) .. path .. "]J" .. to_little_endian_bytes(HEADER_SIZE + content_size) .. "J" .. to_little_endian_bytes(#content) .. "U\0\135a"
+		contents[index], content_size = content, content_size + #content
+	end
+	local pickle, first_sum, second_sum = table.concat(pickle_parts) .. "u.", 1, 0
+	for position = 1, #pickle do
+		first_sum = (first_sum + pickle:byte(position)) % 65521
+		second_sum = (second_sum + first_sum) % 65521
+	end
+	local adler32 = to_little_endian_bytes(second_sum * 65536 + first_sum):reverse()
+	local compressed_index = "\120\1\1" .. to_little_endian_bytes(#pickle):sub(1, 2) .. to_little_endian_bytes(65535 - #pickle):sub(1, 2) .. pickle .. adler32
+	return ("RPA-3.0 %016x %08x\n"):format(HEADER_SIZE + content_size, 0) .. table.concat(contents) .. compressed_index
+end
 -- A small file of each of many kinds that differ in which part of the app shows them.
 SAMPLE_FILE_GENERATORS["various_kinds"] = function(script_host, path)
 	local function write(name, content) script_host.replace_file(path .. "/" .. name, content) end
@@ -80,6 +99,14 @@ SAMPLE_FILE_GENERATORS["various_kinds"] = function(script_host, path)
 		archive[#archive + 1] = header:sub(1, 148) .. ("%06o\0 "):format(checksum) .. header:sub(157) .. ("x"):rep(20) .. ("\0"):rep(492)
 	end
 	write("archive.tar", table.concat(archive) .. ("\0"):rep(1024))
+	write("document.rst", "Title\n=====\n\n" .. repeat_numbered("Paragraph # with **bold** text.\n\n* item #\n* another\n\n=====  =====\na      b\n=====  =====\n#      two\n=====  =====\n\n", 30))
+	write("document.adoc", "= Title\n\n" .. repeat_numbered("== Section #\n\nParagraph # with *bold* text.\n\n* item #\n\n|===\n|a |b\n|# |two\n|===\n\n", 30))
+	write("letter.rtf", "{\\rtf1\\ansi{\\fonttbl{\\f0 Serif;}}\\f0 " .. repeat_numbered("Paragraph # with {\\b bold} text.\\par\n", 100) .. "}")
+	write("board.tldr", '{"tldrawFileFormatVersion":1,"schema":{"schemaVersion":2,"sequences":{"com.tldraw.store":5,"com.tldraw.shape":4,"com.tldraw.shape.geo":14}},"records":[{"typeName":"document","id":"document:document","gridSize":10},'
+		.. '{"typeName":"page","id":"page:one","name":"One","index":"a1"}' .. repeat_numbered(
+		',{"typeName":"shape","id":"shape:s#","type":"geo","parentId":"page:one","index":"a#1","x":#0,"y":#0,"rotation":0.1,"opacity":1,"isLocked":false,"meta":{},"props":{"geo":"ellipse","w":100,"h":50,"growY":0,"color":"blue","labelColor":"black","fill":"solid",'
+			.. '"dash":"draw","size":"m","font":"draw","align":"middle","verticalAlign":"middle","url":"","scale":1,"flipX":false,"flipY":false,"richText":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Shape #"}]}]}}}', 9) .. "]}\n")
+	write("game_archive.rpa", create_renpy_archive(20))
 	run_ffmpeg(script_host, { "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "20", path .. "/silence.flac" })
 	run_ffmpeg(script_host, { "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10", "-t", "2", path .. "/animation.gif" })
 end
@@ -108,8 +135,8 @@ SAMPLE_FILE_GENERATORS["pages.pdf"] = function(script_host, path)
 	parts[#parts + 1] = ("xref\n0 %d\n0000000000 65535 f \n%strailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"):format(#objects + 1, table.concat(offsets), #objects + 1, size)
 	script_host.replace_file(path, table.concat(parts))
 end
--- glTF 2.0, binary: a wavy square of side * side * 2 triangles.
-local function write_model(side)
+-- glTF 2.0, binary: a wavy square of side * side * 2 triangles. is_moving: It turns in an animation.
+local function write_model(side, is_moving)
 	return function(script_host, path)
 		local ffi = require("ffi")
 		local vertex_count, index_count = (side + 1) ^ 2, side * side * 6
@@ -124,17 +151,26 @@ local function write_model(side)
 			for _, vertex in ipairs({ first, first + side + 1, first + 1, first + 1, first + side + 1, first + side + 2 }) do indices[at], at = vertex, at + 1 end
 		end end
 		local position_bytes, index_bytes = vertex_count * 12, index_count * 4
-		local description = ('{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"buffers":[{"byteLength":%d}],'
-			.. '"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":%d,"target":34962},{"buffer":0,"byteOffset":%d,"byteLength":%d,"target":34963}],'
-			.. '"accessors":[{"bufferView":0,"componentType":5126,"count":%d,"type":"VEC3","min":[-0.5,-0.05,-0.5],"max":[0.5,0.05,0.5]},{"bufferView":1,"componentType":5125,"count":%d,"type":"SCALAR"}]}'):format(
-			position_bytes + index_bytes, position_bytes, position_bytes, index_bytes, vertex_count, index_count)
+		local animation_fields, animation_view, animation_accessors, animation_data = "", "", "", ""
+		if is_moving then
+			-- Three times in seconds, and a rotation (x, y, z, w) for each.
+			animation_data = ffi.string(ffi.new("float[15]", 0, 1, 2, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, -1), 60)
+			animation_fields = '"animations":[{"samplers":[{"input":2,"output":3}],"channels":[{"sampler":0,"target":{"node":0,"path":"rotation"}}]}],'
+			animation_view = (',{"buffer":0,"byteOffset":%d,"byteLength":60}'):format(position_bytes + index_bytes)
+			animation_accessors = ',{"bufferView":2,"componentType":5126,"count":3,"type":"SCALAR","min":[0],"max":[2]},{"bufferView":2,"byteOffset":12,"componentType":5126,"count":3,"type":"VEC4"}'
+		end
+		local buffer_bytes = position_bytes + index_bytes + #animation_data
+		local description = ('{"asset":{"version":"2.0"},"scene":0,%s"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"buffers":[{"byteLength":%d}],'
+			.. '"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":%d,"target":34962},{"buffer":0,"byteOffset":%d,"byteLength":%d,"target":34963}%s],'
+			.. '"accessors":[{"bufferView":0,"componentType":5126,"count":%d,"type":"VEC3","min":[-0.5,-0.05,-0.5],"max":[0.5,0.05,0.5]},{"bufferView":1,"componentType":5125,"count":%d,"type":"SCALAR"}%s]}'):format(
+			animation_fields, buffer_bytes, position_bytes, position_bytes, index_bytes, animation_view, vertex_count, index_count, animation_accessors)
 		description = description .. (" "):rep(-#description % 4)
-		local function number_bytes(number) return ffi.string(ffi.new("uint32_t[1]", number), 4) end
-		script_host.replace_file(path, "glTF" .. number_bytes(2) .. number_bytes(28 + #description + position_bytes + index_bytes) .. number_bytes(#description) .. "JSON" .. description
-			.. number_bytes(position_bytes + index_bytes) .. "BIN\0" .. ffi.string(positions, position_bytes) .. ffi.string(indices, index_bytes))
+		script_host.replace_file(path, "glTF" .. to_little_endian_bytes(2) .. to_little_endian_bytes(28 + #description + buffer_bytes) .. to_little_endian_bytes(#description) .. "JSON" .. description
+			.. to_little_endian_bytes(buffer_bytes) .. "BIN\0" .. ffi.string(positions, position_bytes) .. ffi.string(indices, index_bytes) .. animation_data)
 	end
 end
 SAMPLE_FILE_GENERATORS["model_small.glb"] = write_model(20)
+SAMPLE_FILE_GENERATORS["model_moving.glb"] = write_model(20, true)
 SAMPLE_FILE_GENERATORS["model_large.glb"] = write_model(500)
 
 return function(script_host, folder, wanted_sample_names)

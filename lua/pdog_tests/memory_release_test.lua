@@ -23,7 +23,7 @@ local function create_simulated_program()
 		if program.step_count % 10 ~= 0 then return false end
 		finish_collection()
 		return true
-	end, collect_fully = finish_collection, set_pause = function() end, set_automatic_collection_threshold = function(threshold_kb) program.automatic_collection_threshold_kb = threshold_kb end, discard_compiled_code = function() program.flush_count = program.flush_count + 1 end }
+	end, get_completed_collection_count = function() return program.collection_count end, collect_fully = finish_collection, set_pause = function() end, set_automatic_collection_threshold = function(threshold_kb) program.automatic_collection_threshold_kb = threshold_kb end, discard_compiled_code = function() program.flush_count = program.flush_count + 1 end }
 	program.memory_kb = program.live_kb
 	program.scheduler = idle_garbage_collection.create_idle_garbage_collection(collector, function() return program.now_ms end, function() end).garbage_collection_scheduler
 	-- Waits without any events. Returns how often the program woke up.
@@ -86,7 +86,25 @@ function T.what_is_allocated_during_a_collection_does_not_delay_the_next_one()
 	until program.collection_count > collection_count
 	program.scheduler.record_user_activity()
 	program.scheduler.collect_garbage_before_waiting(16)
-	eq(program.automatic_collection_threshold_kb, 100000 + 100000 + 65536)
+	eq(program.automatic_collection_threshold_kb, 100000 + 65536 + 65536)
+end
+function T.the_threshold_follows_what_luajit_has_collected_by_itself()
+	local program = create_simulated_program()
+	program.scheduler.record_user_activity()
+	program.memory_kb, program.collection_count = 400000, program.collection_count + 1
+	local step_count = program.step_count
+	program.scheduler.collect_garbage_before_waiting(16)
+	eq(program.automatic_collection_threshold_kb, 400000 + 65536 + 65536)
+	eq(program.step_count, step_count, "nothing is collected again")
+end
+function T.garbage_is_collected_while_work_is_waiting()
+	local program = create_simulated_program()
+	program.memory_kb = 400000
+	for _ = 1, 10 do eq(program.scheduler.collect_garbage_before_waiting(0), 0) end
+	eq(program.memory_kb, 20000)
+	local step_count = program.step_count
+	program.scheduler.collect_garbage_before_waiting(0)
+	eq(program.step_count, step_count, "there is no garbage")
 end
 function T.compiled_code_is_discarded_once_and_only_if_functions_referred_to_the_released_memory()
 	for _, should_discard_compiled_code in ipairs({ true, false }) do
@@ -95,6 +113,15 @@ function T.compiled_code_is_discarded_once_and_only_if_functions_referred_to_the
 		program.scheduler.request_memory_release(should_discard_compiled_code)
 		program.wait_without_events(10000)
 		eq(program.flush_count, should_discard_compiled_code and 1 or 0)
+	end
+end
+function T.compiled_code_is_only_discarded_again_when_it_can_keep_much_memory()
+	local program = create_simulated_program()
+	for _, step in ipairs({ { live_kb = 300000, flush_count = 1 }, { live_kb = 320000, flush_count = 1 }, { live_kb = 340000, flush_count = 2 }, { live_kb = 100000, flush_count = 2 }, { live_kb = 140000, flush_count = 3 } }) do
+		program.memory_kb, program.live_kb = 500000, step.live_kb
+		program.scheduler.request_memory_release(true)
+		program.wait_without_events(10000)
+		eq(program.flush_count, step.flush_count, step.live_kb .. " KB")
 	end
 end
 function T.a_program_that_is_idle_does_not_wake_up_for_collections()

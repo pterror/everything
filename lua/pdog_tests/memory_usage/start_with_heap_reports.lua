@@ -5,6 +5,7 @@
 -- HEAP_REPORT_FOLDER: when the running app is notified (linux.notify_running_instance) and this folder has a file `request`, the app removes that file, writes
 --   `report` and does nothing else. What is in the request: a detail of heap_report.lua. Nothing runs in between, so the app's idle work stays as it is.
 --   A report also has how long the app worked between two waits for events since the previous report, when it can't react or draw.
+--   The file `open_window_count` in it always has the number of open windows. Sway doesn't list the search window, which isn't an ordinary window there.
 -- APP_ROOT: the repository, or a copy of it, whose app is started. Default: this one
 --: local platform_interface = require("computer.platform_interface")
 local test_root = arg[0]:match("^(.*)/lua/pdog_tests/memory_usage/[^/]*$")
@@ -54,6 +55,14 @@ local function write_requested_heap_report()
 	return true
 end
 
+local open_window_count = 0
+local function change_open_window_count(change)
+	open_window_count = open_window_count + change
+	local file = assert(io.open(report_folder .. "/open_window_count", "wb"))
+	file:write(open_window_count)
+	file:close()
+end
+
 local function create_computer(computer_options) return dofile(app_root .. "/lua/platform.lua")(computer_options) end
 local function create_computer_with_heap_reports(computer_options)
 	local computer = create_computer(computer_options) --: is(computer, platform_interface.Computer)
@@ -67,7 +76,15 @@ local function create_computer_with_heap_reports(computer_options)
 	computer.open_window = function(...)
 		local window, error_message = open_window(...)
 		if window then
-			local poll = window.poll
+			change_open_window_count(1)
+			local poll, close, is_closed = window.poll, window.close, false
+			window.close = function(closed_window)
+				if not is_closed then
+					is_closed = true
+					change_open_window_count(-1)
+				end
+				return close(closed_window)
+			end
 			window.poll = function(polled_window, max_wait_ms)
 				if wait_end_ms then
 					work_durations_ms[#work_durations_ms + 1] = now_ms() - wait_end_ms

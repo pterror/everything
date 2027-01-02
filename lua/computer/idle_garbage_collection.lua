@@ -3,11 +3,12 @@ local M = {}
 
 -- LuaJIT's garbage collector, provided by platform.lua.
 -- run_step(): Runs the smallest step, which takes some microseconds. Returns whether it completed a collection.
+-- get_completed_collection_count(): Includes the collections that LuaJIT runs by itself during allocations.
 -- set_pause(percent): Sets how much memory may be in use when the next collection starts, relative to the end of the previous one. 200
 --   means twice as much.
 -- set_automatic_collection_threshold(memory_kb): LuaJIT itself doesn't start or continue a collection below this until the end of the next collection.
 -- discard_compiled_code(): The code is compiled again when it's needed.
---: LuaCollector = { get_memory_kb = Function({}, { Number }), run_step = Function({}, { Boolean }), collect_fully = Function({}, {}), set_pause = Function({ Number }, {}), set_automatic_collection_threshold = Function({ Number }, {}), discard_compiled_code = Function({}, {}) }
+--: LuaCollector = { get_memory_kb = Function({}, { Number }), run_step = Function({}, { Boolean }), get_completed_collection_count = Function({}, { Number }), collect_fully = Function({}, {}), set_pause = Function({ Number }, {}), set_automatic_collection_threshold = Function({ Number }, {}), discard_compiled_code = Function({}, {}) }
 
 -- Decides when memory is freed. The loop that waits for events calls it.
 local GarbageCollectionScheduler = {} --: is_interface(GarbageCollectionScheduler)
@@ -51,7 +52,7 @@ local MAX_IDLE_GARBAGE_KB = 32768
 -- If there is no pause, such as during a film, garbage is collected between frames when memory has grown by this much. LuaJIT by itself only begins when memory has doubled, and pixels count.
 -- The duration of a collection depends on the number of objects and not on their size, so collecting more often costs little if images are most of the memory.
 -- With less memory in use, it's collected when memory has doubled, as LuaJIT does.
-local MAX_BUSY_GARBAGE_KB = 131072
+local MAX_BUSY_GARBAGE_KB = 65536
 -- LuaJIT's own collections run during frames, and a large picture that is allocated during a collection makes its next step collect as much as was allocated, which can take 40 ms.
 -- So LuaJIT only collects by itself if there is this much more garbage, because the steps between frames are too few. The limit is low because LuaJIT's allocator can't return
 -- the memory of freed objects to the system while others lie between them: the process keeps much of its highest use.
@@ -70,8 +71,11 @@ function M.create_idle_garbage_collection(collector, now_ms, on_garbage_collecte
 	--: returns(IdleGarbageCollection)
 	-- The least memory since the last collection, as LuaJIT also collects by itself. 0 before the first one.
 	local min_memory_kb, is_collection_frequent = 0, false
+	-- What was in use after compiled code was discarded and everything was collected, or less if it was less later. Compiled code keeps only what is in use beyond that.
+	local memory_after_compiled_code_discard_kb = MAX_IDLE_GARBAGE_KB
 	-- A collection doesn't free what is allocated between its steps. memory_after_last_step_kb: nil if no collection is in progress.
 	local memory_after_last_step_kb, allocated_during_collection_kb = nil, 0 --: is(memory_after_last_step_kb, Optional(Number))
+	local last_recorded_collection_count = collector.get_completed_collection_count()
 	local function calculate_busy_garbage_limit_kb()
 		--: returns(Number)
 		-- Nothing was collected yet.
@@ -82,10 +86,22 @@ function M.create_idle_garbage_collection(collector, now_ms, on_garbage_collecte
 		--: returns()
 		if not is_collection_frequent then collector.set_automatic_collection_threshold(min_memory_kb + calculate_busy_garbage_limit_kb() + ADDITIONAL_GARBAGE_BEFORE_AUTOMATIC_COLLECTION_KB) end
 	end
+	-- Returns whether LuaJIT itself has completed a collection since the last call. Without this, memory in use could grow beyond the threshold for LuaJIT's own collections,
+	-- and LuaJIT would start the next one right after each.
+	local function record_automatic_collection()
+		--: returns(Boolean)
+		local collection_count = collector.get_completed_collection_count()
+		if collection_count == last_recorded_collection_count then return false end
+		last_recorded_collection_count, min_memory_kb = collection_count, collector.get_memory_kb()
+		memory_after_last_step_kb, allocated_during_collection_kb = nil, 0
+		postpone_automatic_collection()
+		return true
+	end
 	-- Can take longer than duration_ms, because the end of the mark phase can't be divided into steps.
 	local function collect_garbage_for_ms(duration_ms)
 		--: is(duration_ms, Number)
 		--: returns(Boolean)
+		record_automatic_collection()
 		local previous_memory_kb = memory_after_last_step_kb
 		if previous_memory_kb then allocated_during_collection_kb = allocated_during_collection_kb + math.max(0, collector.get_memory_kb() - previous_memory_kb) end
 		local until_ms = now_ms() + duration_ms
@@ -94,6 +110,7 @@ function M.create_idle_garbage_collection(collector, now_ms, on_garbage_collecte
 				-- Otherwise each collection would raise the limit for the next one.
 				min_memory_kb = math.max(1, collector.get_memory_kb() - allocated_during_collection_kb)
 				memory_after_last_step_kb, allocated_during_collection_kb = nil, 0
+				last_recorded_collection_count = collector.get_completed_collection_count()
 				return true
 			end
 		until now_ms() >= until_ms
@@ -116,11 +133,13 @@ function M.create_idle_garbage_collection(collector, now_ms, on_garbage_collecte
 			pass_count, memory_kb = pass_count + 1, collector.get_memory_kb()
 			-- LuaJIT's buffer for concatenated strings, which is as long as the longest one, only shrinks by half with each collection.
 			if pass_count < 2 or previous_memory_kb - memory_kb >= MAX_IDLE_GARBAGE_KB / 8 then return false end
-			if should_discard_compiled_code and not has_flushed and memory_kb > 2 * MAX_IDLE_GARBAGE_KB then
+			-- Compiling again makes the next windows open later, so it has to be worth it.
+			if should_discard_compiled_code and not has_flushed and memory_kb - memory_after_compiled_code_discard_kb > MAX_IDLE_GARBAGE_KB then
 				collector.discard_compiled_code()
 				pass_count, has_flushed = 0, true
 				return false
 			end
+			memory_after_compiled_code_discard_kb = has_flushed and memory_kb or math.min(memory_after_compiled_code_discard_kb, memory_kb)
 			return true
 		end
 	end
@@ -129,11 +148,23 @@ function M.create_idle_garbage_collection(collector, now_ms, on_garbage_collecte
 	local continue_idle_collection = nil --: is(continue_idle_collection, Optional(Function({ Number }, { Boolean })))
 	local is_busy_collection_running, was_release_requested, is_code_discard_requested, is_clean = false, false, false, true
 	local last_activity_ms, second_collection_ms = now_ms(), nil --: is(second_collection_ms, Optional(Number))
+	local function collect_garbage_above_limit_for_ms(duration_ms)
+		--: is(duration_ms, Number)
+		--: returns()
+		if not is_busy_collection_running and collector.get_memory_kb() - min_memory_kb < calculate_busy_garbage_limit_kb() then return end
+		is_busy_collection_running = not collect_garbage_for_ms(duration_ms)
+		if not is_busy_collection_running then on_garbage_collected() end
+	end
 	local garbage_collection_scheduler = { record_user_activity = function() last_activity_ms, is_clean = now_ms(), false end, request_memory_release = function(should_discard_compiled_code)
 		was_release_requested, is_code_discard_requested, is_clean = true, is_code_discard_requested or should_discard_compiled_code, false
 	end,
 		collect_garbage_before_waiting = function(max_wait_ms)
-			if max_wait_ms == 0 then return 0 end
+			if record_automatic_collection() then is_busy_collection_running = false end
+			if max_wait_ms == 0 then
+				-- Work is waiting, such as making previews, and it can go on for seconds.
+				collect_garbage_above_limit_for_ms(COLLECTION_STEP_MS)
+				return 0
+			end
 			local start_ms, memory_kb = now_ms(), collector.get_memory_kb()
 			if memory_kb < min_memory_kb then min_memory_kb = memory_kb end
 			postpone_automatic_collection()
@@ -156,10 +187,9 @@ function M.create_idle_garbage_collection(collector, now_ms, on_garbage_collecte
 				if not continue_idle_collection(COLLECTION_STEP_MS) then return 0 end
 				continue_idle_collection, is_busy_collection_running = nil, false
 				on_garbage_collected()
-			elseif is_busy_collection_running or memory_kb - min_memory_kb >= calculate_busy_garbage_limit_kb() then
+			else
 				-- At most half of the remaining time, so that the next frame isn't late.
-				is_busy_collection_running = not collect_garbage_for_ms(max_wait_ms < 0 and COLLECTION_STEP_MS or math.min(COLLECTION_STEP_MS, max_wait_ms / 2))
-				if not is_busy_collection_running then on_garbage_collected() end
+				collect_garbage_above_limit_for_ms(max_wait_ms < 0 and COLLECTION_STEP_MS or math.min(COLLECTION_STEP_MS, max_wait_ms / 2))
 				if max_wait_ms > 0 then max_wait_ms = math.max(0, math.ceil(max_wait_ms - (now_ms() - start_ms))) end
 				if is_busy_collection_running then return limit_wait(COLLECTION_STEP_MS) end
 			end

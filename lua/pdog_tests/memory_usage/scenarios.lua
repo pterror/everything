@@ -51,8 +51,7 @@ end)
 local function add_open_and_close_scenarios(name, sample, options)
 	options = options or {}
 	add_scenario("open_and_close_" .. name, { sample }, function(session)
-		session.start_app({})
-		session.close_all_windows()
+		session.start_app_without_open_windows()
 		session.measure_app_memory("nothing open")
 		for round = 1, 3 do
 			session.open_paths(session.sample_folder .. "/" .. sample)
@@ -73,8 +72,7 @@ local function add_open_and_close_scenarios(name, sample, options)
 		end
 	end)
 	add_scenario("lua_objects_with_open_" .. name, { sample }, function(session)
-		session.start_app({})
-		session.close_all_windows()
+		session.start_app_without_open_windows()
 		session.open_paths(session.sample_folder .. "/" .. sample)
 		session.measure_app_memory("open", { max_wait_ms = options.max_wait_ms, writes_object_report = true })
 	end)
@@ -96,12 +94,11 @@ add_open_and_close_scenarios("model_large", "model_large.glb")
 
 
 -- Everything that stays after the first rounds stays once; what grows with the later rounds is never released. The object reports list what weak tables keep.
-add_scenario("reopen_various_kinds", { "various_kinds", "small.png", "film_1080p.mp4", "model_small.glb" }, function(session)
+add_scenario("reopen_various_kinds", { "various_kinds", "small.png", "film_1080p.mp4", "model_small.glb", "model_moving.glb" }, function(session)
 	local names = { "various_kinds" }
-	for _, name in ipairs({ "document.md", "page.html", "table.csv", "data.json", "calendar.ics", "person.vcf", "drawing.svg", "script.lua", "archive.tar", "silence.flac", "animation.gif" }) do names[#names + 1] = "various_kinds/" .. name end
-	for _, name in ipairs({ "small.png", "film_1080p.mp4", "model_small.glb" }) do names[#names + 1] = name end
-	session.start_app({})
-	session.close_all_windows()
+	for _, name in ipairs({ "document.md", "page.html", "table.csv", "data.json", "calendar.ics", "person.vcf", "drawing.svg", "script.lua", "archive.tar", "silence.flac", "animation.gif", "document.rst", "document.adoc", "letter.rtf", "board.tldr", "game_archive.rpa" }) do names[#names + 1] = "various_kinds/" .. name end
+	for _, name in ipairs({ "small.png", "film_1080p.mp4", "model_small.glb", "model_moving.glb" }) do names[#names + 1] = name end
+	session.start_app_without_open_windows()
 	for round = 1, 10 do
 		for _, name in ipairs(names) do
 			session.open_paths(session.sample_folder .. "/" .. name)
@@ -160,8 +157,7 @@ end)
 -- Use over a long time, compressed: many repetitions with little waiting.
 local function add_reopening(name, sample, round_count, measured_every)
 	add_scenario("reopen_" .. name, { sample }, function(session)
-		session.start_app({})
-		session.close_all_windows()
+		session.start_app_without_open_windows()
 		for round = 1, round_count do
 			session.open_paths(session.sample_folder .. "/" .. sample)
 			session.wait_ms(1500)
@@ -185,8 +181,7 @@ add_scenario("reopen_search_window", {}, function(session)
 	end
 end)
 add_scenario("step_through_pictures", { "pictures" }, function(session)
-	session.start_app({})
-	session.close_all_windows()
+	session.start_app_without_open_windows()
 	session.open_paths(session.sample_folder .. "/pictures/picture 001.jpg")
 	session.measure_app_memory("first picture")
 	for step = 1, 300 do
@@ -198,8 +193,7 @@ add_scenario("step_through_pictures", { "pictures" }, function(session)
 	session.measure_app_memory("closed", { writes_object_report = true })
 end)
 add_scenario("scroll_previews", { "previews" }, function(session)
-	session.start_app({})
-	session.close_all_windows()
+	session.start_app_without_open_windows()
 	session.open_paths(session.sample_folder .. "/previews")
 	session.press_keys("-M", "ctrl", "-k", "2", "-m", "ctrl")
 	session.measure_app_memory("top, as tiles")
@@ -221,8 +215,7 @@ add_scenario("scroll_previews", { "previews" }, function(session)
 	session.measure_app_memory("closed", { writes_object_report = true })
 end)
 add_scenario("lua_objects_after_scrolling_previews", { "previews" }, function(session)
-	session.start_app({})
-	session.close_all_windows()
+	session.start_app_without_open_windows()
 	session.open_paths(session.sample_folder .. "/previews")
 	session.press_keys("-M", "ctrl", "-k", "2", "-m", "ctrl")
 	for _, key in ipairs({ "Next", "Prior" }) do for _ = 1, 150 do

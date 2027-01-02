@@ -109,6 +109,7 @@ local function create_app_session(scratch_folder, scenario_name)
 		return output
 	end
 	session.run_program = run_program
+	local function list_app_process_ids() return process_memory.list_process_ids("^pdog") end
 	function session.list_windows()
 		local windows = {}
 		local function search(node)
@@ -118,6 +119,7 @@ local function create_app_session(scratch_folder, scenario_name)
 		search(plain_json.parse_plain_json(run_program({ "swaymsg", "-r", "-t", "get_tree" })))
 		return windows
 	end
+	local function read_open_window_count() return tonumber(script_host.files.read_file(scenario_folder .. "/reports/open_window_count") or "") or 0 end
 	function session.start_app(arguments)
 		-- has_default_settings: bin/pdog, without the heap reports and with the shipped settings.
 		local command = arguments.has_default_settings and { app_root .. "/bin/pdog" } or script_host.create_luajit_command({ memory_usage_folder .. "/start_with_heap_reports.lua" })
@@ -125,16 +127,22 @@ local function create_app_session(scratch_folder, scenario_name)
 		for _, path in ipairs(arguments) do command[#command + 1] = path end
 		session.can_report_heap = not arguments.has_default_settings
 		start_background_program(command, "app.log")
-		-- Without a path it's the search window.
-		wait_until("the app opens a window", 60000, function() return #session.list_windows() > 0 end)
-
+		-- Without a path it's the search window, which Sway doesn't list. With the default settings the app only runs while it has a window.
+		wait_until("the app opens a window", 60000, function()
+			if session.can_report_heap then return read_open_window_count() > 0 end
+			return #(arguments[1] and session.list_windows() or list_app_process_ids()) > 0
+		end)
+	end
+	-- It opens an empty folder and closes it.
+	function session.start_app_without_open_windows()
+		session.start_app({ environment.HOME })
+		session.close_all_windows()
 	end
 	-- As when the person starts the app again: this opens the search window, or closes it if it's open.
 	function session.toggle_search_window()
-		local count = #session.list_windows()
+		local count = read_open_window_count()
 		run_program({ app_root .. "/bin/pdog" })
-		wait_until("the search window opens or closes", 30000, function() return #session.list_windows() ~= count end)
-
+		wait_until("the search window opens or closes", 30000, function() return read_open_window_count() ~= count end)
 	end
 	-- arguments: of wtype, such as "-M", "ctrl", "-k", "f", "-m", "ctrl"
 	function session.press_keys(...) run_program({ "wtype", ... }) end
@@ -156,7 +164,6 @@ local function create_app_session(scratch_folder, scenario_name)
 		end)
 	end
 	session.wait_ms = wait_ms
-	local function list_app_process_ids() return process_memory.list_process_ids("^pdog") end
 	function session.wait_until_stable(max_wait_ms)
 		local deadline_ms = script_host.now_ms() + (max_wait_ms or MAX_STABILITY_WAIT_MS)
 		local start_ms, lowest, highest, first_ticks = nil, nil, nil, nil
